@@ -944,10 +944,13 @@ export class NavigationService {
 
 function computeGankWarning(sec: number, shipKills: number, podKills: number): string | null {
   const total = shipKills + podKills;
-  if (total >= 12) return 'ACTIVE GATE CAMP';
-  if (sec < 0.45 && total >= 3) return 'LOW/NULL PVP';
-  if (sec >= 0.45 && sec <= 0.65 && total >= 4) return 'HIGHSEC GANK RISK';
-  return null;
+  if (total < 2) return null;
+  if ((sec >= 0.45 && shipKills >= 4 && podKills >= 2) || (sec >= 0.45 && shipKills >= 8)) {
+    return 'Gankers / Gate Camp';
+  }
+  if (total > 10) return 'High threat system';
+  if (total >= 5) return 'Moderate threat system';
+  return 'Low threat system';
 }
 
 function extractMajorWaypoints(jumps: RouteJumpNode[]): RouteJumpNode[] {

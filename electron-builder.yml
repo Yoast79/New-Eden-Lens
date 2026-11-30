@@ -1,6 +1,6 @@
-appId: com.fenriscreations.newedenlens
+appId: com.newedenlens.desktop
 productName: New Eden Lens
-copyright: Copyright © 2026 Fenris Creations
+copyright: Copyright © 2026 New Eden Lens
 directories:
   buildResources: resources
   output: dist

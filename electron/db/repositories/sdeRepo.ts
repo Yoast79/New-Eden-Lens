@@ -29,6 +29,9 @@ export class SdeRepository {
   searchTypes(query: string, limit = 40): InvTypeRow[] {
     const trimmed = query.trim();
     if (!trimmed) return [];
+    const tokens = trimmed.split(/\s+/).filter(Boolean).slice(0, 5);
+    const tokenSql = tokens.map(() => 't.type_name LIKE ?').join(' AND ');
+    const tokenParams = tokens.map((tok) => `%${tok}%`);
     const rows = this.db.all<{
       type_id: number;
       group_id: number;
@@ -48,13 +51,13 @@ export class SdeRepository {
        FROM sde_inv_types t
        LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
        LEFT JOIN sde_inv_categories c ON c.category_id = g.category_id
-       WHERE t.type_name LIKE ? AND t.published = 1
+       WHERE ${tokenSql} AND t.published = 1
        ORDER BY CASE WHEN LOWER(t.type_name) = LOWER(?) THEN 0
                      WHEN LOWER(t.type_name) LIKE LOWER(?) THEN 1
                      ELSE 2 END,
                 LENGTH(t.type_name) ASC
        LIMIT ?`,
-      [`%${trimmed}%`, trimmed, `${trimmed}%`, limit]
+      [...tokenParams, trimmed, `${trimmed}%`, limit]
     );
     return rows.map(mapInvTypeRow);
   }

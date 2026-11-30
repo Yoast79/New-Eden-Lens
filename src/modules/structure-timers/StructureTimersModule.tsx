@@ -18,7 +18,7 @@ import { ConfirmModal } from '@/core/components/ConfirmModal';
 type StructuresTab = 'my-structures' | 'custom-timers';
 
 function formatCountdown(targetMs: number | null, nowMs: number): string {
-  if (!targetMs) return '—';
+  if (!targetMs) return '-';
   const diff = targetMs - nowMs;
   if (diff <= 0) return 'EXPIRED';
   const sec = Math.floor(diff / 1000);
@@ -172,7 +172,7 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
               </span>
               <span className="truncate">
                 {attackedStructures
-                  .map((s) => `${s.name} (${s.solarSystemName} — ${s.state.replace(/_/g, ' ')})`)
+                  .map((s) => `${s.name} (${s.solarSystemName} - ${s.state.replace(/_/g, ' ')})`)
                   .join(', ')}
               </span>
             </div>

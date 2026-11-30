@@ -432,7 +432,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                       <div className="flex h-full flex-col items-center justify-center gap-1.5 p-6 text-center text-xs text-eve-muted">
                         <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-eve-success">
                           <span className="h-2 w-2 rounded-full bg-eve-success animate-pulse" />
-                          Active — Listening Live
+                          Active - Listening Live
                         </div>
                         <div>
                           Watching{' '}
@@ -511,7 +511,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                   <div className="min-w-0 flex-1">
                     <span className="text-xs font-semibold text-eve-text">{setup.name}</span>
                     {setup.description && (
-                      <span className="ml-2 text-[11px] text-eve-muted">— {setup.description}</span>
+                      <span className="ml-2 text-[11px] text-eve-muted">- {setup.description}</span>
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">

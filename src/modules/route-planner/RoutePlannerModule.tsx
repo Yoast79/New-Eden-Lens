@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
-  ClipboardPaste,
+  Ban,
   Compass,
   Copy,
   FolderOpen,
+  GripVertical,
   Navigation,
   Pencil,
   Plus,
+  RefreshCw,
   Save,
   Send,
   Trash2,
@@ -18,33 +20,61 @@ import {
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type {
+  IntelTrackerAlertEvent,
   JumpGateRow,
   RouteResultDto,
   RouteSecurityMode,
   SavedRouteRow
 } from '@shared/types/modules-data';
-import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { getSecurityColorClass } from '@/core/utils/format';
 
+const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+
 export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
-  const [originQuery, setOriginQuery] = useState('Jita');
-  const [destQuery, setDestQuery] = useState('Amarr');
-  const [originSystem, setOriginSystem] = useState<SolarSystemRow | null>(null);
-  const [destSystem, setDestSystem] = useState<SolarSystemRow | null>(null);
+  const {
+    activeRoute: route,
+    setActiveRoute: setRoute,
+    waypoints,
+    setWaypoints,
+    originQuery,
+    setOriginQuery,
+    destQuery,
+    setDestQuery,
+    originSystem,
+    setOriginSystem,
+    destSystem,
+    setDestSystem,
+    securityMode,
+    setSecurityMode,
+    useJumpGates,
+    setUseJumpGates,
+    useTheraTurnur,
+    setUseTheraTurnur,
+    pushEveryJump,
+    setPushEveryJump,
+    avoidSystems,
+    setAvoidSystems,
+    respectAvoidList,
+    setRespectAvoidList,
+    navigateToMapSystem
+  } = useNavigationState();
+
   const [originHits, setOriginHits] = useState<SolarSystemRow[]>([]);
   const [destHits, setDestHits] = useState<SolarSystemRow[]>([]);
 
-  const [securityMode, setSecurityMode] = useState<RouteSecurityMode>('shortest');
-  const [useTheraTurnur, setUseTheraTurnur] = useState(false);
-  const [useJumpGates, setUseJumpGates] = useState(false);
+  // Avoid System Manager state
+  const [avoidDrawerOpen, setAvoidDrawerOpen] = useState(false);
+  const [avoidPasteInput, setAvoidPasteInput] = useState('');
   const [avoidQuery, setAvoidQuery] = useState('');
   const [avoidHits, setAvoidHits] = useState<SolarSystemRow[]>([]);
-  const [avoidSystems, setAvoidSystems] = useState<SolarSystemRow[]>([]);
 
-  const [waypointIds, setWaypointIds] = useState<number[]>([]);
-  const [route, setRoute] = useState<RouteResultDto | null>(null);
-  const [pushEveryJump, setPushEveryJump] = useState(false);
+  // Waypoints & Route UI state
+  const [waypointsDirty, setWaypointsDirty] = useState(false);
+  const [dragWpIdx, setDragWpIdx] = useState<number | null>(null);
+  const [addWpQuery, setAddWpQuery] = useState('');
+  const [addWpHits, setAddWpHits] = useState<SolarSystemRow[]>([]);
   const [pasteInput, setPasteInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -53,16 +83,21 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
   const [savedRoutes, setSavedRoutes] = useState<SavedRouteRow[]>([]);
   const [routeName, setRouteName] = useState('');
   const [routeDesc, setRouteDesc] = useState('');
-  const [selectedSavedId, setSelectedSavedId] = useState<number | null>(null);
+  const [editingSavedRoute, setEditingSavedRoute] = useState<SavedRouteRow | null>(null);
   const [savedDrawerOpen, setSavedDrawerOpen] = useState(false);
   const [savePopupOpen, setSavePopupOpen] = useState(false);
   const [showTruesec, setShowTruesec] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<{ kind: 'route' | 'gate'; id: number } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<
+    { kind: 'route' | 'gate'; id: number } | { kind: 'clear' } | null
+  >(null);
 
   // Jump Gates state
   const [jumpGates, setJumpGates] = useState<JumpGateRow[]>([]);
   const [jumpGateDrawerOpen, setJumpGateDrawerOpen] = useState(false);
   const [jumpGateInput, setJumpGateInput] = useState('');
+
+  // Live Chatlog Intel events (< 2 hours)
+  const [chatlogEvents, setChatlogEvents] = useState<IntelTrackerAlertEvent[]>([]);
 
   const loadSavedAndGates = useCallback(async () => {
     const [routesList, gatesList] = await Promise.all([
@@ -75,28 +110,66 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
 
   useEffect(() => {
     void loadSavedAndGates();
-    void (async () => {
-      const [jita, amarr] = await Promise.all([
-        window.eveLens.sde.searchSystems('Jita', 1),
-        window.eveLens.sde.searchSystems('Amarr', 1)
-      ]);
-      if (jita[0]) setOriginSystem(jita[0]);
-      if (amarr[0]) setDestSystem(amarr[0]);
-    })();
+    if (!originSystem || !destSystem) {
+      void (async () => {
+        const [jita, amarr] = await Promise.all([
+          window.eveLens.sde.searchSystems('Jita', 1),
+          window.eveLens.sde.searchSystems('Amarr', 1)
+        ]);
+        if (!originSystem && jita[0]) setOriginSystem(jita[0]);
+        if (!destSystem && amarr[0]) setDestSystem(amarr[0]);
+      })();
+    }
+    void window.eveLens.intelTracker.getRecentEvents().then(setChatlogEvents);
+    const unsub = window.eveLens.intelTracker.onEventsSync(setChatlogEvents);
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadSavedAndGates]);
+
+  const chatlogMentionedSystemIds = useMemo(() => {
+    const now = Date.now();
+    const ids = new Set<number>();
+    for (const ev of chatlogEvents) {
+      if (ev.solarSystemId && now - ev.timestamp < TWO_HOURS_MS) {
+        ids.add(ev.solarSystemId);
+      }
+    }
+    return ids;
+  }, [chatlogEvents]);
+
+  const syncWaypointsFromRoute = useCallback((res: RouteResultDto) => {
+    const majors =
+      res.majorWaypoints.length >= 2
+        ? res.majorWaypoints
+        : res.jumps.filter((j) => j.isWaypoint);
+    const list =
+      majors.length >= 2
+        ? majors
+        : res.jumps.length >= 2
+          ? [res.jumps[0], res.jumps[res.jumps.length - 1]]
+          : res.jumps;
+    setWaypoints(
+      list.map((w) => ({
+        solarSystemId: w.solarSystemId,
+        solarSystemName: w.solarSystemName,
+        security: w.security
+      }))
+    );
+    setWaypointsDirty(false);
+  }, []);
+
+  const getActiveAvoidIds = useCallback(
+    (respectOverride?: boolean) => {
+      const shouldRespect = respectOverride ?? respectAvoidList;
+      return shouldRespect ? avoidSystems.map((s) => s.solarSystemId) : [];
+    },
+    [respectAvoidList, avoidSystems]
+  );
 
   const parseAndLoadPastedSystems = useCallback(
     async (raw: string) => {
       const trimmed = raw.trim();
       if (!trimmed) return;
-
-      if (trimmed.startsWith('NEL-R1:')) {
-        const res = await window.eveLens.nav.resolveRouteShareCode({ shareCode: trimmed });
-        setRoute(res);
-        setWaypointIds(res.majorWaypoints.map((w) => w.solarSystemId));
-        setStatusMsg(`Loaded shared route (${res.totalJumps} jumps).`);
-        return;
-      }
 
       const lines = trimmed
         .split(/\r?\n/)
@@ -134,49 +207,55 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
         const res = await window.eveLens.nav.resolveRouteShareCode({ entries });
         if (res.jumps.length > 0) {
           setRoute(res);
-          const wps = res.jumps.filter((j) => j.isWaypoint).map((j) => j.solarSystemId);
-          setWaypointIds(wps);
+          syncWaypointsFromRoute(res);
           const first = res.jumps[0];
           const last = res.jumps[res.jumps.length - 1];
           setOriginQuery(first.solarSystemName);
           setDestQuery(last.solarSystemName);
           setStatusMsg(
-            `Loaded ${res.jumps.length} systems (${wps.length} waypoints) from EVE route.`
+            `Loaded ${res.jumps.length} systems from EVE route.`
           );
         }
         return;
       }
 
-      // Plain list of systems (e.g. Finid / Zimmem / Cleyd / ...)
+      // Smart plain list of systems (newline, comma, ->, /, ;, or tab separated)
       const plainNames = trimmed
-        .split(/\r?\n|->|,|\t/)
+        .split(/\r?\n|->|,|;|\/|\t/)
         .map((s) => s.trim())
         .filter((s) => s.length >= 2);
 
       if (plainNames.length === 0) return;
 
       const resolved = await window.eveLens.nav.resolveRouteShareCode({ systemNames: plainNames });
-      const wpIds = resolved.jumps.map((j) => j.solarSystemId);
-      if (wpIds.length >= 2) {
-        setWaypointIds(wpIds);
-        setOriginQuery(resolved.jumps[0].solarSystemName);
-        setDestQuery(resolved.jumps[resolved.jumps.length - 1].solarSystemName);
+      const wpList = resolved.jumps.map((j) => ({
+        solarSystemId: j.solarSystemId,
+        solarSystemName: j.solarSystemName,
+        security: j.security
+      }));
+      if (wpList.length >= 2) {
+        setWaypoints(wpList);
+        setWaypointsDirty(false);
+        setOriginQuery(wpList[0].solarSystemName);
+        setDestQuery(wpList[wpList.length - 1].solarSystemName);
         const solved = await window.eveLens.nav.findRoute({
-          originSystemId: wpIds[0],
-          destinationSystemId: wpIds[wpIds.length - 1],
-          waypointSystemIds: wpIds,
+          originSystemId: wpList[0].solarSystemId,
+          destinationSystemId: wpList[wpList.length - 1].solarSystemId,
+          waypointSystemIds: wpList.map((w) => w.solarSystemId),
           securityMode,
-          avoidSystemIds: avoidSystems.map((s) => s.solarSystemId),
+          avoidSystemIds: getActiveAvoidIds(),
           useTheraTurnur,
           useJumpGates
         });
         setRoute(solved);
         setStatusMsg(
-          `Plotted ${wpIds.length} waypoints (${solved.totalJumps} total jumps).`
+          `Calculated route across ${wpList.length} waypoints (${solved.totalJumps} total jumps).`
         );
+      } else {
+        setStatusMsg('Could not resolve at least 2 valid solar systems from the pasted list.');
       }
     },
-    [securityMode, avoidSystems, useTheraTurnur, useJumpGates]
+    [securityMode, getActiveAvoidIds, useTheraTurnur, useJumpGates, syncWaypointsFromRoute]
   );
 
   useEffect(() => {
@@ -186,11 +265,71 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
     }
   }, [incomingClipboard, parseAndLoadPastedSystems]);
 
-  const handleOptimize = async (modeOverride?: RouteSecurityMode) => {
+  const resolveEndpoint = async (
+    query: string,
+    selected: SolarSystemRow | null
+  ): Promise<SolarSystemRow | null> => {
+    const trimmed = query.trim();
+    if (selected && selected.solarSystemName.toLowerCase() === trimmed.toLowerCase()) {
+      return selected;
+    }
+    if (!trimmed) return selected;
+    const hits = await window.eveLens.sde.searchSystems(trimmed, 5);
+    const exact = hits.find((h) => h.solarSystemName.toLowerCase() === trimmed.toLowerCase());
+    return exact ?? hits[0] ?? selected;
+  };
+
+  const handleCalculateFromOriginDest = async () => {
+    const [orig, dest] = await Promise.all([
+      resolveEndpoint(originQuery, originSystem),
+      resolveEndpoint(destQuery, destSystem)
+    ]);
+    if (!orig || !dest) {
+      setStatusMsg('Please select valid Origin and Destination systems.');
+      return;
+    }
+    setOriginSystem(orig);
+    setOriginQuery(orig.solarSystemName);
+    setDestSystem(dest);
+    setDestQuery(dest.solarSystemName);
+    setOriginHits([]);
+    setDestHits([]);
+
+    const wpList = [orig.solarSystemId, dest.solarSystemId];
+    setWaypoints([
+      { solarSystemId: orig.solarSystemId, solarSystemName: orig.solarSystemName, security: orig.security },
+      { solarSystemId: dest.solarSystemId, solarSystemName: dest.solarSystemName, security: dest.security }
+    ]);
+    setWaypointsDirty(false);
+
+    setLoading(true);
+    setStatusMsg(null);
+    try {
+      const res = await window.eveLens.nav.findRoute({
+        originSystemId: orig.solarSystemId,
+        destinationSystemId: dest.solarSystemId,
+        waypointSystemIds: wpList,
+        securityMode,
+        avoidSystemIds: getActiveAvoidIds(),
+        useTheraTurnur,
+        useJumpGates
+      });
+      setRoute(res);
+      if (res.jumps.length === 0) {
+        setStatusMsg('No valid route found with the current security/avoid filters.');
+      } else {
+        setStatusMsg(`Calculated (${securityMode.replace('_', ' ')}): ${res.totalJumps} jumps.`);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOptimize = async (modeOverride?: RouteSecurityMode, respectOverride?: boolean) => {
     const mode = modeOverride ?? securityMode;
     const wpList =
-      waypointIds.length >= 2
-        ? waypointIds
+      waypoints.length >= 2
+        ? waypoints.map((w) => w.solarSystemId)
         : originSystem && destSystem
           ? [originSystem.solarSystemId, destSystem.solarSystemId]
           : [];
@@ -204,15 +343,20 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
         destinationSystemId: wpList[wpList.length - 1],
         waypointSystemIds: wpList,
         securityMode: mode,
-        avoidSystemIds: avoidSystems.map((s) => s.solarSystemId),
+        avoidSystemIds: getActiveAvoidIds(respectOverride),
         useTheraTurnur,
         useJumpGates
       });
       setRoute(res);
+      if (waypoints.length < 2 && res.jumps.length >= 2) {
+        syncWaypointsFromRoute(res);
+      } else {
+        setWaypointsDirty(false);
+      }
       if (res.jumps.length === 0) {
         setStatusMsg('No valid route found with the current security/avoid filters.');
       } else {
-        setStatusMsg(`Optimized (${mode.replace('_', ' ')}): ${res.totalJumps} jumps.`);
+        setStatusMsg(`Calculated (${mode.replace('_', ' ')}): ${res.totalJumps} jumps.`);
       }
     } finally {
       setLoading(false);
@@ -222,9 +366,11 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
   const handleSaveRoute = async () => {
     if (!route || route.jumps.length === 0) return;
     const wpIds =
-      route.majorWaypoints.length >= 2
-        ? route.majorWaypoints.map((w) => w.solarSystemId)
-        : route.jumps.map((j) => j.solarSystemId);
+      waypoints.length >= 2
+        ? waypoints.map((w) => w.solarSystemId)
+        : route.majorWaypoints.length >= 2
+          ? route.majorWaypoints.map((w) => w.solarSystemId)
+          : route.jumps.map((j) => j.solarSystemId);
     const sharePayload = {
       v: 2,
       mode: securityMode,
@@ -248,17 +394,60 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
     setStatusMsg('Route saved with waypoints & options.');
   };
 
-  const handleRenameSelected = async () => {
-    if (!selectedSavedId) return;
-    const list = await window.eveLens.nav.renameRoute(selectedSavedId, routeName, routeDesc);
+  const handleEditSavedRoute = async () => {
+    if (!editingSavedRoute) return;
+    const list = await window.eveLens.nav.renameRoute(
+      editingSavedRoute.id,
+      routeName.trim() || editingSavedRoute.name,
+      routeDesc.trim()
+    );
     setSavedRoutes(list);
-    setStatusMsg('Route renamed.');
+    setEditingSavedRoute(null);
+    setStatusMsg('Saved route updated.');
   };
 
   const handleDeleteSelected = async (id: number) => {
     const list = await window.eveLens.nav.deleteRoute(id);
     setSavedRoutes(list);
-    if (selectedSavedId === id) setSelectedSavedId(null);
+  };
+
+  const handleAddAvoidPaste = async () => {
+    const names = avoidPasteInput
+      .split(/\r?\n|->|,|;|\/|\t/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+    if (names.length === 0) return;
+
+    const resolved = await window.eveLens.nav.resolveRouteShareCode({ systemNames: names });
+    if (resolved.jumps.length === 0) {
+      setStatusMsg('No matching solar systems found in avoid list paste.');
+      return;
+    }
+    setAvoidSystems((prev) => {
+      const existing = new Set(prev.map((p) => p.solarSystemId));
+      const next = [...prev];
+      for (const j of resolved.jumps) {
+        if (!existing.has(j.solarSystemId)) {
+          existing.add(j.solarSystemId);
+          next.push({
+            solarSystemId: j.solarSystemId,
+            solarSystemName: j.solarSystemName,
+            constellationId: 0,
+            regionId: j.regionId,
+            security: j.security,
+            x: 0,
+            y: 0,
+            z: 0,
+            sunTypeId: null,
+            wormholeClass: null,
+            wormholeEffect: null
+          });
+        }
+      }
+      return next;
+    });
+    setAvoidPasteInput('');
+    setStatusMsg(`Added ${resolved.jumps.length} system(s) to Avoid List.`);
   };
 
   const handlePushToAutopilot = async () => {
@@ -303,41 +492,47 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               <Compass className="h-4 w-4 text-eve-accent" />
               New Eden Route Matrix
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setJumpGateDrawerOpen((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] text-eve-accent hover:underline"
+                className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-[11px] font-medium ${
+                  jumpGateDrawerOpen
+                    ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                    : 'border-eve-border-strong bg-eve-elevated text-eve-text hover:border-eve-accent'
+                }`}
               >
-                <Waypoints className="h-3 w-3" />
-                Jump Gates ({jumpGates.length})
+                <Waypoints className="h-3 w-3 text-eve-accent" />
+                Jump Gate Manager ({jumpGates.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvoidDrawerOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-[11px] font-medium ${
+                  avoidDrawerOpen
+                    ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                    : 'border-eve-border-strong bg-eve-elevated text-eve-text hover:border-eve-accent'
+                }`}
+              >
+                <Ban className="h-3 w-3 text-eve-danger" />
+                Avoid Systems ({avoidSystems.length})
               </button>
               <button
                 type="button"
                 onClick={() => setSavedDrawerOpen((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] text-eve-accent hover:underline"
+                className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-[11px] font-medium ${
+                  savedDrawerOpen
+                    ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                    : 'border-eve-border-strong bg-eve-elevated text-eve-text hover:border-eve-accent'
+                }`}
               >
-                <FolderOpen className="h-3 w-3" />
+                <FolderOpen className="h-3 w-3 text-eve-accent" />
                 Saved ({savedRoutes.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOriginSystem(destSystem);
-                  setDestSystem(originSystem);
-                  setOriginQuery(destQuery);
-                  setDestQuery(originQuery);
-                  setWaypointIds([]);
-                }}
-                className="inline-flex items-center gap-1 text-[11px] text-eve-accent hover:underline"
-              >
-                <ArrowLeftRight className="h-3 w-3" />
-                Swap
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_auto_1fr]">
             <SystemPicker
               label="Origin"
               query={originQuery}
@@ -351,9 +546,26 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 setOriginSystem(s);
                 setOriginQuery(s.solarSystemName);
                 setOriginHits([]);
-                setWaypointIds([]);
+                setWaypoints([]);
+                setWaypointsDirty(false);
               }}
             />
+            <button
+              type="button"
+              title="Swap Origin & Destination"
+              onClick={() => {
+                setOriginSystem(destSystem);
+                setDestSystem(originSystem);
+                setOriginQuery(destQuery);
+                setDestQuery(originQuery);
+                setWaypoints([]);
+                setWaypointsDirty(false);
+              }}
+              className="inline-flex h-[30px] items-center justify-center gap-1 border border-eve-border-strong bg-eve-elevated px-2.5 text-[11px] text-eve-accent hover:border-eve-accent"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              <span className="sm:hidden">Swap</span>
+            </button>
             <SystemPicker
               label="Destination"
               query={destQuery}
@@ -367,7 +579,8 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 setDestSystem(s);
                 setDestQuery(s.solarSystemName);
                 setDestHits([]);
-                setWaypointIds([]);
+                setWaypoints([]);
+                setWaypointsDirty(false);
               }}
             />
           </div>
@@ -397,7 +610,21 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               ))}
             </div>
 
-            <div className="flex items-center gap-3 text-xs text-eve-text">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-eve-text">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={respectAvoidList}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setRespectAvoidList(next);
+                    if (route && route.jumps.length > 0) {
+                      void handleOptimize(undefined, next);
+                    }
+                  }}
+                />
+                Use avoid list ({avoidSystems.length})
+              </label>
               <label className="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="checkbox"
@@ -412,7 +639,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                   checked={useTheraTurnur}
                   onChange={(e) => setUseTheraTurnur(e.target.checked)}
                 />
-                Thera / Turnur
+                Use Thera / Turnur
               </label>
             </div>
           </div>
@@ -422,7 +649,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <div>
                 {jumpGates.length === 0
-                  ? 'No jump gates saved yet (click "Jump Gates" above to paste System A > System B pairs). '
+                  ? 'No jump gates saved yet (click "Jump Gate Manager" above to paste System A > System B pairs). '
                   : ''}
                 Caution: Alliance jump gates may be inaccessible due to wrong character/standings,
                 low fuel, or being reinforced/under attack.
@@ -430,73 +657,24 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
             </div>
           )}
 
-          {/* Avoid Systems & Optimize Button */}
-          <div className="space-y-1.5">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={avoidQuery}
-                onChange={async (e) => {
-                  const q = e.target.value;
-                  setAvoidQuery(q);
-                  setAvoidHits(q.length >= 2 ? await window.eveLens.sde.searchSystems(q, 6) : []);
-                }}
-                placeholder="Avoid system (e.g. Uedama, Ahbazon)..."
-                className="flex-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={loading || (waypointIds.length < 2 && (!originSystem || !destSystem))}
-                onClick={() => void handleOptimize()}
-                className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-4 py-1 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
-              >
-                <Navigation className="h-3.5 w-3.5" />
-                {loading ? 'Optimizing...' : 'Optimize Route'}
-              </button>
-            </div>
-            {avoidHits.length > 0 && (
-              <div className="flex flex-wrap gap-1 border border-eve-border bg-eve-bg p-1.5">
-                {avoidHits.map((s) => (
-                  <button
-                    key={s.solarSystemId}
-                    type="button"
-                    onClick={() => {
-                      if (!avoidSystems.some((a) => a.solarSystemId === s.solarSystemId)) {
-                        setAvoidSystems((prev) => [...prev, s]);
-                      }
-                      setAvoidQuery('');
-                      setAvoidHits([]);
-                    }}
-                    className="inline-flex items-center gap-1 border border-eve-border px-2 py-0.5 text-[11px] hover:border-eve-accent"
-                  >
-                    <Plus className="h-3 w-3 text-eve-accent" />
-                    {s.solarSystemName}
-                  </button>
-                ))}
-              </div>
-            )}
-            {avoidSystems.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {avoidSystems.map((s) => (
-                  <span
-                    key={s.solarSystemId}
-                    className="inline-flex items-center gap-1 border border-eve-danger/40 bg-eve-danger/10 px-2 py-0.5 text-[11px] text-eve-danger"
-                  >
-                    {s.solarSystemName}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAvoidSystems((prev) =>
-                          prev.filter((a) => a.solarSystemId !== s.solarSystemId)
-                        )
-                      }
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
+          {/* Calculate Route Button */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="text-[11px] text-eve-muted">
+              {avoidSystems.length > 0
+                ? respectAvoidList
+                  ? `Avoiding ${avoidSystems.length} system(s)`
+                  : `Ignoring ${avoidSystems.length} avoided system(s)`
+                : 'No systems in avoid list'}
+            </span>
+            <button
+              type="button"
+              disabled={loading || (!originQuery.trim() && !originSystem) || (!destQuery.trim() && !destSystem)}
+              onClick={() => void handleCalculateFromOriginDest()}
+              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-4 py-1 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
+            >
+              <Navigation className="h-3.5 w-3.5" />
+              {loading ? 'Calculating...' : 'Calculate Route'}
+            </button>
           </div>
         </div>
 
@@ -504,19 +682,21 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
         <div className="photon-panel flex flex-col justify-between gap-2 p-3 lg:col-span-5">
           <div className="flex items-center justify-between border-b border-eve-border pb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Paste Game Route / Save &amp; Sync
+              Paste Route / Save &amp; Sync
             </span>
             <button
               type="button"
               onClick={async () => {
-                const txt = await window.eveLens.clipboard.readText();
-                setPasteInput(txt);
+                const txt = pasteInput.trim()
+                  ? pasteInput
+                  : await window.eveLens.clipboard.readText();
+                if (!pasteInput.trim()) setPasteInput(txt);
                 void parseAndLoadPastedSystems(txt);
               }}
-              className="inline-flex items-center gap-1 text-[11px] text-eve-accent hover:underline"
+              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-0.5 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
             >
-              <ClipboardPaste className="h-3 w-3" />
-              Paste &amp; Load
+              <Navigation className="h-3 w-3" />
+              Calculate Route
             </button>
           </div>
 
@@ -524,7 +704,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
             rows={3}
             value={pasteInput}
             onChange={(e) => setPasteInput(e.target.value)}
-            placeholder="Paste EVE 'Manage Route' copy (numbered waypoints + • jumps), a list of systems, or NEL-R1:... code..."
+            placeholder="Paste a route or list of systems here"
             className="w-full resize-none border border-eve-border bg-eve-bg p-2 font-mono text-xs text-eve-text focus:border-eve-accent focus:outline-none"
           />
 
@@ -557,15 +737,9 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={() => void parseAndLoadPastedSystems(pasteInput)}
-              className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent"
-            >
-              Load Paste
-            </button>
-            <button
-              type="button"
               disabled={!route || route.jumps.length === 0}
               onClick={() => {
+                setEditingSavedRoute(null);
                 if (route && !routeName.trim()) {
                   setRouteName(
                     `${route.jumps[0].solarSystemName} → ${route.jumps[route.jumps.length - 1].solarSystemName}`
@@ -573,7 +747,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 }
                 setSavePopupOpen(true);
               }}
-              className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent disabled:opacity-40"
+              className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent disabled:opacity-40"
             >
               <Save className="h-3 w-3 text-eve-accent" />
               Save
@@ -581,32 +755,26 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
             <button
               type="button"
               onClick={() => setSavedDrawerOpen((v) => !v)}
-              className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent"
+              className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
             >
               <FolderOpen className="h-3 w-3 text-eve-accent" />
               Load
             </button>
-            {selectedSavedId && (
-              <button
-                type="button"
-                onClick={() => void handleRenameSelected()}
-                className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent"
-              >
-                <Pencil className="h-3 w-3 text-eve-accent" />
-                Rename
-              </button>
-            )}
-            {route?.shareCode && (
+            {route && route.jumps.length > 0 && (
               <button
                 type="button"
                 onClick={async () => {
-                  await window.eveLens.clipboard.writeText(route.shareCode);
-                  setStatusMsg('Copied fleet share code.');
+                  const listText = (waypoints.length >= 2
+                    ? waypoints.map((w) => w.solarSystemName)
+                    : route.jumps.map((j) => j.solarSystemName)
+                  ).join(', ');
+                  await window.eveLens.clipboard.writeText(listText);
+                  setStatusMsg('Copied waypoint system list to clipboard.');
                 }}
-                className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent"
+                className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
               >
                 <Copy className="h-3 w-3 text-eve-accent" />
-                Share
+                Copy List
               </button>
             )}
             <button
@@ -623,15 +791,20 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
         </div>
       </div>
 
-      {/* Jump Gates Manager Drawer */}
+      {/* Jump Gate Manager Drawer */}
       {jumpGateDrawerOpen && (
         <div className="photon-panel space-y-2 p-3 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-eve-accent">
-              Alliance Jump Gates (Ansiblex) — Paste `System A &gt; System B`
-            </span>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-eve-accent">
+                Jump Gate Manager
+              </div>
+              <p className="text-[11px] text-eve-muted">
+                Manage Alliance Ansiblex Jump Gates to include player-owned shortcuts when &ldquo;Use Jump Gates&rdquo; is enabled. Paste pairs as <span className="font-mono text-eve-text">System A &gt; System B</span>.
+              </p>
+            </div>
             <button type="button" onClick={() => setJumpGateDrawerOpen(false)}>
-              <X className="h-3.5 w-3.5 text-eve-muted" />
+              <X className="h-3.5 w-3.5 text-eve-muted hover:text-eve-text" />
             </button>
           </div>
           <div className="flex gap-2">
@@ -678,11 +851,121 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
         </div>
       )}
 
+      {/* Avoid System Manager Drawer */}
+      {avoidDrawerOpen && (
+        <div className="photon-panel space-y-2 p-3 text-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-eve-danger">
+                Avoid System Manager
+              </div>
+              <p className="text-[11px] text-eve-muted">
+                Paste a list of systems (newline or comma-separated) or search to add systems to avoid. Toggle &ldquo;Adhere to Avoid List&rdquo; on any route to apply or ignore this list.
+              </p>
+            </div>
+            <button type="button" onClick={() => setAvoidDrawerOpen(false)}>
+              <X className="h-3.5 w-3.5 text-eve-muted hover:text-eve-text" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="flex gap-2">
+              <textarea
+                rows={2}
+                value={avoidPasteInput}
+                onChange={(e) => setAvoidPasteInput(e.target.value)}
+                placeholder="Paste systems to avoid (e.g. Uedama, Ahbazon, Tama)..."
+                className="flex-1 resize-none border border-eve-border bg-eve-bg p-2 font-mono text-xs text-eve-text focus:border-eve-accent focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void handleAddAvoidPaste()}
+                className="border border-eve-accent/60 bg-eve-accent-muted px-3 text-xs font-semibold text-eve-accent"
+              >
+                Add List
+              </button>
+            </div>
+            <div className="space-y-1">
+              <input
+                type="text"
+                value={avoidQuery}
+                onChange={async (e) => {
+                  const q = e.target.value;
+                  setAvoidQuery(q);
+                  setAvoidHits(q.length >= 2 ? await window.eveLens.sde.searchSystems(q, 6) : []);
+                }}
+                placeholder="Search system to avoid..."
+                className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
+              />
+              {avoidHits.length > 0 && (
+                <div className="flex flex-wrap gap-1 border border-eve-border bg-eve-bg p-1.5">
+                  {avoidHits.map((s) => (
+                    <button
+                      key={s.solarSystemId}
+                      type="button"
+                      onClick={() => {
+                        if (!avoidSystems.some((a) => a.solarSystemId === s.solarSystemId)) {
+                          setAvoidSystems((prev) => [...prev, s]);
+                        }
+                        setAvoidQuery('');
+                        setAvoidHits([]);
+                      }}
+                      className="inline-flex items-center gap-1 border border-eve-border px-2 py-0.5 text-[11px] hover:border-eve-accent"
+                    >
+                      <Plus className="h-3 w-3 text-eve-accent" />
+                      {s.solarSystemName}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+          {avoidSystems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {avoidSystems.map((s) => (
+                <span
+                  key={s.solarSystemId}
+                  className="inline-flex items-center gap-1 border border-eve-danger/40 bg-eve-danger/10 px-2 py-0.5 text-[11px] text-eve-danger"
+                >
+                  {s.solarSystemName}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAvoidSystems((prev) =>
+                        prev.filter((a) => a.solarSystemId !== s.solarSystemId)
+                      )
+                    }
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={() => setAvoidSystems([])}
+                className="ml-auto text-[11px] text-eve-muted hover:text-eve-danger"
+              >
+                Clear All
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Saved Routes Drawer */}
       {savedDrawerOpen && (
         <div className="photon-panel max-h-40 overflow-y-auto p-3">
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-eve-muted">
-            Saved Routes
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-eve-muted">
+              Saved Routes
+            </span>
+            <button
+              type="button"
+              title="Close Saved Routes"
+              onClick={() => setSavedDrawerOpen(false)}
+              className="text-eve-muted hover:text-eve-text"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
           {savedRoutes.length === 0 ? (
             <div className="text-xs text-eve-muted">No saved routes yet.</div>
@@ -700,12 +983,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                         shareCode: sr.shareCode
                       });
                       setRoute(res);
-                      setWaypointIds(
-                        res.majorWaypoints.length >= 2
-                          ? res.majorWaypoints.map((w) => w.solarSystemId)
-                          : sr.waypoints
-                      );
-                      setSelectedSavedId(sr.id);
+                      syncWaypointsFromRoute(res);
                       setRouteName(sr.name);
                       setRouteDesc(sr.description);
                       setSecurityMode(res.meta?.securityMode ?? sr.securityMode);
@@ -725,13 +1003,30 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                       <div className="truncate text-[10px] text-eve-muted">{sr.description}</div>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete({ kind: 'route', id: sr.id })}
-                    className="ml-2 text-eve-muted hover:text-eve-danger"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="ml-2 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      title="Edit saved route"
+                      onClick={() => {
+                        setEditingSavedRoute(sr);
+                        setRouteName(sr.name);
+                        setRouteDesc(sr.description);
+                        setSavePopupOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 border border-eve-border bg-eve-elevated px-1.5 py-0.5 text-[10px] text-eve-text hover:border-eve-accent"
+                    >
+                      <Pencil className="h-3 w-3 text-eve-accent" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      title="Delete saved route"
+                      onClick={() => setConfirmDelete({ kind: 'route', id: sr.id })}
+                      className="text-eve-muted hover:text-eve-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -741,107 +1036,298 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
 
       {/* Full Route Table (Waypoints + In-Between Systems) */}
       <div className="photon-panel flex min-h-0 flex-1 flex-col">
-        <div className="photon-header flex items-center justify-between px-3 py-2">
+        <div className="photon-header flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <span className="text-xs font-semibold uppercase tracking-wider">
             {route
-              ? `Route: ${route.totalJumps} Jumps (${route.majorWaypoints.length} waypoints)`
+              ? `Route: ${route.totalJumps} Jumps (${waypoints.length || route.majorWaypoints.length} waypoints)`
               : 'Route Waypoints & Jumps'}
           </span>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-eve-muted hover:text-eve-text">
-            <input
-              type="checkbox"
-              checked={showTruesec}
-              onChange={(e) => setShowTruesec(e.target.checked)}
-              className="accent-[var(--eve-accent)]"
-            />
-            Show Truesec
-          </label>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {route && route.jumps.length > 0 && (
+              <div className="relative">
+                <input
+                  type="text"
+                  value={addWpQuery}
+                  onChange={async (e) => {
+                    const q = e.target.value;
+                    setAddWpQuery(q);
+                    setAddWpHits(q.length >= 2 ? await window.eveLens.sde.searchSystems(q, 6) : []);
+                  }}
+                  placeholder="+ Add waypoint..."
+                  className="w-36 border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-text focus:border-eve-accent focus:outline-none"
+                />
+                {addWpHits.length > 0 && (
+                  <div className="photon-panel absolute left-0 top-full z-30 mt-0.5 max-h-40 w-48 overflow-y-auto shadow-xl">
+                    {addWpHits.map((s) => (
+                      <button
+                        key={s.solarSystemId}
+                        type="button"
+                        onClick={() => {
+                          const nextWpIdx = waypoints.length;
+                          setWaypoints((prev) => [
+                            ...prev,
+                            {
+                              solarSystemId: s.solarSystemId,
+                              solarSystemName: s.solarSystemName,
+                              security: s.security
+                            }
+                          ]);
+                          if (route) {
+                            setRoute({
+                              ...route,
+                              jumps: [
+                                ...route.jumps,
+                                {
+                                  solarSystemId: s.solarSystemId,
+                                  solarSystemName: s.solarSystemName,
+                                  regionId: s.regionId,
+                                  regionName: `Region ${s.regionId}`,
+                                  security: s.security,
+                                  shipKills: 0,
+                                  podKills: 0,
+                                  npcKills: 0,
+                                  gankWarning: null,
+                                  isWaypoint: true,
+                                  waypointIndex: nextWpIdx
+                                }
+                              ]
+                            });
+                          }
+                          setAddWpQuery('');
+                          setAddWpHits([]);
+                          setWaypointsDirty(true);
+                        }}
+                        className="flex w-full items-center justify-between px-2 py-1 text-left text-[11px] hover:bg-eve-accent-muted"
+                      >
+                        <span className="text-eve-text">{s.solarSystemName}</span>
+                        <span className={`num-mono ${getSecurityColorClass(s.security)}`}>
+                          {s.security.toFixed(1)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {waypointsDirty && (
+              <button
+                type="button"
+                disabled={loading || waypoints.length < 2}
+                onClick={() => void handleOptimize()}
+                className="inline-flex items-center gap-1 border border-eve-warning bg-eve-warning/15 px-2.5 py-0.5 text-[11px] font-semibold text-eve-warning hover:bg-eve-warning/25 disabled:opacity-40"
+              >
+                <RefreshCw className="h-3 w-3" />
+                {loading ? 'Recalculating...' : 'Re-calculate'}
+              </button>
+            )}
+            {route && route.jumps.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete({ kind: 'clear' })}
+                className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/10 px-2 py-0.5 text-[11px] text-eve-danger hover:bg-eve-danger/20"
+              >
+                <Trash2 className="h-3 w-3" />
+                Clear Route
+              </button>
+            )}
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-eve-muted hover:text-eve-text">
+              <input
+                type="checkbox"
+                checked={showTruesec}
+                onChange={(e) => setShowTruesec(e.target.checked)}
+                className="accent-[var(--eve-accent)]"
+              />
+              Show Truesec
+            </label>
+          </div>
         </div>
 
         <div className="flex-1 overflow-auto">
           {displayedList.length === 0 ? (
             <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-              Select Origin &amp; Destination, or paste an EVE route / list of systems above.
+              Select Origin &amp; Destination, or paste a route / list of systems above.
             </div>
           ) : (
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                 <tr className="border-b border-eve-border">
-                  <th className="px-3 py-2">Step</th>
-                  <th className="px-3 py-2">System</th>
-                  <th className="px-3 py-2">Sec</th>
-                  <th className="px-3 py-2">Region</th>
-                  <th className="px-3 py-2 text-right">Ship Kills</th>
-                  <th className="px-3 py-2 text-right">Pod Kills</th>
-                  <th className="px-3 py-2 text-right">PvE (NPC)</th>
-                  <th className="px-3 py-2">Intel / Warning</th>
+                  <th className="w-24 px-2 py-1.5">Step</th>
+                  <th className="px-2 py-1.5">System</th>
+                  <th className="w-12 px-2 py-1.5">Sec</th>
+                  <th className="w-28 max-w-[120px] px-2 py-1.5">Region</th>
+                  <th className="w-16 px-2 py-1.5 text-right">Ships</th>
+                  <th className="w-14 px-2 py-1.5 text-right">Pods</th>
+                  <th className="w-20 px-2 py-1.5 text-right">NPC</th>
+                  <th className="px-2 py-1.5">Intel / Warning</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-eve-border/50">
-                {displayedList.map((node, idx) => (
-                  <tr
-                    key={`${node.solarSystemId}-${idx}`}
-                    className={node.isWaypoint ? 'bg-eve-accent-muted/20 hover:bg-eve-accent-muted/35' : 'hover:bg-eve-elevated/60'}
-                  >
-                    <td className="num-mono px-3 py-2">
-                      {node.isWaypoint ? (
-                        <span className="border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.2 text-[10px] font-bold text-eve-accent">
-                          {node.waypointIndex === 0 ? 'START' : `WP ${node.waypointIndex ?? idx}`}
-                        </span>
-                      ) : (
-                        <span className="text-eve-muted">• {idx}</span>
-                      )}
-                    </td>
-                    <td className={`px-3 py-2 ${node.isWaypoint ? 'font-bold text-eve-text' : 'text-eve-text'}`}>
-                      {node.solarSystemName}
-                    </td>
-                    <td className={`num-mono px-3 py-2 font-semibold ${getSecurityColorClass(node.security)}`}>
-                      {showTruesec ? node.security.toFixed(2) : Math.max(-1, node.security).toFixed(1)}
-                    </td>
-                    <td className="px-3 py-2 text-eve-muted">{node.regionName}</td>
-                    <td className={`num-mono px-3 py-2 text-right ${node.shipKills > 0 ? 'text-eve-danger font-semibold' : 'text-eve-muted'}`}>
-                      {node.shipKills}
-                    </td>
-                    <td className={`num-mono px-3 py-2 text-right ${node.podKills > 0 ? 'text-eve-warning' : 'text-eve-muted'}`}>
-                      {node.podKills}
-                    </td>
-                    <td className="num-mono px-3 py-2 text-right text-eve-muted">
-                      {node.npcKills.toLocaleString()}
-                    </td>
-                    <td className="px-3 py-2">
-                      {node.viaJumpGate ? (
-                        <span className="border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.2 text-[10px] font-semibold text-sky-300">
-                          ANSIBLEX JUMP GATE
-                        </span>
-                      ) : node.gankWarning ? (
-                        <span className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/10 px-1.5 py-0.2 text-[10px] font-semibold text-eve-danger">
-                          <AlertTriangle className="h-3 w-3" />
-                          {node.gankWarning}
-                        </span>
-                      ) : node.viaWormhole ? (
-                        <span className="text-[11px] text-eve-accent">WH: {node.wormholeSource}</span>
-                      ) : (
-                        <span className="text-eve-muted">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {displayedList.map((node, idx) => {
+                  const mentionedInChatlog = chatlogMentionedSystemIds.has(node.solarSystemId);
+                  const threatClass =
+                    node.gankWarning === 'Gankers / Gate Camp' || node.gankWarning === 'High threat system'
+                      ? 'border-eve-danger/50 bg-eve-danger/10 text-eve-danger'
+                      : node.gankWarning === 'Moderate threat system' || node.gankWarning === 'Medium threat system'
+                        ? 'border-eve-warning/50 bg-eve-warning/10 text-eve-warning'
+                        : 'border-amber-400/40 bg-amber-400/10 text-amber-300';
+                  return (
+                    <tr
+                      key={`${node.solarSystemId}-${idx}`}
+                      draggable={Boolean(node.isWaypoint)}
+                      onDragStart={() => {
+                        if (node.isWaypoint) setDragWpIdx(idx);
+                      }}
+                      onDragOver={(e) => {
+                        if (dragWpIdx !== null) e.preventDefault();
+                      }}
+                      onDrop={() => {
+                        if (dragWpIdx === null || dragWpIdx === idx || !route) return;
+                        const nextJumps = [...route.jumps];
+                        const [moved] = nextJumps.splice(dragWpIdx, 1);
+                        nextJumps.splice(idx, 0, moved);
+                        let wpCounter = 0;
+                        const updatedJumps = nextJumps.map((j) =>
+                          j.isWaypoint ? { ...j, waypointIndex: wpCounter++ } : j
+                        );
+                        setRoute({ ...route, jumps: updatedJumps });
+                        setWaypoints(
+                          updatedJumps
+                            .filter((j) => j.isWaypoint)
+                            .map((j) => ({
+                              solarSystemId: j.solarSystemId,
+                              solarSystemName: j.solarSystemName,
+                              security: j.security
+                            }))
+                        );
+                        setDragWpIdx(null);
+                        setWaypointsDirty(true);
+                      }}
+                      onDragEnd={() => setDragWpIdx(null)}
+                      className={
+                        node.isWaypoint
+                          ? `bg-eve-accent-muted/20 hover:bg-eve-accent-muted/35 ${
+                              dragWpIdx === idx ? 'opacity-50' : ''
+                            }`
+                          : 'hover:bg-eve-elevated/60'
+                      }
+                    >
+                      <td className="num-mono px-2 py-1.5">
+                        {node.isWaypoint ? (
+                          <div className="inline-flex items-center gap-1">
+                            <GripVertical
+                              className="h-3.5 w-3.5 cursor-grab text-eve-muted active:cursor-grabbing"
+                              aria-label="Drag waypoint to reorder"
+                            />
+                            <span className="border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.2 text-[10px] font-bold text-eve-accent">
+                              {node.waypointIndex === 0 ? 'START' : `WP ${node.waypointIndex ?? idx}`}
+                            </span>
+                            {waypoints.length > 2 && (
+                              <button
+                                type="button"
+                                title="Remove waypoint"
+                                onClick={() => {
+                                  if (!route) return;
+                                  const nextJumps = route.jumps.filter((_, jIdx) => jIdx !== idx);
+                                  let wpCounter = 0;
+                                  const updatedJumps = nextJumps.map((j) =>
+                                    j.isWaypoint ? { ...j, waypointIndex: wpCounter++ } : j
+                                  );
+                                  setRoute({ ...route, jumps: updatedJumps });
+                                  setWaypoints(
+                                    updatedJumps
+                                      .filter((j) => j.isWaypoint)
+                                      .map((j) => ({
+                                        solarSystemId: j.solarSystemId,
+                                        solarSystemName: j.solarSystemName,
+                                        security: j.security
+                                      }))
+                                  );
+                                  setWaypointsDirty(true);
+                                }}
+                                className="text-eve-muted hover:text-eve-danger"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-eve-muted">• {idx}</span>
+                        )}
+                      </td>
+                      <td className={`px-2 py-1.5 ${node.isWaypoint ? 'font-bold text-eve-text' : 'text-eve-text'}`}>
+                        <button
+                          type="button"
+                          onClick={() => navigateToMapSystem(node.solarSystemId, node.regionId)}
+                          title={`Open ${node.solarSystemName} in Tactical Map`}
+                          className="text-left hover:text-eve-accent hover:underline"
+                        >
+                          {node.solarSystemName}
+                        </button>
+                      </td>
+                      <td className={`num-mono px-2 py-1.5 font-semibold ${getSecurityColorClass(node.security)}`}>
+                        {showTruesec ? node.security.toFixed(2) : Math.max(-1, node.security).toFixed(1)}
+                      </td>
+                      <td className="w-28 max-w-[120px] truncate px-2 py-1.5 text-eve-muted" title={node.regionName}>
+                        {node.regionName}
+                      </td>
+                      <td className={`num-mono px-2 py-1.5 text-right ${node.shipKills > 0 ? 'font-semibold text-eve-danger' : 'text-eve-muted'}`}>
+                        {node.shipKills}
+                      </td>
+                      <td className={`num-mono px-2 py-1.5 text-right ${node.podKills > 0 ? 'text-eve-warning' : 'text-eve-muted'}`}>
+                        {node.podKills}
+                      </td>
+                      <td className="num-mono px-2 py-1.5 text-right text-eve-muted">
+                        {node.npcKills.toLocaleString()}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {node.viaJumpGate && (
+                            <span className="border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.2 text-[10px] font-semibold text-sky-300">
+                              ANSIBLEX JUMP GATE
+                            </span>
+                          )}
+                          {node.gankWarning && (
+                            <span className={`inline-flex items-center gap-1 border px-1.5 py-0.2 text-[10px] font-semibold ${threatClass}`}>
+                              <AlertTriangle className="h-3 w-3" />
+                              {node.gankWarning}
+                            </span>
+                          )}
+                          {mentionedInChatlog && (
+                            <span className="inline-flex items-center gap-1 border border-eve-danger/60 bg-eve-danger/15 px-1.5 py-0.2 text-[10px] font-semibold text-eve-danger">
+                              <AlertTriangle className="h-3 w-3" />
+                              Mentioned in Live Chatlog!
+                            </span>
+                          )}
+                          {node.viaWormhole && (
+                            <span className="text-[11px] text-eve-accent">WH: {node.wormholeSource}</span>
+                          )}
+                          {!node.viaJumpGate && !node.gankWarning && !mentionedInChatlog && !node.viaWormhole && (
+                            <span className="text-eve-muted">-</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
         </div>
       </div>
-      {/* Save Route Popup Modal */}
+      {/* Save / Edit Route Popup Modal */}
       {savePopupOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Save Route
+                {editingSavedRoute ? 'Edit Saved Route' : 'Save Route'}
               </span>
               <button
                 type="button"
-                onClick={() => setSavePopupOpen(false)}
+                onClick={() => {
+                  setSavePopupOpen(false);
+                  setEditingSavedRoute(null);
+                }}
                 className="text-eve-muted hover:text-eve-text"
               >
                 <X className="h-4 w-4" />
@@ -873,7 +1359,10 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
             <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
               <button
                 type="button"
-                onClick={() => setSavePopupOpen(false)}
+                onClick={() => {
+                  setSavePopupOpen(false);
+                  setEditingSavedRoute(null);
+                }}
                 className="border border-eve-border bg-eve-panel px-3 py-1 text-xs text-eve-muted"
               >
                 Cancel
@@ -881,12 +1370,16 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               <button
                 type="button"
                 onClick={async () => {
-                  await handleSaveRoute();
+                  if (editingSavedRoute) {
+                    await handleEditSavedRoute();
+                  } else {
+                    await handleSaveRoute();
+                  }
                   setSavePopupOpen(false);
                 }}
                 className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent"
               >
-                Save Route
+                {editingSavedRoute ? 'Save Changes' : 'Save Route'}
               </button>
             </div>
           </div>
@@ -895,11 +1388,27 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
 
       <ConfirmModal
         open={confirmDelete !== null}
-        title={confirmDelete?.kind === 'gate' ? 'Delete Jump Gate' : 'Delete Saved Route'}
+        title={
+          confirmDelete?.kind === 'clear'
+            ? 'Clear Route'
+            : confirmDelete?.kind === 'gate'
+              ? 'Delete Jump Gate'
+              : 'Delete Saved Route'
+        }
+        message={
+          confirmDelete?.kind === 'clear'
+            ? 'Are you sure you want to clear the current calculated route?'
+            : undefined
+        }
         onCancel={() => setConfirmDelete(null)}
         onConfirm={async () => {
           if (!confirmDelete) return;
-          if (confirmDelete.kind === 'gate') {
+          if (confirmDelete.kind === 'clear') {
+            setRoute(null);
+            setWaypoints([]);
+            setWaypointsDirty(false);
+            setStatusMsg(null);
+          } else if (confirmDelete.kind === 'gate') {
             setJumpGates(await window.eveLens.nav.deleteJumpGate(confirmDelete.id));
           } else {
             await handleDeleteSelected(confirmDelete.id);

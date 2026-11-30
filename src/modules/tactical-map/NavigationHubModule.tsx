@@ -1,19 +1,52 @@
 import { useEffect, useState } from 'react';
-import { Building2, Compass, Map as MapIcon, Waypoints } from 'lucide-react';
+import { Building2, Compass, Disc, Map as MapIcon, Waypoints } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
+import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { RoutePlannerModule } from '@/modules/route-planner/RoutePlannerModule';
 import { TheraTurnurModule } from '@/modules/thera-turnur/TheraTurnurModule';
+import { WormholeMapperModule } from '@/modules/wormhole-mapper/WormholeMapperModule';
 import { StructureBrowserTab } from './StructureBrowserTab';
 import { TacticalMapModule } from './TacticalMapModule';
 
 export function NavigationHubModule(props: ModuleProps) {
-  const [tab, setTab] = useState<'map' | 'route' | 'thera' | 'structures'>('map');
+  const { pendingMapTarget } = useNavigationState();
+  const [tab, setTab] = useState<'map' | 'route' | 'thera' | 'wormhole' | 'structures'>(() => {
+    try {
+      const saved = localStorage.getItem('eveLens:navHubTab');
+      if (
+        saved === 'map' ||
+        saved === 'route' ||
+        saved === 'thera' ||
+        saved === 'wormhole' ||
+        saved === 'structures'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'map';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('eveLens:navHubTab', tab);
+    } catch {
+      // ignore
+    }
+  }, [tab]);
 
   useEffect(() => {
     if (props.incomingClipboard?.format === 'route') {
       setTab('route');
     }
   }, [props.incomingClipboard]);
+
+  useEffect(() => {
+    if (pendingMapTarget) {
+      setTab('map');
+    }
+  }, [pendingMapTarget]);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -56,6 +89,18 @@ export function NavigationHubModule(props: ModuleProps) {
         </button>
         <button
           type="button"
+          onClick={() => setTab('wormhole')}
+          className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
+            tab === 'wormhole'
+              ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+              : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+          }`}
+        >
+          <Disc className="h-3.5 w-3.5" />
+          Wormhole Mapper
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('structures')}
           className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
             tab === 'structures'
@@ -68,10 +113,15 @@ export function NavigationHubModule(props: ModuleProps) {
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden">
-        {tab === 'map' && <TacticalMapModule {...props} />}
-        {tab === 'route' && <RoutePlannerModule {...props} />}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div className={`h-full w-full ${tab === 'map' ? '' : 'hidden'}`}>
+          <TacticalMapModule {...props} />
+        </div>
+        <div className={`h-full w-full ${tab === 'route' ? '' : 'hidden'}`}>
+          <RoutePlannerModule {...props} />
+        </div>
         {tab === 'thera' && <TheraTurnurModule {...props} />}
+        {tab === 'wormhole' && <WormholeMapperModule {...props} />}
         {tab === 'structures' && <StructureBrowserTab {...props} />}
       </div>
     </div>

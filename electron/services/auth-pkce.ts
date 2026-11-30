@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import http from 'http';
-import { shell } from 'electron';
+import { BrowserWindow, app, nativeImage, session, shell } from 'electron';
+import fs from 'fs';
+import path from 'path';
 import {
   DEFAULT_ESI_SCOPES,
   EVE_SSO_AUTHORIZE_URL,
@@ -12,6 +14,7 @@ import type { CharacterRepository } from '../db/repositories/characterRepo';
 
 export const PKCE_CALLBACK_PORT = 14580;
 export const PKCE_REDIRECT_URI = `http://127.0.0.1:${PKCE_CALLBACK_PORT}/callback`;
+const SSO_PARTITION = 'persist:eve-sso';
 
 function base64UrlEncode(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -175,10 +178,30 @@ export class PkceAuthService {
     }
   }
 
+  async clearSsoSession(): Promise<void> {
+    const ssoSession = session.fromPartition(SSO_PARTITION);
+    await ssoSession.clearStorageData({ storages: ['cookies', 'localstorage'] });
+  }
+
   private waitForCallbackCode(expectedState: string, authUrl: string): Promise<string> {
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
+      let settled = false;
+      let authWindow: BrowserWindow | null = null;
+
+      const cleanup = () => {
+        clearTimeout(timeout);
+        void session.fromPartition(SSO_PARTITION).cookies.flushStore();
+        if (authWindow && !authWindow.isDestroyed()) {
+          authWindow.close();
+        }
+        authWindow = null;
         server.close();
+      };
+
+      const timeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(new Error('EVE SSO login timed out after 3 minutes.'));
       }, 180_000);
 
@@ -198,37 +221,113 @@ export class PkceAuthService {
         if (err) {
           res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(renderCallbackHtml(false, `Authorization denied: ${err}`));
-          cleanup();
-          reject(new Error(`EVE SSO error: ${err}`));
+          if (!settled) {
+            settled = true;
+            cleanup();
+            reject(new Error(`EVE SSO error: ${err}`));
+          }
           return;
         }
 
         if (!code || state !== expectedState) {
           res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(renderCallbackHtml(false, 'Invalid OAuth2 state or missing code.'));
-          cleanup();
-          reject(new Error('Invalid EVE SSO callback state or missing authorization code'));
+          if (!settled) {
+            settled = true;
+            cleanup();
+            reject(new Error('Invalid EVE SSO callback state or missing authorization code'));
+          }
           return;
         }
 
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(renderCallbackHtml(true, 'Capsuleer linked. You may close this browser tab.'));
-        cleanup();
-        resolve(code);
+        res.end(renderCallbackHtml(true, 'Capsuleer linked. Returning to New Eden Lens...'));
+        if (!settled) {
+          settled = true;
+          cleanup();
+          resolve(code);
+        }
       });
 
-      const cleanup = () => {
-        clearTimeout(timeout);
-        server.close();
-      };
-
       server.on('error', (err) => {
-        clearTimeout(timeout);
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(new Error(`Failed to start local SSO callback listener on port ${PKCE_CALLBACK_PORT}: ${err.message}`));
       });
 
       server.listen(PKCE_CALLBACK_PORT, '127.0.0.1', () => {
-        void shell.openExternal(authUrl);
+        const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+        const ssoSession = session.fromPartition(SSO_PARTITION);
+        let retriedAfter400 = false;
+
+        // If accumulated in-app SSO cookies ever trigger HTTP 400 on the main SSO document,
+        // clear only this isolated in-app partition and reload once.
+        ssoSession.webRequest.onCompleted(
+          { urls: ['https://login.eveonline.com/*'] },
+          (details) => {
+            if (
+              details.resourceType === 'mainFrame' &&
+              details.statusCode === 400 &&
+              !retriedAfter400 &&
+              authWindow &&
+              !authWindow.isDestroyed()
+            ) {
+              retriedAfter400 = true;
+              void ssoSession
+                .clearStorageData({ storages: ['cookies', 'localstorage'] })
+                .then(() => {
+                  if (authWindow && !authWindow.isDestroyed()) {
+                    void authWindow.loadURL(authUrl);
+                  }
+                });
+            }
+          }
+        );
+
+        const iconCandidates = [
+          path.join(process.resourcesPath ?? '', 'icon.ico'),
+          path.join(app.getAppPath(), 'resources', 'icon.ico'),
+          path.join(__dirname, '../../resources/icon.ico'),
+          path.join(app.getAppPath(), 'resources', 'icon.png')
+        ];
+        const ssoIconPath = iconCandidates.find((p) => p && fs.existsSync(p));
+        const ssoIcon = ssoIconPath ? nativeImage.createFromPath(ssoIconPath) : undefined;
+
+        authWindow = new BrowserWindow({
+          width: 520,
+          height: 760,
+          parent: parent ?? undefined,
+          modal: false,
+          autoHideMenuBar: true,
+          backgroundColor: '#0B0E14',
+          title: 'EVE Online SSO - Link Character',
+          icon: ssoIcon && !ssoIcon.isEmpty() ? ssoIcon : undefined,
+          webPreferences: {
+            partition: SSO_PARTITION,
+            nodeIntegration: false,
+            contextIsolation: true
+          }
+        });
+
+        authWindow.webContents.setWindowOpenHandler(({ url }) => {
+          if (url.startsWith('https://login.eveonline.com/')) {
+            return { action: 'allow' };
+          }
+          void shell.openExternal(url);
+          return { action: 'deny' };
+        });
+
+        authWindow.on('closed', () => {
+          authWindow = null;
+          if (!settled) {
+            settled = true;
+            cleanup();
+            reject(new Error('EVE SSO login window was closed before completing authorization.'));
+          }
+        });
+
+        void authWindow.loadURL(authUrl);
       });
     });
   }
@@ -238,7 +337,7 @@ function renderCallbackHtml(ok: boolean, message: string): string {
   const accent = ok ? '#00F0FF' : '#EF4444';
   return `<!doctype html>
 <html>
-<head><meta charset="utf-8"><title>New Eden Lens — EVE SSO</title></head>
+<head><meta charset="utf-8"><title>New Eden Lens - EVE SSO</title></head>
 <body style="margin:0;background:#0B0E14;color:#E2E8F0;font-family:'Segoe UI',sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">
   <div style="border:1px solid #232D3F;background:#131822;padding:28px 36px;max-width:460px;text-align:center;">
     <div style="color:${accent};font-size:12px;letter-spacing:0.18em;text-transform:uppercase;margin-bottom:10px;">New Eden Lens // ESI Auth</div>

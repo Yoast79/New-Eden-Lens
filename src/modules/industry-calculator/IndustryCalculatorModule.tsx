@@ -158,7 +158,7 @@ function MaterialTreeRows({
                 {formatIsk(n.buyTotalPrice)}
               </td>
               <td className="num-mono px-3 py-1.5 text-right text-eve-accent">
-                {n.craftTotalPrice !== null ? formatIsk(n.craftTotalPrice) : '—'}
+                {n.craftTotalPrice !== null ? formatIsk(n.craftTotalPrice) : '-'}
               </td>
             </tr>
             {isCraft && (
@@ -257,6 +257,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
 
   // Blueprint Browser state
   const [bpCharScope, setBpCharScope] = useState<number | null>(activeCharacterId);
+  const [includeCorpBps, setIncludeCorpBps] = useState(true);
   const [blueprints, setBlueprints] = useState<OwnedBlueprintDto[]>([]);
   const [bpLoading, setBpLoading] = useState(false);
   const [bpFilterText, setBpFilterText] = useState('');
@@ -457,12 +458,12 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const loadBlueprints = useCallback(async () => {
     setBpLoading(true);
     try {
-      const list = await window.eveLens.industry.listOwnedBlueprints(bpCharScope);
+      const list = await window.eveLens.industry.listOwnedBlueprints(bpCharScope, includeCorpBps);
       setBlueprints(list);
     } finally {
       setBpLoading(false);
     }
-  }, [bpCharScope]);
+  }, [bpCharScope, includeCorpBps]);
 
   const loadJobs = useCallback(async () => {
     setJobsLoading(true);
@@ -1149,7 +1150,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                     ) : (
                       <>
                         <div className="border-b border-eve-border/60 bg-eve-panel/40 px-3 py-1.5 text-[10px] text-eve-muted">
-                          Note: Listed prices are NPC/Market <span className="font-semibold text-eve-text">BPO</span> prices — cheaper <span className="font-semibold text-eve-accent">BPCs</span> may be available on Contracts.
+                          Note: Listed prices are NPC/Market <span className="font-semibold text-eve-text">BPO</span> prices - cheaper <span className="font-semibold text-eve-accent">BPCs</span> may be available on Contracts.
                         </div>
                         {calcResult.missingBlueprints.map((bp) => (
                         <div key={bp.blueprintTypeId} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
@@ -1217,6 +1218,14 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                   {f === 'all' ? 'All' : f.toUpperCase()}
                 </button>
               ))}
+              <label className="ml-1 inline-flex items-center gap-1 text-[11px] text-eve-muted">
+                <input
+                  type="checkbox"
+                  checked={includeCorpBps}
+                  onChange={(e) => setIncludeCorpBps(e.target.checked)}
+                />
+                <span>Corp BPs</span>
+              </label>
             </div>
             <div className="flex items-center gap-2">
               {destMsg && <span className="text-[11px] text-eve-accent">{destMsg}</span>}

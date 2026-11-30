@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
   Heart,
@@ -10,6 +11,18 @@ import {
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useModules } from '@/core/contexts/ModuleContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
+import {
+  commKey,
+  isCommNotifEnabled,
+  isMailNotifEnabled,
+  loadLocalDeletedCommKeys,
+  loadLocalReadCommKeys,
+  loadLocalReadMailKeys,
+  loadLocalTrashMailKeys,
+  loadMailNotificationSettings,
+  mailItemKey,
+  playMailNotificationSound
+} from '@/modules/mail/mailNotificationSettings';
 import { EveIcon } from './EveIcon';
 import { NewEdenLensLogo } from './NewEdenLensLogo';
 
@@ -17,16 +30,15 @@ export interface NeocomUtilityItemMeta {
   id: string;
   label: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-  canHide: boolean;
 }
 
 export const NEOCOM_UTILITY_ITEMS: NeocomUtilityItemMeta[] = [
-  { id: 'overlay', label: 'In-Game Overlay', icon: PictureInPicture2, canHide: true },
-  { id: 'accounts', label: 'Accounts & Pilots', icon: Users, canHide: true },
-  { id: 'modules', label: 'Sidebar & Modules', icon: Layers, canHide: false },
-  { id: 'help', label: 'Help & Tutorials', icon: HelpCircle, canHide: true },
-  { id: 'donate', label: 'Thank You', icon: Heart, canHide: true },
-  { id: 'settings', label: 'Settings', icon: Settings, canHide: true }
+  { id: 'overlay', label: 'Open Overlay', icon: PictureInPicture2 },
+  { id: 'accounts', label: 'Account Management', icon: Users },
+  { id: 'modules', label: 'Sidebar & Modules', icon: Layers },
+  { id: 'help', label: 'Help & Tutorials', icon: HelpCircle },
+  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'donate', label: 'Thank You', icon: Heart }
 ];
 
 interface NeocomSidebarProps {
@@ -45,18 +57,130 @@ export function NeocomSidebar({
   onOpenSettings
 }: NeocomSidebarProps) {
   const { enabledModules, activeModuleId, setActiveModuleId } = useModules();
-  const { activeCharacter } = useAccounts();
+  const { activeCharacter, characters } = useAccounts();
   const { settings, updateSettings } = useTheme();
+  const [unreadMailCount, setUnreadMailCount] = useState(0);
+  const [unreadCommCount, setUnreadCommCount] = useState(0);
+  const [notifSettings, setNotifSettings] = useState(() => loadMailNotificationSettings());
+  const seenMailIdsRef = useRef<Set<string> | null>(null);
+  const seenCommIdsRef = useRef<Set<string> | null>(null);
+  const lastMailboxRef = useRef<Awaited<ReturnType<typeof window.eveLens.mail.getMailbox>> | null>(null);
+
+  useEffect(() => {
+    const syncSettings = () => setNotifSettings(loadMailNotificationSettings());
+    window.addEventListener('nel:mail-notif-settings', syncSettings);
+    return () => window.removeEventListener('nel:mail-notif-settings', syncSettings);
+  }, []);
+
+  useEffect(() => {
+    const recomputeFromBox = (
+      box: NonNullable<typeof lastMailboxRef.current>,
+      fireAlerts: boolean
+    ) => {
+      const cfg = loadMailNotificationSettings();
+      const localReadComms = loadLocalReadCommKeys();
+      const localDeletedComms = loadLocalDeletedCommKeys();
+      const localReadMails = loadLocalReadMailKeys();
+      const localTrashMails = loadLocalTrashMailKeys();
+
+      const unreadMails = box.headers.filter(
+        (h) =>
+          h.fromId !== h.characterId &&
+          !h.isRead &&
+          !localReadMails.has(mailItemKey(h)) &&
+          !localTrashMails.has(mailItemKey(h)) &&
+          isMailNotifEnabled(h, cfg)
+      );
+      const unreadComms = box.notifications.filter(
+        (n) =>
+          !n.isRead &&
+          !localReadComms.has(commKey(n)) &&
+          !localDeletedComms.has(commKey(n)) &&
+          isCommNotifEnabled(n, cfg)
+      );
+
+      setUnreadMailCount(unreadMails.length);
+      setUnreadCommCount(unreadComms.length);
+
+      const nextMailKeys = new Set(unreadMails.map((h) => mailItemKey(h)));
+      const nextCommKeys = new Set(unreadComms.map((n) => commKey(n)));
+
+      if (fireAlerts && seenMailIdsRef.current !== null && seenCommIdsRef.current !== null) {
+        const newMails = unreadMails.filter((h) => !seenMailIdsRef.current!.has(mailItemKey(h)));
+        const newComms = unreadComms.filter((n) => !seenCommIdsRef.current!.has(commKey(n)));
+
+        if (newMails.length > 0 || newComms.length > 0) {
+          if (cfg.soundEnabled) {
+            playMailNotificationSound(cfg.soundId, cfg.soundVolume);
+          }
+          if (cfg.desktopEnabled) {
+            if (newMails.length > 0) {
+              const uniqueMailIds = new Set(newMails.map((m) => m.mailId));
+              const first = newMails[0];
+              void window.eveLens.app.notify(
+                uniqueMailIds.size === 1
+                  ? `EVE Mail: ${first.fromName}`
+                  : `${uniqueMailIds.size} New EVE Mails`,
+                uniqueMailIds.size === 1
+                  ? `${first.subject} (${first.characterName})`
+                  : `Received across your pilots`
+              );
+            }
+            if (newComms.length > 0) {
+              const first = newComms[0];
+              void window.eveLens.app.notify(
+                newComms.length === 1
+                  ? `Communication: ${first.title}`
+                  : `${newComms.length} New Communications`,
+                newComms.length === 1
+                  ? `${first.senderName} (${first.characterName})`
+                  : `Received across your pilots`
+              );
+            }
+          }
+        }
+      }
+
+      seenMailIdsRef.current = nextMailKeys;
+      seenCommIdsRef.current = nextCommKeys;
+    };
+
+    const fetchUnread = async () => {
+      if (characters.length === 0) {
+        setUnreadMailCount(0);
+        setUnreadCommCount(0);
+        return;
+      }
+      try {
+        const box = await window.eveLens.mail.getMailbox(null, false);
+        lastMailboxRef.current = box;
+        recomputeFromBox(box, true);
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+
+    const onLocalRefresh = () => {
+      if (lastMailboxRef.current) {
+        recomputeFromBox(lastMailboxRef.current, false);
+      } else {
+        void fetchUnread();
+      }
+    };
+
+    void fetchUnread();
+    const timer = window.setInterval(() => void fetchUnread(), 180_000);
+    window.addEventListener('nel:mail-updated', onLocalRefresh);
+    window.addEventListener('nel:mail-notif-settings', onLocalRefresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('nel:mail-updated', onLocalRefresh);
+      window.removeEventListener('nel:mail-notif-settings', onLocalRefresh);
+    };
+  }, [characters.length]);
 
   const expanded = settings?.neocomExpanded ?? false;
-  const hiddenIds = new Set(settings?.neocomHiddenIds ?? []);
-  const order = settings?.neocomUtilityOrder ?? NEOCOM_UTILITY_ITEMS.map((i) => i.id);
-
-  const orderedUtilities = order
-    .map((id) => NEOCOM_UTILITY_ITEMS.find((u) => u.id === id))
-    .filter((u): u is NeocomUtilityItemMeta => Boolean(u))
-    .concat(NEOCOM_UTILITY_ITEMS.filter((u) => !order.includes(u.id)))
-    .filter((u) => !u.canHide || !hiddenIds.has(u.id));
+  const orderedUtilities = NEOCOM_UTILITY_ITEMS;
 
   const handleUtilityClick = (id: string) => {
     if (id === 'overlay') void window.eveLens.app.openPopout();
@@ -79,7 +203,7 @@ export function NeocomSidebar({
         onClick={() => void updateSettings({ neocomExpanded: !expanded })}
         title={
           activeCharacter
-            ? `${activeCharacter.characterName}${activeCharacter.description ? ` — ${activeCharacter.description}` : ''}`
+            ? `${activeCharacter.characterName}${activeCharacter.description ? ` - ${activeCharacter.description}` : ''}`
             : expanded
               ? 'Collapse Sidebar'
               : 'Expand Sidebar'
@@ -119,7 +243,7 @@ export function NeocomSidebar({
               key={definition.id}
               type="button"
               onClick={() => setActiveModuleId(definition.id)}
-              title={!expanded ? `${displayName} — ${definition.description}` : undefined}
+              title={!expanded ? `${displayName} - ${definition.description}` : undefined}
               className={`group relative flex h-10 w-full items-center gap-3 px-3.5 text-left transition-colors ${
                 active
                   ? 'bg-eve-accent-muted text-eve-accent'
@@ -133,31 +257,76 @@ export function NeocomSidebar({
                     : 'opacity-0 group-hover:bg-eve-border-strong group-hover:opacity-100'
                 }`}
               />
-              <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+              <div className="relative shrink-0">
+                <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                {definition.id === 'mail' &&
+                  ((notifSettings.sidebarMailDot && unreadMailCount > 0) ||
+                    (notifSettings.sidebarCommDot && unreadCommCount > 0)) && (
+                    <span className="absolute -right-1.5 -top-1 flex items-center gap-0.5">
+                      {notifSettings.sidebarMailDot && unreadMailCount > 0 && (
+                        <span
+                          className="h-2 w-2 rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e]"
+                          title={`${unreadMailCount} unread EVE Mail`}
+                        />
+                      )}
+                      {notifSettings.sidebarCommDot && unreadCommCount > 0 && (
+                        <span
+                          className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_6px_#38bdf8]"
+                          title={`${unreadCommCount} unread Communications`}
+                        />
+                      )}
+                    </span>
+                  )}
+              </div>
               {expanded && (
-                <span className="truncate text-xs font-medium tracking-wide">{displayName}</span>
+                <span className="flex flex-1 items-center justify-between truncate text-xs font-medium tracking-wide">
+                  <span className="truncate">{displayName}</span>
+                  {definition.id === 'mail' && (
+                    <span className="ml-1 flex items-center gap-1">
+                      {notifSettings.sidebarMailDot && unreadMailCount > 0 && (
+                        <span className="num-mono rounded-full bg-rose-500 px-1.5 py-0 text-[10px] font-bold text-white">
+                          {unreadMailCount}
+                        </span>
+                      )}
+                      {notifSettings.sidebarCommDot && unreadCommCount > 0 && (
+                        <span className="num-mono rounded-full bg-sky-500 px-1.5 py-0 text-[10px] font-bold text-white">
+                          {unreadCommCount}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </span>
               )}
             </button>
           );
         })}
       </nav>
 
-      {/* Bottom Utility Rail (Hideable & Reorderable) */}
+      {/* Bottom Utility Rail (Fixed) */}
       <div className="border-t border-eve-border py-1.5">
         {orderedUtilities.map((item) => {
           const Icon = item.icon;
+          const isOverlay = item.id === 'overlay';
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => handleUtilityClick(item.id)}
               title={!expanded ? item.label : undefined}
-              className="relative flex h-9 w-full items-center gap-3 px-3.5 text-left text-eve-muted transition-colors hover:bg-eve-elevated hover:text-eve-text"
+              className={`relative flex h-9 w-full items-center gap-3 px-3.5 text-left transition-colors ${
+                isOverlay
+                  ? 'border-l-2 border-eve-accent bg-eve-accent-muted/35 font-bold text-eve-accent hover:bg-eve-accent-muted'
+                  : 'text-eve-muted hover:bg-eve-elevated hover:text-eve-text'
+              }`}
             >
               <div className="relative shrink-0">
-                <Icon className="h-[17px] w-[17px]" strokeWidth={1.75} />
+                <Icon className="h-[17px] w-[17px]" strokeWidth={isOverlay ? 2.1 : 1.75} />
               </div>
-              {expanded && <span className="truncate text-xs">{item.label}</span>}
+              {expanded && (
+                <span className={`truncate text-xs ${isOverlay ? 'font-bold tracking-wide' : ''}`}>
+                  {item.label}
+                </span>
+              )}
             </button>
           );
         })}

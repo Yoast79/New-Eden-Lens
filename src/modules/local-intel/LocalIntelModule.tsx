@@ -63,6 +63,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
   const [editingPilot, setEditingPilot] = useState<LocalPilotIntelDto | null>(null);
   const [popupStanding, setPopupStanding] = useState('-10');
   const [popupNote, setPopupNote] = useState('');
+  const [popupWriteToGame, setPopupWriteToGame] = useState(false);
 
   // zKillboard browser confirmation popup
   const [zkillTarget, setZkillTarget] = useState<LocalPilotIntelDto | null>(null);
@@ -74,6 +75,8 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
   // Quick manual bar state
   const [standTarget, setStandTarget] = useState('');
   const [standValue, setStandValue] = useState('-10');
+  const [standWriteToGame, setStandWriteToGame] = useState(false);
+  const [standError, setStandError] = useState<string | null>(null);
 
   const openPilotZkill = (pilot: LocalPilotIntelDto) => {
     if (!pilot.characterId) return;
@@ -202,15 +205,31 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
 
   const savePilotModal = async () => {
     if (!editingPilot) return;
-    const list = await window.eveLens.intel.upsertManualStanding({
-      targetName: editingPilot.name,
-      standing: Number(popupStanding),
-      sourceLabel: 'Manual',
-      notes: popupNote.trim()
-    });
-    setManualStandings(list);
-    setEditingPilot(null);
-    if (rawText.trim()) await analyzeInput(rawText);
+    setStandError(null);
+    try {
+      if (popupWriteToGame && activeCharacterId) {
+        await window.eveLens.standings.writeStanding({
+          writeToGame: true,
+          characterId: activeCharacterId,
+          targetName: editingPilot.name,
+          targetId: editingPilot.characterId,
+          standing: Number(popupStanding),
+          notes: popupNote.trim()
+        });
+      } else {
+        const list = await window.eveLens.intel.upsertManualStanding({
+          targetName: editingPilot.name,
+          standing: Number(popupStanding),
+          sourceLabel: 'Manual',
+          notes: popupNote.trim()
+        });
+        setManualStandings(list);
+      }
+      setEditingPilot(null);
+      if (rawText.trim()) await analyzeInput(rawText);
+    } catch (err) {
+      setStandError(err instanceof Error ? err.message : 'Failed to save standing');
+    }
   };
 
   return (
@@ -495,8 +514,8 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                           </div>
                         </button>
                       </td>
-                      <td className="px-3 py-2 text-eve-muted">{pilot.corporationName ?? '—'}</td>
-                      <td className="px-3 py-2 text-eve-text">{pilot.allianceName ?? '—'}</td>
+                      <td className="px-3 py-2 text-eve-muted">{pilot.corporationName ?? '-'}</td>
+                      <td className="px-3 py-2 text-eve-text">{pilot.allianceName ?? '-'}</td>
                       <td className="px-3 py-2">
                         <div className="flex items-center gap-2">
                           {st !== null && (
@@ -521,12 +540,12 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                           (pilot.dangerRatio ?? 0) >= 75 ? 'text-eve-danger' : 'text-eve-text'
                         }`}
                       >
-                        {pilot.dangerRatio !== null ? `${pilot.dangerRatio}%` : '—'}
+                        {pilot.dangerRatio !== null ? `${pilot.dangerRatio}%` : '-'}
                       </td>
                       <td className="num-mono px-3 py-2 text-right text-eve-muted">
                         {pilot.shipsDestroyed !== null
                           ? `${pilot.shipsDestroyed} / ${pilot.shipsLost ?? 0}`
-                          : '—'}
+                          : '-'}
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap gap-1">
@@ -552,23 +571,42 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
         {/* Manual Standings Bar */}
         {mode === 'local' && (
           <div className="border-t border-eve-border bg-eve-panel/60 p-2.5 text-xs">
+            {standError && (
+              <div className="mb-2 border border-eve-danger/60 bg-eve-danger/10 px-2.5 py-1 text-[11px] text-eve-danger">
+                {standError}
+              </div>
+            )}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!standTarget.trim()) return;
-                const list = await window.eveLens.intel.upsertManualStanding({
-                  targetName: standTarget.trim(),
-                  standing: Number(standValue),
-                  sourceLabel: 'Manual'
-                });
-                setManualStandings(list);
-                setStandTarget('');
-                if (rawText.trim()) await analyzeInput(rawText);
+                setStandError(null);
+                try {
+                  if (standWriteToGame && activeCharacterId) {
+                    await window.eveLens.standings.writeStanding({
+                      writeToGame: true,
+                      characterId: activeCharacterId,
+                      targetName: standTarget.trim(),
+                      standing: Number(standValue)
+                    });
+                  } else {
+                    const list = await window.eveLens.intel.upsertManualStanding({
+                      targetName: standTarget.trim(),
+                      standing: Number(standValue),
+                      sourceLabel: 'Manual'
+                    });
+                    setManualStandings(list);
+                  }
+                  setStandTarget('');
+                  if (rawText.trim()) await analyzeInput(rawText);
+                } catch (err) {
+                  setStandError(err instanceof Error ? err.message : 'Failed to save standing');
+                }
               }}
               className="flex flex-wrap items-center gap-2"
             >
               <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
-                Manual Standing:
+                Set Standing:
               </span>
               <input
                 type="text"
@@ -588,12 +626,21 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                 <option value="-5">-5 (Bad)</option>
                 <option value="-10">-10 (Terrible)</option>
               </select>
+              <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-eve-muted">
+                <input
+                  type="checkbox"
+                  checked={standWriteToGame}
+                  disabled={!activeCharacterId}
+                  onChange={(e) => setStandWriteToGame(e.target.checked)}
+                />
+                <span>Push to EVE</span>
+              </label>
               <button
                 type="submit"
                 className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] text-eve-accent"
               >
                 <Plus className="h-3 w-3" />
-                Set Standing
+                {standWriteToGame && activeCharacterId ? 'Push to EVE' : 'Set Standing'}
               </button>
 
               <div className="flex flex-wrap gap-1.5">
@@ -646,7 +693,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
               </button>
             </div>
 
-            <div className="text-xs">
+            <div className="grid grid-cols-2 gap-2 text-xs">
               <label className="block space-y-1">
                 <span className="text-[10px] uppercase text-eve-muted">Standing</span>
                 <select
@@ -659,6 +706,18 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                   <option value="0">0 (Neutral)</option>
                   <option value="-5">-5 (Bad)</option>
                   <option value="-10">-10 (Terrible)</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[10px] uppercase text-eve-muted">Destination</span>
+                <select
+                  value={popupWriteToGame && activeCharacterId ? 'game' : 'app'}
+                  disabled={!activeCharacterId}
+                  onChange={(e) => setPopupWriteToGame(e.target.value === 'game')}
+                  className="w-full border border-eve-border bg-eve-bg px-2 py-1.5 text-xs text-eve-text disabled:opacity-50"
+                >
+                  <option value="app">In-App Only</option>
+                  <option value="game">Push to EVE (Active Pilot)</option>
                 </select>
               </label>
             </div>

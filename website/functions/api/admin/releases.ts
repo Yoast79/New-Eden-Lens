@@ -37,7 +37,7 @@ async function postReleaseToDiscord(
     body: JSON.stringify({
       embeds: [
         {
-          title: `New Eden Lens ${entry.version} — ${entry.title}`,
+          title: `New Eden Lens ${entry.version} - ${entry.title}`,
           url: downloadPageUrl,
           description,
           color: 0x38bdf8,

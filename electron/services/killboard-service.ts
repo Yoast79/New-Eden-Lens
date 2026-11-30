@@ -661,10 +661,16 @@ export class KillboardService {
     return this.listGroups();
   }
 
-  setPopoutGroup(id: number | null): KillTrackerGroupDto[] {
+  setPopoutGroup(id: number | null, active?: boolean): KillTrackerGroupDto[] {
     this.db.transaction((raw) => {
-      raw.run('UPDATE kill_tracker_groups SET is_popout_active = 0');
-      if (id !== null) {
+      if (id === null) {
+        raw.run('UPDATE kill_tracker_groups SET is_popout_active = 0');
+      } else if (active !== undefined) {
+        raw.run('UPDATE kill_tracker_groups SET is_popout_active = ? WHERE id = ?', [
+          active ? 1 : 0,
+          id
+        ]);
+      } else {
         raw.run('UPDATE kill_tracker_groups SET is_popout_active = 1 WHERE id = ?', [id]);
       }
     });

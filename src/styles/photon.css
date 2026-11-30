@@ -110,9 +110,8 @@
 
 @layer utilities {
   .photon-panel {
-    background-color: color-mix(in srgb, var(--eve-panel) 92%, transparent);
+    background-color: var(--eve-panel);
     border: 1px solid var(--eve-border);
-    backdrop-filter: blur(10px);
   }
 
   .photon-header {

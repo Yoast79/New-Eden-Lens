@@ -388,7 +388,7 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
                     {p.name}
                   </div>
                   <div className="truncate text-[10px] text-eve-muted">
-                    {p.allianceName ?? p.corporationName ?? '—'}
+                    {p.allianceName ?? p.corporationName ?? '-'}
                   </div>
                 </button>
                 <div className="flex shrink-0 items-center gap-1.5 text-[10px]">
@@ -410,7 +410,7 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
                       (p.dangerRatio ?? 0) >= 75 ? 'text-eve-danger' : 'text-eve-muted'
                     }`}
                   >
-                    {p.dangerRatio !== null ? `${p.dangerRatio}%` : '—'}
+                    {p.dangerRatio !== null ? `${p.dangerRatio}%` : '-'}
                   </span>
                 </div>
               </div>
@@ -469,15 +469,28 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
 }
 
 function CompactKillboard() {
-  const [popoutGroup, setPopoutGroup] = useState<KillTrackerGroupDto | null>(null);
+  const [overlayGroups, setOverlayGroups] = useState<KillTrackerGroupDto[]>([]);
   const [kills, setKills] = useState<KillmailRow[]>([]);
 
   const loadPopoutData = useCallback(async () => {
     const groups = await window.eveLens.killboard.listGroups();
-    const active = groups.find((g) => g.isPopoutActive) ?? null;
-    setPopoutGroup(active);
-    if (active) {
-      setKills(await window.eveLens.killboard.getRecent(50, '', active.id));
+    const active = groups.filter((g) => g.isPopoutActive);
+    setOverlayGroups(active);
+    if (active.length > 0) {
+      const lists = await Promise.all(
+        active.map((g) => window.eveLens.killboard.getRecent(50, '', g.id))
+      );
+      const merged = new Map<number, KillmailRow>();
+      for (const list of lists) {
+        for (const k of list) {
+          if (!merged.has(k.killmailId)) merged.set(k.killmailId, k);
+        }
+      }
+      setKills(
+        Array.from(merged.values())
+          .sort((a, b) => b.killmailTime - a.killmailTime)
+          .slice(0, 60)
+      );
     } else {
       setKills([]);
     }
@@ -486,9 +499,12 @@ function CompactKillboard() {
   useEffect(() => {
     void loadPopoutData();
     const u1 = window.eveLens.killboard.onNewKill((k) => {
-      setPopoutGroup((curr) => {
-        if (curr && k.matchedGroupIds?.includes(curr.id)) {
-          setKills((prev) => [k, ...prev].slice(0, 60));
+      setOverlayGroups((curr) => {
+        const activeIds = new Set(curr.map((g) => g.id));
+        if (k.matchedGroupIds?.some((gid) => activeIds.has(gid))) {
+          setKills((prev) =>
+            prev.some((x) => x.killmailId === k.killmailId) ? prev : [k, ...prev].slice(0, 60)
+          );
         }
         return curr;
       });
@@ -507,15 +523,24 @@ function CompactKillboard() {
       <div className="flex items-center justify-between border-b border-eve-border bg-eve-panel/40 px-2.5 py-1.5">
         <div className="min-w-0">
           <div className="truncate text-[10px] font-semibold uppercase text-eve-accent">
-            {popoutGroup ? popoutGroup.name : 'No Tracker Group Pinned'}
+            {overlayGroups.length === 0
+              ? 'No Tracker Groups Selected'
+              : overlayGroups.length === 1
+                ? overlayGroups[0].name
+                : `${overlayGroups.length} Trackers in Overlay`}
           </div>
-          {popoutGroup && (
+          {overlayGroups.length === 1 && (
             <div className="truncate text-[9px] text-eve-muted">
-              {popoutGroup.originSystemName
-                ? `${popoutGroup.maxJumps ?? 0}j ${popoutGroup.originSystemName}`
-                : popoutGroup.secFilter.toUpperCase()}
+              {overlayGroups[0].originSystemName
+                ? `${overlayGroups[0].maxJumps ?? 0}j ${overlayGroups[0].originSystemName}`
+                : overlayGroups[0].secFilter.toUpperCase()}
               {' · '}
-              {popoutGroup.activityFilter.replace('_', ' ')}
+              {overlayGroups[0].activityFilter.replace('_', ' ')}
+            </div>
+          )}
+          {overlayGroups.length > 1 && (
+            <div className="truncate text-[9px] text-eve-muted">
+              {overlayGroups.map((g) => g.name).join(', ')}
             </div>
           )}
         </div>
@@ -526,13 +551,13 @@ function CompactKillboard() {
       </div>
 
       <div className="flex-1 space-y-1 overflow-y-auto p-2">
-        {!popoutGroup ? (
+        {overlayGroups.length === 0 ? (
           <div className="p-4 text-center text-[11px] text-eve-muted">
-            In the main Kill Tracker, click <strong>Send to Pop-Out</strong> on any Tracker Group.
+            In the main Kill Tracker, check <strong>Show in Overlay</strong> on any Tracker Group.
           </div>
         ) : kills.length === 0 ? (
           <div className="p-4 text-center text-[11px] text-eve-muted">
-            Waiting for kills matching <strong>{popoutGroup.name}</strong>...
+            Waiting for kills matching selected overlay trackers...
           </div>
         ) : (
           kills.map((k) => (

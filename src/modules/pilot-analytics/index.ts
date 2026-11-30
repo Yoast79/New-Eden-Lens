@@ -4,8 +4,8 @@ import { PilotAnalyticsModule } from './PilotAnalyticsModule';
 
 export const pilotAnalyticsModule: ModuleDefinition = {
   id: 'pilot-analytics',
-  name: 'Pilot & Wealth',
-  description: 'Net worth history, wallet journal ticks, implants, and Jump Clone cooldown timers.',
+  name: 'Statistics',
+  description: 'Character wealth, clones & implants, plus Corporation and Alliance details.',
   category: 'character',
   icon: Activity,
   requiredEsiScopes: [

@@ -432,7 +432,7 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                 <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-1.5">
                   <div className="text-[10px] text-slate-400 uppercase">Danger</div>
                   <div className="text-xs font-semibold text-amber-300">
-                    {result.stats.dangerRatio !== null ? `${result.stats.dangerRatio}%` : '—'}
+                    {result.stats.dangerRatio !== null ? `${result.stats.dangerRatio}%` : '-'}
                   </div>
                 </div>
                 <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-1.5">

@@ -1,10 +1,45 @@
-import type { PilotAnalyticsDto } from '@shared/types/modules-data';
+import type {
+  CorpAllianceDetailDto,
+  OrgSummaryDto,
+  PilotAnalyticsDto
+} from '@shared/types/modules-data';
 import type { LocalDatabase } from '../db/connection';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
 import type { EsiClient } from './esi-client';
 import type { SkillPlannerService } from './skill-planner-service';
 
 export class AnalyticsService {
+  private corpCache = new Map<
+    number,
+    {
+      name: string;
+      ticker: string;
+      memberCount: number;
+      taxRate: number;
+      ceoId: number;
+      dateFounded: string | null;
+      description: string;
+      homeStationId: number | null;
+      shares: number | null;
+      allianceId: number | null;
+      url: string | null;
+      warEligible: boolean;
+    }
+  >();
+  private allianceCache = new Map<
+    number,
+    {
+      name: string;
+      ticker: string;
+      executorCorporationId: number | null;
+      dateFounded: string | null;
+    }
+  >();
+  private plexPriceCache: { at: number; price: number } | null = null;
+  private zkbStatsCache = new Map<number, { at: number; data: Record<string, unknown> | null }>();
+  private zkbTopCache = new Map<string, { at: number; killId: number | null; shipTypeId: number | null; value: number }>();
+  private charPublicCache = new Map<number, { at: number; birthday: string | null; securityStatus: number | null }>();
+
   constructor(
     private readonly db: LocalDatabase,
     private readonly characterRepo: CharacterRepository,
@@ -25,11 +60,57 @@ export class AnalyticsService {
     const now = Date.now();
     await this.ensureGlobalPricesSynced(now);
 
-    const walletHistory = this.characterRepo.getWalletHistory(characterId).map((w) => ({
-      capturedAt: w.capturedAt,
-      balance: w.balance,
-      estimatedAssetValue: w.estimatedAssetValue
-    }));
+    const rawSnapshots =
+      targetIds.length > 0
+        ? this.db.all<{
+            character_id: number;
+            balance: number;
+            estimated_asset_value: number;
+            captured_at: number;
+          }>(
+            `SELECT character_id, balance, estimated_asset_value, captured_at
+             FROM wallet_snapshots
+             WHERE character_id IN (${targetIds.map(() => '?').join(',')})
+             ORDER BY captured_at ASC`,
+            targetIds
+          )
+        : [];
+
+    // Smooth timeline by bucketing into 10-minute intervals and carrying forward per-character balances
+    const BUCKET_MS = 10 * 60 * 1000;
+    const bucketMap = new Map<number, Map<number, { balance: number; assetVal: number }>>();
+    for (const s of rawSnapshots) {
+      const bucket = Math.floor(s.captured_at / BUCKET_MS) * BUCKET_MS;
+      let m = bucketMap.get(bucket);
+      if (!m) {
+        m = new Map();
+        bucketMap.set(bucket, m);
+      }
+      m.set(s.character_id, {
+        balance: s.balance,
+        assetVal: s.estimated_asset_value
+      });
+    }
+    const carry = new Map<number, { balance: number; assetVal: number }>();
+    const walletHistory = Array.from(bucketMap.keys())
+      .sort((a, b) => a - b)
+      .map((bucket) => {
+        const updates = bucketMap.get(bucket)!;
+        for (const [cid, val] of updates.entries()) {
+          carry.set(cid, val);
+        }
+        let bal = 0;
+        let ast = 0;
+        for (const val of carry.values()) {
+          bal += val.balance;
+          ast += val.assetVal;
+        }
+        return {
+          capturedAt: bucket,
+          balance: bal,
+          estimatedAssetValue: ast
+        };
+      });
 
     const latestByChar = new Map<number, { balance: number; assetVal: number }>();
     for (const cid of targetIds) {
@@ -46,31 +127,14 @@ export class AnalyticsService {
     }
 
     let totalWalletBalance = 0;
-    let totalAssetValue = 0;
+    let snapshotAssetValue = 0;
     for (const v of latestByChar.values()) {
       totalWalletBalance += v.balance;
-      totalAssetValue += v.assetVal;
+      snapshotAssetValue += v.assetVal;
     }
 
     // Journal ticks
-    const journalRows =
-      targetIds.length > 0
-        ? this.db.all<{
-          journal_id: number;
-          date: number;
-          ref_type: string;
-          amount: number;
-          reason: string | null;
-        }>(
-          `SELECT journal_id, date, ref_type, amount, reason
-             FROM wallet_journal
-             WHERE character_id IN (${targetIds.map(() => '?').join(',')})
-             ORDER BY date DESC
-             LIMIT 100`,
-          targetIds
-        )
-        : [];
-
+    const journalRows = await this.getWalletJournal(characterId);
     const sumSince = (ms: number) =>
       journalRows
         .filter((j) => now - j.date <= ms)
@@ -81,17 +145,22 @@ export class AnalyticsService {
     const isk30d = sumSince(30 * 24 * 3600 * 1000);
     const iskPerHour = Math.round(sumSince(3600 * 1000));
 
-    // Most expensive asset & ship from local assets + cached Jita/global prices
+    // Live Jita PLEX price (typeId 44992)
+    const plexUnitPriceIsk = await this.getLivePlexPrice(now);
+
+    // Assets audit (single-item top asset & hull-only top ship + owner)
     const assetRows =
       targetIds.length > 0
         ? this.db.all<{
           type_id: number;
+          character_id: number;
+          character_name: string | null;
           quantity: number;
           type_name: string | null;
           category_id: number | null;
           sell_price: number | null;
         }>(
-          `SELECT a.type_id, SUM(a.quantity) AS quantity, t.type_name, g.category_id,
+          `SELECT a.type_id, a.character_id, c.character_name, SUM(a.quantity) AS quantity, t.type_name, g.category_id,
                     COALESCE(
                       (SELECT MIN(m.price) FROM market_orders_cache m
                        WHERE m.region_id IN (10000002, 19000001) AND m.type_id = a.type_id AND m.is_buy_order = 0),
@@ -100,45 +169,258 @@ export class AnalyticsService {
                       0
                     ) AS sell_price
              FROM character_assets a
+             LEFT JOIN characters c ON c.character_id = a.character_id
              LEFT JOIN sde_inv_types t ON t.type_id = a.type_id
              LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
              LEFT JOIN market_global_prices gp ON gp.type_id = a.type_id
              WHERE a.character_id IN (${targetIds.map(() => '?').join(',')})
-             GROUP BY a.type_id`,
+             GROUP BY a.character_id, a.type_id`,
           targetIds
         )
         : [];
 
     let mostExpensiveAssetName: string | null = null;
     let mostExpensiveAssetValue = 0;
+    let mostExpensiveAssetOwner: string | null = null;
     let mostExpensiveShipName: string | null = null;
     let mostExpensiveShipValue = 0;
+    let mostExpensiveShipOwner: string | null = null;
+    let shipAssetValue = 0;
+    let itemAssetValue = 0;
+    let plexCount = 0;
 
     for (const a of assetRows) {
-      const unit = a.sell_price ?? 0;
+      const unit = a.type_id === 44992 && plexUnitPriceIsk > 0 ? plexUnitPriceIsk : (a.sell_price ?? 0);
       const total = unit * a.quantity;
-      if (total > mostExpensiveAssetValue) {
-        mostExpensiveAssetValue = total;
-        mostExpensiveAssetName = a.type_name ?? `Type #${a.type_id}`;
+      const owner = a.character_name ?? `Pilot #${a.character_id}`;
+      if (a.type_id === 44992) {
+        plexCount += a.quantity;
       }
-      if (a.category_id === 6 && unit > mostExpensiveShipValue) {
-        mostExpensiveShipValue = unit;
-        mostExpensiveShipName = a.type_name ?? `Ship #${a.type_id}`;
+      if (a.category_id === 6) {
+        shipAssetValue += total;
+        if (unit > mostExpensiveShipValue) {
+          mostExpensiveShipValue = unit;
+          mostExpensiveShipName = a.type_name ?? `Ship #${a.type_id}`;
+          mostExpensiveShipOwner = owner;
+        }
+      } else {
+        itemAssetValue += total;
+      }
+      // Single-item value (not entire stack!)
+      if (unit > mostExpensiveAssetValue) {
+        mostExpensiveAssetValue = unit;
+        mostExpensiveAssetName = a.type_name ?? `Type #${a.type_id}`;
+        mostExpensiveAssetOwner = owner;
       }
     }
 
-    // K/D from local killmails
-    const losses =
-      targetIds.length > 0
-        ? (this.db.get<{ cnt: number }>(
-          `SELECT COUNT(*) AS cnt FROM killmails WHERE victim_character_id IN (${targetIds
-            .map(() => '?')
-            .join(',')})`,
+    const totalAssetValue = shipAssetValue + itemAssetValue > 0 ? shipAssetValue + itemAssetValue : snapshotAssetValue;
+    const plexValueIsk = plexCount * plexUnitPriceIsk;
+
+    // Contracts, Market Orders, Skills, Character Birthday & Sec Status
+    let outstandingContractsCount = 0;
+    let activeBuyOrdersCount = 0;
+    let activeSellOrdersCount = 0;
+    let sellOrdersValueIsk = 0;
+    let escrowIsk = 0;
+    let totalSkillpoints = 0;
+    let unallocatedSkillpoints = 0;
+    let birthday: string | null = null;
+    let securityStatus: number | null = null;
+
+    const charsMeta = this.characterRepo.listCharacters();
+    await Promise.all(
+      targetIds.map(async (cid) => {
+        const meta = charsMeta.find((c) => c.characterId === cid);
+        const [orders, contracts, skills, pub] = await Promise.all([
+          meta?.scopes.includes('esi-markets.read_character_orders.v1')
+            ? this.esiClient
+                .request<Array<{ is_buy_order?: boolean; price: number; volume_remain: number; escrow?: number }>>(
+                  `/characters/${cid}/orders/`,
+                  { characterId: cid }
+                )
+                .catch(() => [])
+            : Promise.resolve([]),
+          meta?.scopes.includes('esi-contracts.read_character_contracts.v1')
+            ? this.esiClient
+                .request<Array<{ status: string }>>(`/characters/${cid}/contracts/`, {
+                  characterId: cid
+                })
+                .catch(() => [])
+            : Promise.resolve([]),
+          meta?.scopes.includes('esi-skills.read_skills.v1')
+            ? this.esiClient
+                .request<{ total_sp?: number; unallocated_sp?: number }>(
+                  `/characters/${cid}/skills/`,
+                  { characterId: cid }
+                )
+                .catch(() => null)
+            : Promise.resolve(null),
+          this.getCharacterPublicInfo(cid, now)
+        ]);
+
+        for (const o of Array.isArray(orders) ? orders : []) {
+          if (o.is_buy_order) {
+            activeBuyOrdersCount += 1;
+            escrowIsk += o.escrow ?? 0;
+          } else {
+            activeSellOrdersCount += 1;
+            sellOrdersValueIsk += o.price * o.volume_remain;
+          }
+        }
+        for (const ct of Array.isArray(contracts) ? contracts : []) {
+          if (ct.status === 'outstanding') outstandingContractsCount += 1;
+        }
+        if (skills) {
+          totalSkillpoints += skills.total_sp ?? 0;
+          unallocatedSkillpoints += skills.unallocated_sp ?? 0;
+        } else {
+          const spRow = this.db.get<{ sp: number }>(
+            'SELECT COALESCE(SUM(skillpoints_in_skill), 0) AS sp FROM character_skills WHERE character_id = ?',
+            [cid]
+          );
+          totalSkillpoints += spRow?.sp ?? 0;
+        }
+
+        if (targetIds.length === 1 && pub) {
+          birthday = pub.birthday;
+          securityStatus = pub.securityStatus;
+        }
+      })
+    );
+
+    const characterAgeDays = birthday
+      ? Math.max(0, Math.floor((now - Date.parse(birthday)) / (24 * 3600 * 1000)))
+      : null;
+
+    const combinedWealthIsk = totalWalletBalance + totalAssetValue + sellOrdersValueIsk + escrowIsk;
+    // Live PLEX-to-USD conversion using EVE Store 500 PLEX = $19.99 rate
+    const usdWorth = plexUnitPriceIsk > 0 ? (combinedWealthIsk / plexUnitPriceIsk) * (19.99 / 500) : 0;
+
+    // zKillboard combat stats + Top Dangerous Ship + Biggest Kill/Loss + Monthly Timeline
+    let totalKills = 0;
+    let soloKills = 0;
+    let totalLosses = 0;
+    let iskDestroyed = 0;
+    let iskLost = 0;
+    let dangerRatioSum = 0;
+    let gangRatioSum = 0;
+    let zkbCount = 0;
+    const shipKillsMap = new Map<string, { kills: number; owner: string }>();
+    const monthMap = new Map<string, { month: string; timestamp: number; kills: number; losses: number; iskDestroyed: number; iskLost: number }>();
+
+    let biggestKillValue = 0;
+    let biggestKillName: string | null = null;
+    let biggestKillId: number | null = null;
+    let biggestKillOwner: string | null = null;
+    let biggestLossValue = 0;
+    let biggestLossName: string | null = null;
+    let biggestLossId: number | null = null;
+    let biggestLossOwner: string | null = null;
+
+    await Promise.all(
+      targetIds.map(async (cid) => {
+        const ownerName = charsMeta.find((c) => c.characterId === cid)?.characterName ?? `Pilot #${cid}`;
+        const [stats, topKill, topLoss] = await Promise.all([
+          this.fetchZkbStats(cid, now),
+          this.fetchZkbBiggest(cid, 'kills', now),
+          this.fetchZkbBiggest(cid, 'losses', now)
+        ]);
+
+        if (stats) {
+          zkbCount += 1;
+          totalKills += Number(stats.shipsDestroyed ?? 0);
+          soloKills += Number(stats.soloKills ?? 0);
+          totalLosses += Number(stats.shipsLost ?? 0);
+          iskDestroyed += Number(stats.iskDestroyed ?? 0);
+          iskLost += Number(stats.iskLost ?? 0);
+          dangerRatioSum += Number(stats.dangerRatio ?? 0);
+          gangRatioSum += Number(stats.gangRatio ?? 0);
+
+          const topLists = Array.isArray(stats.topLists)
+            ? (stats.topLists as Array<{ type?: string; values?: Array<{ shipName?: string; name?: string; kills?: number }> }>)
+            : [];
+          const shipList = topLists.find((t) => t.type === 'shipType')?.values ?? [];
+          for (const s of shipList) {
+            const sName = s.shipName ?? s.name;
+            if (sName && s.kills) {
+              const prev = shipKillsMap.get(sName);
+              if (!prev) {
+                shipKillsMap.set(sName, { kills: s.kills, owner: ownerName });
+              } else {
+                prev.kills += s.kills;
+              }
+            }
+          }
+
+          const months = (stats.months ?? {}) as Record<
+            string,
+            { year?: number; month?: number; shipsDestroyed?: number; shipsLost?: number; iskDestroyed?: number; iskLost?: number }
+          >;
+          for (const [k, m] of Object.entries(months)) {
+            if (!m || typeof m !== 'object') continue;
+            const y = m.year ?? Number(k.slice(0, 4));
+            const mo = m.month ?? Number(k.slice(4, 6));
+            if (!y || !mo) continue;
+            const label = `${y}-${String(mo).padStart(2, '0')}`;
+            const ts = Date.UTC(y, mo - 1, 1);
+            const prev = monthMap.get(label) ?? {
+              month: label,
+              timestamp: ts,
+              kills: 0,
+              losses: 0,
+              iskDestroyed: 0,
+              iskLost: 0
+            };
+            prev.kills += m.shipsDestroyed ?? 0;
+            prev.losses += m.shipsLost ?? 0;
+            prev.iskDestroyed += m.iskDestroyed ?? 0;
+            prev.iskLost += m.iskLost ?? 0;
+            monthMap.set(label, prev);
+          }
+        }
+
+        if (topKill && topKill.value > biggestKillValue) {
+          biggestKillValue = topKill.value;
+          biggestKillId = topKill.killId;
+          biggestKillName = this.resolveTypeName(topKill.shipTypeId) ?? 'Unknown Hull';
+          biggestKillOwner = ownerName;
+        }
+        if (topLoss && topLoss.value > biggestLossValue) {
+          biggestLossValue = topLoss.value;
+          biggestLossId = topLoss.killId;
+          biggestLossName = this.resolveTypeName(topLoss.shipTypeId) ?? 'Unknown Hull';
+          biggestLossOwner = ownerName;
+        }
+      })
+    );
+
+    // Fallback to local killmails if zKillboard was unreachable
+    if (zkbCount === 0 && targetIds.length > 0) {
+      totalLosses =
+        this.db.get<{ cnt: number }>(
+          `SELECT COUNT(*) AS cnt FROM killmails WHERE victim_character_id IN (${targetIds.map(() => '?').join(',')})`,
           targetIds
-        )?.cnt ?? 0)
-        : 0;
-    const kills = this.db.get<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM killmails')?.cnt ?? 0;
-    const kdRatio = losses > 0 ? Number((kills / losses).toFixed(2)) : kills;
+        )?.cnt ?? 0;
+      totalKills = this.db.get<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM killmails')?.cnt ?? 0;
+    }
+
+    let topDangerousShipName: string | null = null;
+    let topDangerousShipKills = 0;
+    let topDangerousShipOwner: string | null = null;
+    for (const [sName, info] of shipKillsMap.entries()) {
+      if (info.kills > topDangerousShipKills) {
+        topDangerousShipKills = info.kills;
+        topDangerousShipName = sName;
+        topDangerousShipOwner = info.owner;
+      }
+    }
+
+    const groupKills = Math.max(0, totalKills - soloKills);
+    const dangerRatio = zkbCount > 0 ? Math.round(dangerRatioSum / zkbCount) : 0;
+    const gangRatio = zkbCount > 0 ? Math.round(gangRatioSum / zkbCount) : 0;
+    const kdRatio = totalLosses > 0 ? Number((totalKills / totalLosses).toFixed(2)) : totalKills;
+    const combatHistory = Array.from(monthMap.values()).sort((a, b) => a.timestamp - b.timestamp);
 
     // Clones for active character (or first)
     const cloneTarget = targetIds[0] ?? null;
@@ -198,32 +480,303 @@ export class AnalyticsService {
     return {
       totalWalletBalance,
       totalAssetValue,
+      shipAssetValue,
+      itemAssetValue,
+      plexCount,
+      plexUnitPriceIsk,
+      plexValueIsk,
+      sellOrdersValueIsk,
+      escrowIsk,
+      combinedWealthIsk,
+      usdWorth,
+      outstandingContractsCount,
+      activeBuyOrdersCount,
+      activeSellOrdersCount,
+      totalSkillpoints,
+      unallocatedSkillpoints,
+      birthday,
+      securityStatus,
+      characterAgeDays,
       mostExpensiveAssetName,
       mostExpensiveAssetValue,
+      mostExpensiveAssetOwner,
       mostExpensiveShipName,
       mostExpensiveShipValue,
+      mostExpensiveShipOwner,
+      topDangerousShipName,
+      topDangerousShipKills,
+      topDangerousShipOwner,
+      totalKills,
+      soloKills,
+      groupKills,
+      totalLosses,
+      iskDestroyed,
+      iskLost,
+      dangerRatio,
+      gangRatio,
+      biggestKillValue,
+      biggestKillName,
+      biggestKillId,
+      biggestKillOwner,
+      biggestLossValue,
+      biggestLossName,
+      biggestLossId,
+      biggestLossOwner,
       iskPerHour,
       isk24h,
       isk7d,
       isk30d,
       kdRatio,
       walletHistory,
-      journalTicks: journalRows.map((j) => {
-        const rawReason = (j.reason ?? '').trim();
-        const isBountyOrNumeric =
-          j.ref_type === 'bounty_prizes' ||
-          j.ref_type === 'bounty_prize' ||
-          /^[\d\s,.:;-]+$/.test(rawReason);
-        return {
-          journalId: j.journal_id,
-          date: j.date,
-          refType: j.ref_type,
-          amount: j.amount,
-          reason: isBountyOrNumeric ? '' : rawReason
-        };
-      }),
+      combatHistory,
+      journalTicks: journalRows,
       clones
     };
+  }
+
+  async getWalletJournal(characterId: number | null): Promise<PilotAnalyticsDto['journalTicks']> {
+    const targetIds =
+      characterId !== null
+        ? [characterId]
+        : this.characterRepo.listCharacters().map((c) => c.characterId);
+    if (targetIds.length === 0) return [];
+
+    // Ensure fresh journal sync when requested
+    await Promise.all(
+      targetIds.map(async (cid) => {
+        const j = await this.esiClient
+          .request<
+            Array<{
+              id: number;
+              date: string;
+              ref_type: string;
+              amount: number;
+              balance?: number;
+              first_party_id?: number;
+              second_party_id?: number;
+              reason?: string;
+            }>
+          >(`/characters/${cid}/wallet/journal`, { characterId: cid })
+          .catch(() => null);
+        if (j && j.length > 0) {
+          this.db.transaction((raw) => {
+            const stmt = raw.prepare(
+              `INSERT OR IGNORE INTO wallet_journal (
+                 character_id, journal_id, date, ref_type, amount, balance, first_party_id, second_party_id, reason
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            );
+            try {
+              for (const row of j) {
+                stmt.run([
+                  cid,
+                  row.id,
+                  Date.parse(row.date),
+                  row.ref_type,
+                  row.amount,
+                  row.balance ?? null,
+                  row.first_party_id ?? null,
+                  row.second_party_id ?? null,
+                  row.reason ?? ''
+                ]);
+              }
+            } finally {
+              stmt.free();
+            }
+          });
+        }
+      })
+    );
+
+    const rows = this.db.all<{
+      journal_id: number;
+      character_id: number;
+      character_name: string | null;
+      date: number;
+      ref_type: string;
+      amount: number;
+      reason: string | null;
+    }>(
+      `SELECT w.journal_id, w.character_id, c.character_name, w.date, w.ref_type, w.amount, w.reason
+       FROM wallet_journal w
+       LEFT JOIN characters c ON c.character_id = w.character_id
+       WHERE w.character_id IN (${targetIds.map(() => '?').join(',')})
+       ORDER BY w.date DESC
+       LIMIT 200`,
+      targetIds
+    );
+
+    return rows.map((j) => {
+      const rawReason = (j.reason ?? '').trim();
+      const isBountyOrNumeric =
+        j.ref_type === 'bounty_prizes' ||
+        j.ref_type === 'bounty_prize' ||
+        /^[\d\s,.:;-]+$/.test(rawReason);
+      return {
+        journalId: j.journal_id,
+        characterId: j.character_id,
+        characterName: j.character_name ?? `Pilot #${j.character_id}`,
+        date: j.date,
+        refType: j.ref_type,
+        amount: j.amount,
+        reason: isBountyOrNumeric ? '' : rawReason
+      };
+    });
+  }
+
+  private resolveTypeName(typeId: number | null): string | null {
+    if (!typeId) return null;
+    const row = this.db.get<{ type_name: string }>(
+      'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
+      [typeId]
+    );
+    return row?.type_name ?? null;
+  }
+
+  private async getLivePlexPrice(now: number): Promise<number> {
+    if (this.plexPriceCache && now - this.plexPriceCache.at < 10 * 60 * 1000) {
+      return this.plexPriceCache.price;
+    }
+    const orders = await this.esiClient
+      .request<Array<{ price: number }>>('/markets/10000002/orders/', {
+        query: { order_type: 'sell', type_id: 44992 }
+      })
+      .catch(() => []);
+    let minSell = 0;
+    for (const o of Array.isArray(orders) ? orders : []) {
+      if (o.price > 0 && (minSell === 0 || o.price < minSell)) {
+        minSell = o.price;
+      }
+    }
+    if (minSell === 0) {
+      const gp = this.db.get<{ average_price: number }>(
+        'SELECT average_price FROM market_global_prices WHERE type_id = 44992'
+      );
+      minSell = gp?.average_price ?? 0;
+    }
+    if (minSell > 0) {
+      this.plexPriceCache = { at: now, price: minSell };
+    }
+    return minSell;
+  }
+
+  private async getCharacterPublicInfo(characterId: number, now: number) {
+    const cached = this.charPublicCache.get(characterId);
+    if (cached && now - cached.at < 10 * 60 * 1000) return cached;
+    const raw = await this.esiClient
+      .request<{ birthday?: string; security_status?: number }>(`/characters/${characterId}/`)
+      .catch(() => null);
+    const info = {
+      at: now,
+      birthday: raw?.birthday ?? null,
+      securityStatus: raw?.security_status !== undefined ? Number(raw.security_status.toFixed(2)) : null
+    };
+    this.charPublicCache.set(characterId, info);
+    return info;
+  }
+
+  private async fetchZkbStats(characterId: number, now: number): Promise<Record<string, unknown> | null> {
+    const cached = this.zkbStatsCache.get(characterId);
+    if (cached && now - cached.at < 10 * 60 * 1000) return cached.data;
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(`https://zkillboard.com/api/stats/characterID/${characterId}/`, {
+        headers: { 'User-Agent': 'NewEdenLens/0.6.0' },
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
+      if (!res.ok) {
+        this.zkbStatsCache.set(characterId, { at: now, data: null });
+        return null;
+      }
+      const data = (await res.json()) as Record<string, unknown>;
+      this.zkbStatsCache.set(characterId, { at: now, data });
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchZkbOrgStats(
+    kind: 'corporationID' | 'allianceID',
+    id: number,
+    now: number
+  ) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(`https://zkillboard.com/api/stats/${kind}/${id}/`, {
+        headers: { 'User-Agent': 'NewEdenLens/0.6.0' },
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const stats = (await res.json()) as Record<string, unknown>;
+      const topLists = Array.isArray(stats.topLists)
+        ? (stats.topLists as Array<{
+            type?: string;
+            values?: Array<{ characterName?: string; shipName?: string; name?: string; kills?: number }>;
+          }>)
+        : [];
+      const topChar = topLists.find((t) => t.type === 'character')?.values?.[0];
+      const topShip = topLists.find((t) => t.type === 'shipType')?.values?.[0];
+      return {
+        totalKills: Number(stats.shipsDestroyed ?? 0),
+        totalLosses: Number(stats.shipsLost ?? 0),
+        iskDestroyed: Number(stats.iskDestroyed ?? 0),
+        iskLost: Number(stats.iskLost ?? 0),
+        topKillerName: topChar?.characterName ?? topChar?.name ?? null,
+        topKillerKills: Number(topChar?.kills ?? 0),
+        topShipName: topShip?.shipName ?? topShip?.name ?? null,
+        topShipKills: Number(topShip?.kills ?? 0)
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchZkbBiggest(
+    characterId: number,
+    kind: 'kills' | 'losses',
+    now: number
+  ): Promise<{ killId: number | null; shipTypeId: number | null; value: number } | null> {
+    const cacheKey = `${characterId}:${kind}`;
+    const cached = this.zkbTopCache.get(cacheKey);
+    if (cached && now - cached.at < 15 * 60 * 1000) return cached;
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(
+        `https://zkillboard.com/api/${kind}/characterID/${characterId}/page/1/`,
+        {
+          headers: { 'User-Agent': 'NewEdenLens/0.6.0' },
+          signal: controller.signal
+        }
+      );
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const list = (await res.json()) as Array<{
+        killmail_id?: number;
+        victim?: { ship_type_id?: number };
+        zkb?: { totalValue?: number };
+      }>;
+      let best = { at: now, killId: null as number | null, shipTypeId: null as number | null, value: 0 };
+      for (const km of Array.isArray(list) ? list : []) {
+        const val = km.zkb?.totalValue ?? 0;
+        if (val > best.value) {
+          best = {
+            at: now,
+            killId: km.killmail_id ?? null,
+            shipTypeId: km.victim?.ship_type_id ?? null,
+            value: val
+          };
+        }
+      }
+      this.zkbTopCache.set(cacheKey, best);
+      return best;
+    } catch {
+      return null;
+    }
   }
 
   private async ensureGlobalPricesSynced(now: number): Promise<void> {
@@ -423,6 +976,357 @@ export class AnalyticsService {
         ]
       );
     }
+  }
+
+  private async fetchCorpInfo(corpId: number) {
+    const cached = this.corpCache.get(corpId);
+    if (cached) return cached;
+    const raw = await this.esiClient
+      .request<{
+        name: string;
+        ticker: string;
+        member_count: number;
+        tax_rate: number;
+        ceo_id: number;
+        date_founded?: string;
+        description?: string;
+        home_station_id?: number;
+        shares?: number;
+        alliance_id?: number;
+        url?: string;
+        war_eligible?: boolean;
+      }>(`/corporations/${corpId}/`)
+      .catch(() => null);
+    if (!raw) return null;
+    const info = {
+      name: raw.name,
+      ticker: raw.ticker,
+      memberCount: raw.member_count ?? 0,
+      taxRate: raw.tax_rate ?? 0,
+      ceoId: raw.ceo_id ?? 0,
+      dateFounded: raw.date_founded ?? null,
+      description: raw.description ?? '',
+      homeStationId: raw.home_station_id ?? null,
+      shares: raw.shares ?? null,
+      allianceId: raw.alliance_id ?? null,
+      url: raw.url ?? null,
+      warEligible: Boolean(raw.war_eligible)
+    };
+    this.corpCache.set(corpId, info);
+    return info;
+  }
+
+  private async fetchAllianceInfo(allianceId: number) {
+    const cached = this.allianceCache.get(allianceId);
+    if (cached) return cached;
+    const raw = await this.esiClient
+      .request<{
+        name: string;
+        ticker: string;
+        executor_corporation_id?: number;
+        date_founded?: string;
+      }>(`/alliances/${allianceId}/`)
+      .catch(() => null);
+    if (!raw) return null;
+    const info = {
+      name: raw.name,
+      ticker: raw.ticker,
+      executorCorporationId: raw.executor_corporation_id ?? null,
+      dateFounded: raw.date_founded ?? null
+    };
+    this.allianceCache.set(allianceId, info);
+    return info;
+  }
+
+  async getOrgSummaries(): Promise<OrgSummaryDto[]> {
+    const chars = this.characterRepo.listCharacters();
+    const results: OrgSummaryDto[] = [];
+
+    await Promise.all(
+      chars.map(async (c) => {
+        let corpId = c.corporationId;
+        let allianceId = c.allianceId;
+
+        if (!corpId) {
+          const pub = await this.esiClient
+            .request<{ corporation_id?: number; alliance_id?: number }>(
+              `/characters/${c.characterId}/`
+            )
+            .catch(() => null);
+          if (pub?.corporation_id) {
+            corpId = pub.corporation_id;
+            allianceId = pub.alliance_id ?? null;
+            this.db.run(
+              'UPDATE characters SET corporation_id = ?, alliance_id = ? WHERE character_id = ?',
+              [corpId, allianceId, c.characterId]
+            );
+          }
+        }
+
+        const corp = corpId ? await this.fetchCorpInfo(corpId) : null;
+        if (!allianceId && corp?.allianceId) allianceId = corp.allianceId;
+        const alliance = allianceId ? await this.fetchAllianceInfo(allianceId) : null;
+
+        results.push({
+          characterId: c.characterId,
+          corporationId: corpId ?? null,
+          corporationName: corp?.name ?? null,
+          corporationTicker: corp?.ticker ?? null,
+          allianceId: allianceId ?? null,
+          allianceName: alliance?.name ?? null,
+          allianceTicker: alliance?.ticker ?? null
+        });
+      })
+    );
+
+    return results;
+  }
+
+  async getCorpAllianceDetail(characterId: number | null): Promise<CorpAllianceDetailDto> {
+    const chars = this.characterRepo.listCharacters();
+    const target =
+      (characterId !== null ? chars.find((c) => c.characterId === characterId) : null) ??
+      chars.find((c) => c.isMain) ??
+      chars[0] ??
+      null;
+
+    if (!target) return { corporation: null, alliance: null };
+
+    const pub = await this.esiClient
+      .request<{ corporation_id?: number; alliance_id?: number }>(
+        `/characters/${target.characterId}/`
+      )
+      .catch(() => null);
+
+    const corpId = pub?.corporation_id ?? target.corporationId;
+    if (!corpId) return { corporation: null, alliance: null };
+
+    const corp = await this.fetchCorpInfo(corpId);
+    if (!corp) return { corporation: null, alliance: null };
+
+    const allianceId = pub?.alliance_id ?? corp.allianceId ?? target.allianceId;
+    const [alliance, ceoRes, walletsRes, allianceCorps] = await Promise.all([
+      allianceId ? this.fetchAllianceInfo(allianceId) : Promise.resolve(null),
+      corp.ceoId
+        ? this.esiClient
+            .request<{ name?: string }>(`/characters/${corp.ceoId}/`)
+            .catch(() => null)
+        : Promise.resolve(null),
+      target.scopes.includes('esi-wallet.read_corporation_wallets.v1')
+        ? this.esiClient
+            .request<Array<{ division: number; balance: number }>>(
+              `/corporations/${corpId}/wallets/`,
+              { characterId: target.characterId }
+            )
+            .catch(() => null)
+        : Promise.resolve(null),
+      allianceId
+        ? this.esiClient
+            .request<number[]>(`/alliances/${allianceId}/corporations/`)
+            .catch(() => [])
+        : Promise.resolve([])
+    ]);
+
+    const execCorp = alliance?.executorCorporationId
+      ? await this.fetchCorpInfo(alliance.executorCorporationId)
+      : null;
+
+    const execCeoRes = execCorp?.ceoId
+      ? await this.esiClient
+          .request<{ name?: string }>(`/characters/${execCorp.ceoId}/`)
+          .catch(() => null)
+      : null;
+
+    // Resolve member corporations of the alliance (up to 40 to keep ESI fast)
+    const memberCorpIds = Array.isArray(allianceCorps) ? allianceCorps : [];
+    const corpIdsToLoad = memberCorpIds.slice(0, 40);
+    if (
+      alliance?.executorCorporationId &&
+      !corpIdsToLoad.includes(alliance.executorCorporationId)
+    ) {
+      corpIdsToLoad.unshift(alliance.executorCorporationId);
+    }
+
+    const memberCorporations: Array<{
+      corporationId: number;
+      name: string;
+      ticker: string;
+      memberCount: number;
+      ceoName: string;
+      isExecutor: boolean;
+    }> = [];
+
+    for (let i = 0; i < corpIdsToLoad.length; i += 10) {
+      const batch = corpIdsToLoad.slice(i, i + 10);
+      await Promise.all(
+        batch.map(async (mcId) => {
+          const mc = await this.fetchCorpInfo(mcId);
+          if (!mc) return;
+          const mcCeo = mc.ceoId
+            ? await this.esiClient
+                .request<{ name?: string }>(`/characters/${mc.ceoId}/`)
+                .catch(() => null)
+            : null;
+          memberCorporations.push({
+            corporationId: mcId,
+            name: mc.name,
+            ticker: mc.ticker,
+            memberCount: mc.memberCount,
+            ceoName: mcCeo?.name ?? `Pilot #${mc.ceoId}`,
+            isExecutor: mcId === alliance?.executorCorporationId
+          });
+        })
+      );
+    }
+
+    memberCorporations.sort((a, b) => {
+      if (a.isExecutor !== b.isExecutor) return a.isExecutor ? -1 : 1;
+      return b.memberCount - a.memberCount;
+    });
+
+    const totalMembers = memberCorporations.reduce((s, m) => s + m.memberCount, 0);
+
+    let homeStationName: string | null = null;
+    if (corp.homeStationId) {
+      const st = await this.esiClient
+        .request<{ name?: string }>(`/universe/stations/${corp.homeStationId}/`)
+        .catch(() => null);
+      homeStationName = st?.name ?? `Station #${corp.homeStationId}`;
+    }
+
+    const [corpCombat, allianceCombat] = await Promise.all([
+      this.fetchZkbOrgStats('corporationID', corpId, Date.now()),
+      allianceId ? this.fetchZkbOrgStats('allianceID', allianceId, Date.now()) : Promise.resolve(null)
+    ]);
+
+    return {
+      corporation: {
+        corporationId: corpId,
+        name: corp.name,
+        ticker: corp.ticker,
+        memberCount: corp.memberCount,
+        taxRate: corp.taxRate,
+        ceoId: corp.ceoId,
+        ceoName: ceoRes?.name ?? `Pilot #${corp.ceoId}`,
+        dateFounded: corp.dateFounded,
+        description: corp.description,
+        homeStationId: corp.homeStationId,
+        homeStationName,
+        shares: corp.shares,
+        allianceId: allianceId ?? null,
+        allianceName: alliance?.name ?? null,
+        url: corp.url,
+        warEligible: corp.warEligible,
+        wallets: Array.isArray(walletsRes) ? walletsRes : undefined,
+        combatStats: corpCombat
+      },
+      alliance:
+        alliance && allianceId
+          ? {
+              allianceId,
+              name: alliance.name,
+              ticker: alliance.ticker,
+              executorCorporationId: alliance.executorCorporationId,
+              executorCorpName: execCorp?.name ?? null,
+              executorCeoId: execCorp?.ceoId ?? null,
+              executorCeoName: execCeoRes?.name ?? (execCorp?.ceoId ? `Pilot #${execCorp.ceoId}` : null),
+              dateFounded: alliance.dateFounded,
+              memberCorporationsCount: memberCorpIds.length,
+              totalMembers,
+              combatStats: allianceCombat,
+              memberCorporations
+            }
+          : null
+    };
+  }
+
+  async getAllCorporations(): Promise<Array<NonNullable<CorpAllianceDetailDto['corporation']>>> {
+    const chars = this.characterRepo.listCharacters();
+    const byCorp = new Map<
+      number,
+      {
+        pilots: string[];
+        walletCharId: number | null;
+      }
+    >();
+
+    for (const c of chars) {
+      let corpId = c.corporationId;
+      if (!corpId) {
+        const pub = await this.esiClient
+          .request<{ corporation_id?: number; alliance_id?: number }>(
+            `/characters/${c.characterId}/`
+          )
+          .catch(() => null);
+        if (pub?.corporation_id) {
+          corpId = pub.corporation_id;
+          this.db.run(
+            'UPDATE characters SET corporation_id = ?, alliance_id = ? WHERE character_id = ?',
+            [corpId, pub.alliance_id ?? null, c.characterId]
+          );
+        }
+      }
+      if (!corpId) continue;
+      const entry = byCorp.get(corpId) ?? { pilots: [], walletCharId: null };
+      entry.pilots.push(c.characterName);
+      if (!entry.walletCharId && c.scopes.includes('esi-wallet.read_corporation_wallets.v1')) {
+        entry.walletCharId = c.characterId;
+      }
+      byCorp.set(corpId, entry);
+    }
+
+    const out: Array<NonNullable<CorpAllianceDetailDto['corporation']>> = [];
+    await Promise.all(
+      Array.from(byCorp.entries()).map(async ([corpId, meta]) => {
+        const corp = await this.fetchCorpInfo(corpId);
+        if (!corp) return;
+        const [ceoRes, walletsRes, combatStats] = await Promise.all([
+          corp.ceoId
+            ? this.esiClient
+                .request<{ name?: string }>(`/characters/${corp.ceoId}/`)
+                .catch(() => null)
+            : Promise.resolve(null),
+          meta.walletCharId
+            ? this.esiClient
+                .request<Array<{ division: number; balance: number }>>(
+                  `/corporations/${corpId}/wallets/`,
+                  { characterId: meta.walletCharId }
+                )
+                .catch(() => null)
+            : Promise.resolve(null),
+          this.fetchZkbOrgStats('corporationID', corpId, Date.now())
+        ]);
+        let homeStationName: string | null = null;
+        if (corp.homeStationId) {
+          const st = await this.esiClient
+            .request<{ name?: string }>(`/universe/stations/${corp.homeStationId}/`)
+            .catch(() => null);
+          homeStationName = st?.name ?? `Station #${corp.homeStationId}`;
+        }
+        out.push({
+          corporationId: corpId,
+          name: corp.name,
+          ticker: corp.ticker,
+          memberCount: corp.memberCount,
+          taxRate: corp.taxRate,
+          ceoId: corp.ceoId,
+          ceoName: ceoRes?.name ?? `Pilot #${corp.ceoId}`,
+          dateFounded: corp.dateFounded,
+          description: corp.description,
+          homeStationId: corp.homeStationId,
+          homeStationName,
+          shares: corp.shares,
+          allianceId: corp.allianceId,
+          url: corp.url,
+          warEligible: corp.warEligible,
+          wallets: Array.isArray(walletsRes) && walletsRes.length > 0 ? walletsRes : undefined,
+          pilots: meta.pilots,
+          combatStats
+        });
+      })
+    );
+
+    return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 }
 

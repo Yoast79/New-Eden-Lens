@@ -684,15 +684,15 @@ export class IndustryService {
     return null;
   }
 
-  async listOwnedBlueprints(characterId: number | null): Promise<OwnedBlueprintDto[]> {
+  async listOwnedBlueprints(characterId: number | null, includeCorp = false): Promise<OwnedBlueprintDto[]> {
     const chars =
       characterId !== null
-        ? this.db.all<{ character_id: number; character_name: string }>(
-            'SELECT character_id, character_name FROM characters WHERE character_id = ?',
+        ? this.db.all<{ character_id: number; character_name: string; corporation_id: number | null }>(
+            'SELECT character_id, character_name, corporation_id FROM characters WHERE character_id = ?',
             [characterId]
           )
-        : this.db.all<{ character_id: number; character_name: string }>(
-            'SELECT character_id, character_name FROM characters ORDER BY character_name ASC'
+        : this.db.all<{ character_id: number; character_name: string; corporation_id: number | null }>(
+            'SELECT character_id, character_name, corporation_id FROM characters ORDER BY character_name ASC'
           );
 
     if (chars.length === 0) return [];
@@ -762,7 +762,7 @@ export class IndustryService {
               ? `Station #${rootId}`
               : `Location #${rootId}`);
 
-        const locationName = chain.length > 0 ? `${chain.join(' › ')} — ${rootName}` : rootName;
+        const locationName = chain.length > 0 ? `${chain.join(' › ')} - ${rootName}` : rootName;
         const destinationId = rootId >= 30_000_000 && !assetByItemId.has(rootId) ? rootId : null;
 
         const bp = BP_BY_TYPE_ID.get(r.type_id);
@@ -779,7 +779,7 @@ export class IndustryService {
           itemId: r.item_id,
           typeId: r.type_id,
           typeName: bp?.blueprintName ?? typeRow?.type_name ?? `Blueprint #${r.type_id}`,
-          productName: bp?.productName ?? '—',
+          productName: bp?.productName ?? '-',
           activityId: bp?.activityId ?? 1,
           locationId: r.location_id,
           destinationId,
@@ -792,6 +792,70 @@ export class IndustryService {
           teLevel: r.time_efficiency,
           hasRecipe: Boolean(bp)
         });
+      }
+    }
+
+    if (includeCorp) {
+      const corpSeen = new Set<number>();
+      for (const ch of chars) {
+        if (!ch.corporation_id || corpSeen.has(ch.corporation_id)) continue;
+        corpSeen.add(ch.corporation_id);
+        const corpRaw = await this.esiClient
+          .request<
+            Array<{
+              item_id: number;
+              type_id: number;
+              location_id: number;
+              location_flag: string;
+              quantity: number;
+              runs: number;
+              material_efficiency: number;
+              time_efficiency: number;
+            }>
+          >(`/corporations/${ch.corporation_id}/blueprints/`, { characterId: ch.character_id })
+          .catch(() => []);
+        const corpList = Array.isArray(corpRaw) ? corpRaw : [];
+        if (corpList.length === 0) continue;
+        const corpInfo = await this.esiClient
+          .request<{ ticker?: string }>(`/corporations/${ch.corporation_id}/`)
+          .catch(() => null);
+        const corpLabel = corpInfo?.ticker ? `Corp [${corpInfo.ticker}]` : `Corp #${ch.corporation_id}`;
+        for (const r of corpList) {
+          const rootName =
+            (await this.resolveRemoteLocationName(r.location_id, ch.character_id)) ??
+            (r.location_id >= 1_000_000_000_000
+              ? `Structure #${r.location_id}`
+              : r.location_id >= 60_000_000 && r.location_id < 64_000_000
+                ? `Station #${r.location_id}`
+                : `Location #${r.location_id}`);
+          const bp = BP_BY_TYPE_ID.get(r.type_id);
+          const typeRow = !bp
+            ? this.db.get<{ type_name: string }>(
+                'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
+                [r.type_id]
+              )
+            : null;
+          out.push({
+            characterId: ch.character_id,
+            characterName: corpLabel,
+            itemId: r.item_id,
+            typeId: r.type_id,
+            typeName: bp?.blueprintName ?? typeRow?.type_name ?? `Blueprint #${r.type_id}`,
+            productName: bp?.productName ?? '-',
+            activityId: bp?.activityId ?? 1,
+            locationId: r.location_id,
+            destinationId: r.location_id >= 30_000_000 ? r.location_id : null,
+            locationName: rootName,
+            locationFlag: r.location_flag,
+            quantity: r.quantity === -1 || r.quantity === -2 ? 1 : r.quantity,
+            runs: r.runs,
+            isBpo: r.quantity === -1 || r.runs === -1,
+            meLevel: r.material_efficiency,
+            teLevel: r.time_efficiency,
+            hasRecipe: Boolean(bp),
+            isCorp: true
+          });
+        }
       }
     }
 
@@ -862,7 +926,7 @@ export class IndustryService {
           blueprintTypeId: j.blueprint_type_id,
           blueprintName: bp?.blueprintName ?? bpTypeRow?.type_name ?? `Blueprint #${j.blueprint_type_id}`,
           productTypeId: j.product_type_id ?? bp?.productTypeId ?? 0,
-          productName: prodTypeRow?.type_name ?? bp?.productName ?? '—',
+          productName: prodTypeRow?.type_name ?? bp?.productName ?? '-',
           runs: j.runs,
           status: j.status,
           startDate: Date.parse(j.start_date) || 0,

@@ -62,10 +62,19 @@ function classifyThreatTag(groupName: string, categoryId: number | null): DScanG
 }
 
 export class IntelService {
+  private esiStandingsCache = new Map<
+    number,
+    { map: Map<number, { standing: number; source: string }>; fetchedAt: number }
+  >();
+
   constructor(
     private readonly db: LocalDatabase,
     private readonly esiClient: EsiClient
   ) {}
+
+  invalidateStandingsCache(): void {
+    this.esiStandingsCache.clear();
+  }
 
   analyzeDScan(entries: ParsedDScanEntry[]): DScanGroupSummary[] {
     const groupsMap = new Map<string, DScanGroupSummary>();
@@ -210,45 +219,140 @@ export class IntelService {
         : [];
     const orgNameMap = new Map(orgNamesRes.map((o) => [o.id, o.name]));
 
-    // 4. Load Standings (Character / Corporation / Alliance from ESI + Manual from SQLite)
-    const standingByContactId = new Map<number, { standing: number; source: string }>();
-    if (activeCharacterId !== null) {
-      const charInfo = await this.esiClient
-        .request<{ corporation_id: number; alliance_id?: number }>(`/characters/${activeCharacterId}`)
-        .catch(() => null);
+    // 4. Load Standings (Character / Corporation / Alliance from ESI across all registered characters, cached 5 minutes + Manual from SQLite)
+    const cacheKey = activeCharacterId ?? 0;
+    let standingByContactId = new Map<number, { standing: number; source: string }>();
+    const cached = this.esiStandingsCache.get(cacheKey);
+    if (cached && Date.now() - cached.fetchedAt < 300_000) {
+      standingByContactId = cached.map;
+    } else {
+      const registeredChars = this.db.all<{
+        character_id: number;
+        character_name: string;
+        corporation_id: number | null;
+        alliance_id: number | null;
+      }>('SELECT character_id, character_name, corporation_id, alliance_id FROM characters');
 
-      const [charContacts, corpContacts, allianceContacts] = await Promise.all([
-        this.esiClient
-          .request<Array<{ contact_id: number; standing: number }>>(
-            `/characters/${activeCharacterId}/contacts`,
-            { characterId: activeCharacterId }
+      // Order so activeCharacterId is processed last (giving it highest priority on conflicts)
+      const orderedChars = [...registeredChars].sort((a, b) => {
+        if (a.character_id === activeCharacterId) return 1;
+        if (b.character_id === activeCharacterId) return -1;
+        return 0;
+      });
+      if (activeCharacterId !== null && !orderedChars.some((c) => c.character_id === activeCharacterId)) {
+        orderedChars.push({
+          character_id: activeCharacterId,
+          character_name: `Pilot #${activeCharacterId}`,
+          corporation_id: null,
+          alliance_id: null
+        });
+      }
+
+      const charInfos = await Promise.all(
+        orderedChars.map(async (c) => {
+          const info = await this.esiClient
+            .request<{ name?: string; corporation_id: number; alliance_id?: number }>(
+              `/characters/${c.character_id}`
+            )
+            .catch(() => null);
+          return {
+            characterId: c.character_id,
+            characterName: info?.name ?? c.character_name ?? `Pilot #${c.character_id}`,
+            corporationId: info?.corporation_id ?? c.corporation_id ?? null,
+            allianceId: info?.alliance_id ?? c.alliance_id ?? null
+          };
+        })
+      );
+
+      const orgIdsToName = Array.from(
+        new Set(
+          charInfos.flatMap((ci) =>
+            [ci.corporationId, ci.allianceId].filter((id): id is number => id !== null && id > 0)
           )
-          .catch(() => []),
-        charInfo?.corporation_id
-          ? this.esiClient
-              .request<Array<{ contact_id: number; standing: number }>>(
-                `/corporations/${charInfo.corporation_id}/contacts`,
-                { characterId: activeCharacterId }
-              )
+        )
+      );
+      const setterNamesRes =
+        orgIdsToName.length > 0
+          ? await this.esiClient
+              .request<Array<{ id: number; name: string }>>('/universe/names', {
+                method: 'POST',
+                body: orgIdsToName
+              })
               .catch(() => [])
-          : Promise.resolve([]),
-        charInfo?.alliance_id
-          ? this.esiClient
-              .request<Array<{ contact_id: number; standing: number }>>(
-                `/alliances/${charInfo.alliance_id}/contacts`,
-                { characterId: activeCharacterId }
-              )
-              .catch(() => [])
-          : Promise.resolve([])
-      ]);
+          : [];
+      const setterNameMap = new Map(setterNamesRes.map((x) => [x.id, x.name]));
 
-      for (const c of allianceContacts) standingByContactId.set(c.contact_id, { standing: c.standing, source: 'Alliance' });
-      for (const c of corpContacts) standingByContactId.set(c.contact_id, { standing: c.standing, source: 'Corp' });
-      for (const c of charContacts) standingByContactId.set(c.contact_id, { standing: c.standing, source: 'Character' });
+      const fetchedCorps = new Map<number, Array<{ contact_id: number; standing: number }>>();
+      const fetchedAlliances = new Map<number, Array<{ contact_id: number; standing: number }>>();
+
+      const charContactsList = await Promise.all(
+        charInfos.map(async (ci) => {
+          const [charContacts, corpContacts, allianceContacts] = await Promise.all([
+            this.esiClient
+              .request<Array<{ contact_id: number; standing: number }>>(
+                `/characters/${ci.characterId}/contacts`,
+                { characterId: ci.characterId }
+              )
+              .catch(() => []),
+            ci.corporationId && !fetchedCorps.has(ci.corporationId)
+              ? (fetchedCorps.set(ci.corporationId, []),
+                this.esiClient
+                  .request<Array<{ contact_id: number; standing: number }>>(
+                    `/corporations/${ci.corporationId}/contacts`,
+                    { characterId: ci.characterId }
+                  )
+                  .then((res) => {
+                    fetchedCorps.set(ci.corporationId!, res);
+                    return res;
+                  })
+                  .catch(() => []))
+              : Promise.resolve(ci.corporationId ? (fetchedCorps.get(ci.corporationId) ?? []) : []),
+            ci.allianceId && !fetchedAlliances.has(ci.allianceId)
+              ? (fetchedAlliances.set(ci.allianceId, []),
+                this.esiClient
+                  .request<Array<{ contact_id: number; standing: number }>>(
+                    `/alliances/${ci.allianceId}/contacts`,
+                    { characterId: ci.characterId }
+                  )
+                  .then((res) => {
+                    fetchedAlliances.set(ci.allianceId!, res);
+                    return res;
+                  })
+                  .catch(() => []))
+              : Promise.resolve(ci.allianceId ? (fetchedAlliances.get(ci.allianceId) ?? []) : [])
+          ]);
+          return { ci, charContacts, corpContacts, allianceContacts };
+        })
+      );
+
+      for (const { ci, charContacts, corpContacts, allianceContacts } of charContactsList) {
+        const pilotLabel = `Pilot: ${ci.characterName}`;
+        const corpLabel = ci.corporationId
+          ? `Corp: ${setterNameMap.get(ci.corporationId) ?? `#${ci.corporationId}`}`
+          : 'Corp';
+        const allianceLabel = ci.allianceId
+          ? `Alliance: ${setterNameMap.get(ci.allianceId) ?? `#${ci.allianceId}`}`
+          : 'Alliance';
+
+        for (const c of allianceContacts) {
+          standingByContactId.set(c.contact_id, { standing: c.standing, source: allianceLabel });
+        }
+        for (const c of corpContacts) {
+          standingByContactId.set(c.contact_id, { standing: c.standing, source: corpLabel });
+        }
+        for (const c of charContacts) {
+          standingByContactId.set(c.contact_id, { standing: c.standing, source: pilotLabel });
+        }
+      }
+
+      this.esiStandingsCache.set(cacheKey, {
+        map: standingByContactId,
+        fetchedAt: Date.now()
+      });
     }
 
     const manualRows = this.listManualStandings();
-    const manualByName = new Map(manualRows.map((m) => [m.targetName.toLowerCase(), m]));
+    const manualByName = new Map(manualRows.map((m) => [m.targetName.trim().toLowerCase(), m]));
 
     // 5. Check zKillboard public stats for up to 15 pilots to flag cyno/hunter/high-danger pilots
     const zkbStatsMap = new Map<
@@ -295,7 +399,9 @@ export class IntelService {
         : undefined;
 
       const standing = manualMatch ? manualMatch.standing : (esiStanding?.standing ?? null);
-      const standingSource = manualMatch ? manualMatch.sourceLabel : (esiStanding?.source ?? null);
+      const standingSource = manualMatch
+        ? `In-App: ${manualMatch.sourceLabel || 'Manual'}`
+        : (esiStanding?.source ?? null);
 
       if (!matched) {
         return {

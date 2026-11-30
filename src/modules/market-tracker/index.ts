@@ -4,7 +4,7 @@ import { MarketHubModule } from './MarketHubModule';
 
 export const marketTrackerModule: ModuleDefinition = {
   id: 'market-tracker',
-  name: 'Market & Trading',
+  name: 'Finance',
   description: 'Item appraisal, price/volume charts, investments, active orders, contracts, and LP conversion.',
   category: 'market',
   icon: LineChart,

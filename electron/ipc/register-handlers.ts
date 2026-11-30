@@ -26,6 +26,9 @@ import type { StructureService } from '../services/structure-service';
 import type { MiningService } from '../services/mining-service';
 import type { IndustryService } from '../services/industry-service';
 import type { PlanetaryService } from '../services/planetary-service';
+import type { MailService } from '../services/mail-service';
+import type { CalendarService } from '../services/calendar-service';
+import type { StandingsService } from '../services/standings-service';
 import type { WormholeService } from '../services/wormhole-service';
 
 export interface IpcDependencies {
@@ -55,6 +58,9 @@ export interface IpcDependencies {
   miningService: MiningService;
   industryService: IndustryService;
   planetaryService: PlanetaryService;
+  mailService: MailService;
+  calendarService: CalendarService;
+  standingsService: StandingsService;
 }
 
 export function registerIpcHandlers(deps: IpcDependencies): void {
@@ -287,6 +293,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     await deps.authService.refreshAccessToken(characterId);
     return deps.characterRepo.listCharacters().find((c) => c.characterId === characterId);
   });
+  ipcMain.handle('auth:clearSsoSession', () => deps.authService.clearSsoSession());
 
   ipcMain.handle('esi:request', (_e, path: string, options?: EsiRequestOptions) =>
     deps.esiClient.request(path, options)
@@ -402,8 +409,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('killboard:listGroups', () => deps.killboardService.listGroups());
   ipcMain.handle('killboard:saveGroup', (_e, input) => deps.killboardService.saveGroup(input));
   ipcMain.handle('killboard:deleteGroup', (_e, id: number) => deps.killboardService.deleteGroup(id));
-  ipcMain.handle('killboard:setPopoutGroup', (_e, id: number | null) =>
-    deps.killboardService.setPopoutGroup(id)
+  ipcMain.handle('killboard:setPopoutGroup', (_e, id: number | null, active?: boolean) =>
+    deps.killboardService.setPopoutGroup(id, active)
   );
   ipcMain.handle(
     'killboard:resolveEntityNames',
@@ -472,15 +479,110 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     deps.fleetService.removeMember(memberId)
   );
 
-  ipcMain.handle('assets:list', (_e, characterId: number | null) =>
-    deps.assetsService.listAssets(characterId)
+  ipcMain.handle('assets:list', (_e, characterId: number | null, includeCorp?: boolean) =>
+    deps.assetsService.listAssets(characterId, includeCorp)
   );
-  ipcMain.handle('assets:sync', (_e, characterId: number | null) =>
-    deps.assetsService.syncAssets(characterId)
+  ipcMain.handle('assets:sync', (_e, characterId: number | null, includeCorp?: boolean) =>
+    deps.assetsService.syncAssets(characterId, includeCorp)
   );
 
   ipcMain.handle('analytics:getPilotAnalytics', (_e, characterId: number | null) =>
     deps.analyticsService.syncAndGetAnalytics(characterId)
+  );
+  ipcMain.handle('analytics:getWalletJournal', (_e, characterId: number | null) =>
+    deps.analyticsService.getWalletJournal(characterId)
+  );
+  ipcMain.handle('analytics:getOrgSummaries', () =>
+    deps.analyticsService.getOrgSummaries()
+  );
+  ipcMain.handle('analytics:getCorpAllianceDetail', (_e, characterId: number | null) =>
+    deps.analyticsService.getCorpAllianceDetail(characterId)
+  );
+  ipcMain.handle('analytics:getAllCorporations', () =>
+    deps.analyticsService.getAllCorporations()
+  );
+  ipcMain.handle('mail:getMailbox', (_e, characterId: number | null, forceRefresh?: boolean) =>
+    deps.mailService.getMailbox(characterId, Boolean(forceRefresh))
+  );
+  ipcMain.handle('mail:getUnreadCount', (_e, characterId: number | null) =>
+    deps.mailService.getUnreadCount(characterId)
+  );
+  ipcMain.handle('mail:readMail', (_e, characterId: number, mailId: number) =>
+    deps.mailService.readMail(characterId, mailId)
+  );
+  ipcMain.handle('mail:setReadStatus', (_e, characterId: number, mailId: number, read: boolean) =>
+    deps.mailService.setReadStatus(characterId, mailId, read)
+  );
+  ipcMain.handle('mail:markAllRead', (_e, characterId: number | null) =>
+    deps.mailService.markAllRead(characterId)
+  );
+  ipcMain.handle('mail:deleteMail', (_e, characterId: number, mailId: number) =>
+    deps.mailService.deleteMail(characterId, mailId)
+  );
+  ipcMain.handle(
+    'mail:deleteMails',
+    (_e, items: Array<{ characterId: number; mailId: number }>) =>
+      deps.mailService.deleteMails(items)
+  );
+  ipcMain.handle(
+    'mail:sendMail',
+    (
+      _e,
+      characterId: number,
+      input: {
+        recipientQuery: string;
+        recipientType: 'character' | 'corporation' | 'alliance' | 'mailing_list';
+        subject: string;
+        body: string;
+      }
+    ) => deps.mailService.sendMail(characterId, input)
+  );
+  ipcMain.handle('calendar:getCalendar', (_e, characterId: number | null, forceRefresh?: boolean) =>
+    deps.calendarService.getCalendar(characterId, Boolean(forceRefresh))
+  );
+  ipcMain.handle(
+    'calendar:addAppEvent',
+    (
+      _e,
+      input: {
+        characterId: number | null;
+        title: string;
+        eventDate: string;
+        durationMinutes: number;
+        creatorKind: 'self' | 'corp' | 'alliance';
+        creatorName: string;
+        notes: string;
+      }
+    ) => deps.calendarService.addAppEvent(input)
+  );
+  ipcMain.handle('calendar:deleteAppEvent', (_e, appEventId: number) =>
+    deps.calendarService.deleteAppEvent(appEventId)
+  );
+  ipcMain.handle('standings:getOverview', (_e, forceRefresh?: boolean) =>
+    deps.standingsService.getOverview(Boolean(forceRefresh))
+  );
+  ipcMain.handle(
+    'standings:writeStanding',
+    (
+      _e,
+      input: {
+        writeToGame: boolean;
+        characterId: number | null;
+        targetName: string;
+        targetId?: number | null;
+        standing: number;
+        sourceLabel?: string;
+        notes?: string;
+      }
+    ) => deps.standingsService.writeStanding(input)
+  );
+  ipcMain.handle(
+    'standings:deleteGameContact',
+    (_e, characterId: number, targetId: number) =>
+      deps.standingsService.deleteGameContact(characterId, targetId)
+  );
+  ipcMain.handle('standings:saveNote', (_e, targetId: number, notes: string) =>
+    deps.standingsService.saveNote(targetId, notes)
   );
 
   ipcMain.handle('wh:listMaps', () => deps.wormholeService.listMaps());
@@ -597,8 +699,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('industry:getSystemCostIndex', (_e, solarSystemId: number) =>
     deps.industryService.getSystemCostIndex(solarSystemId)
   );
-  ipcMain.handle('industry:listOwnedBlueprints', (_e, characterId: number | null) =>
-    deps.industryService.listOwnedBlueprints(characterId)
+  ipcMain.handle('industry:listOwnedBlueprints', (_e, characterId: number | null, includeCorp?: boolean) =>
+    deps.industryService.listOwnedBlueprints(characterId, includeCorp)
   );
   ipcMain.handle('industry:listCharacterJobs', (_e, characterId: number | null) =>
     deps.industryService.listCharacterJobs(characterId)

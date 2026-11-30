@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BookOpen, Bug, Globe, Lightbulb, MessageSquare, ShieldCheck, X } from 'lucide-react';
 import { MODULE_REGISTRY } from '@/modules/registry';
 
-export const APP_VERSION = 'v0.6.0';
+export const APP_VERSION = 'v0.6.5';
 
 const MODULE_TUTORIALS: Record<string, string[]> = {
   'item-evaluator': [
@@ -56,8 +56,12 @@ const MODULE_TUTORIALS: Record<string, string[]> = {
     'View specific ship/container, NPC station, and Upwell structure locations with estimated ISK values and one-click Set Dest.'
   ],
   'pilot-analytics': [
-    'Select a pilot (or All Characters) to view wallet + asset net worth history, ISK/hr/24h/7d KPIs, Top Asset, and Top Ship.',
-    'Check your Jump Clone station names, active implants, and live Jump Clone cooldown countdown.'
+    'Character Tab: Select a pilot (or All Characters) to view wallet + asset net worth history, ISK/hr/24h/7d KPIs, Top Asset, Top Ship, Jump Clone stations, active implants, and live cooldowns.',
+    'Corporation & Alliance Tabs: Inspect your active character’s Corporation (logo, ticker, tax rate, CEO, home station, member count, and accessible corp wallets) and Alliance details.'
+  ],
+  mail: [
+    'Inbox & Multi-Pilot View: Read EVE Mail for the active character or switch to All Registered Characters. A red dot on the Mail icon alerts you whenever unread mails are waiting.',
+    'Compose, Reply & Manage: Send new EVE Mail to characters, corporations, alliances, or mailing lists, reply directly, toggle read/unread status, or delete messages.'
   ],
   'wormhole-mapper': [
     'Auto-tracks your active character across J-space wormholes (including the K-space entry and exit portals).',
@@ -397,7 +401,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
                 Privacy &amp; Local-First Guarantee
               </div>
               <p className="leading-relaxed text-eve-text">
-                Nothing is shared with any 3rd party analytics or tracking backend — all EVE SSO tokens, character data, SDE tables, routes, and fittings stay locally on your device in SQLite.
+                Nothing is shared with any 3rd party analytics or tracking backend - all EVE SSO tokens, character data, SDE tables, routes, and fittings stay locally on your device in SQLite.
               </p>
               <p className="leading-relaxed text-eve-muted">
                 Outbound network requests go only to official EVE Online services (ESI &amp; Image Server) and public community data feeds you explicitly enable (such as public killstreams, Fuzzwork SDE downloads, or public wormhole/signature APIs).
@@ -410,7 +414,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
               </div>
               <p>• All New Eden Lens assets belong to Fenris Creations and are trademarked.</p>
               <p>• EVE Online and all associated logos, ships, items, and icons are trademarks of Fenris Creations.</p>
-              <p>• App Version: <span className="num-mono text-eve-accent">{APP_VERSION}</span> (Major.Minor.Patch — minor increments for new modules/features, patch increments for fixes).</p>
+              <p>• App Version: <span className="num-mono text-eve-accent">{APP_VERSION}</span> (Major.Minor.Patch - minor increments for new modules/features, patch increments for fixes).</p>
             </div>
           </div>
         )}

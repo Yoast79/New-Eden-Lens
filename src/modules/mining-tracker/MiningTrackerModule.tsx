@@ -202,7 +202,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
 
   const handleCopySplit = () => {
     const lines = [
-      `Mining Fleet Payout — Net Pool: ${formatIsk(netPoolIsk)} (Corp Tax: ${corpTaxPct}%)`,
+      `Mining Fleet Payout - Net Pool: ${formatIsk(netPoolIsk)} (Corp Tax: ${corpTaxPct}%)`,
       ...fleetMembers.map((m) => {
         const share = totalWeight > 0 ? (netPoolIsk * m.weight) / totalWeight : 0;
         return `- ${m.name} (${m.role}, ${m.weight}x): ${formatIsk(share)}`;
@@ -682,7 +682,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
             <div className="mb-3 flex items-center justify-between border-b border-eve-border pb-2">
               <div className="flex items-center gap-2 font-semibold uppercase tracking-wider">
                 <Users className="h-4 w-4 text-eve-accent" />
-                Fleet Splits — Net Pool: {formatIsk(netPoolIsk)}
+                Fleet Splits - Net Pool: {formatIsk(netPoolIsk)}
               </div>
               <button
                 type="button"

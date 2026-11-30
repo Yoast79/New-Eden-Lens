@@ -162,7 +162,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
         <div className="photon-panel flex min-h-0 flex-col lg:col-span-8">
           <div className="photon-header flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wider">
             <span>
-              {activeFleet ? `${activeFleet.name} — ${totalPilots} Pilots` : 'Select a Fleet'}
+              {activeFleet ? `${activeFleet.name} - ${totalPilots} Pilots` : 'Select a Fleet'}
             </span>
           </div>
 
@@ -263,7 +263,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
                       <td className="num-mono px-3 py-2 text-right font-bold text-eve-text">
                         x{m.quantity}
                       </td>
-                      <td className="px-3 py-2 text-eve-muted">{m.notes || '—'}</td>
+                      <td className="px-3 py-2 text-eve-muted">{m.notes || '-'}</td>
                       <td className="px-3 py-2 text-right">
                         <button
                           type="button"

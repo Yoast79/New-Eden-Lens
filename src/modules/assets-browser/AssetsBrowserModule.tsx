@@ -11,6 +11,7 @@ type AssetSortField = 'typeName' | 'characterName' | 'locationName' | 'quantity'
 export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const [assets, setAssets] = useState<AssetItemDto[]>([]);
   const [allCharactersMode, setAllCharactersMode] = useState(true);
+  const [includeCorp, setIncludeCorp] = useState(true);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [sortBy, setSortBy] = useState<AssetSortField>('totalValue');
@@ -35,9 +36,9 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const targetCharId = allCharactersMode ? null : activeCharacterId;
 
   const loadAssets = useCallback(async () => {
-    const list = await window.eveLens.assets.list(targetCharId);
+    const list = await window.eveLens.assets.list(targetCharId, includeCorp);
     setAssets(list);
-  }, [targetCharId]);
+  }, [targetCharId, includeCorp]);
 
   useEffect(() => {
     void loadAssets();
@@ -46,7 +47,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const handleSync = async () => {
     setLoading(true);
     try {
-      const list = await window.eveLens.assets.sync(targetCharId);
+      const list = await window.eveLens.assets.sync(targetCharId, includeCorp);
       setAssets(list);
     } finally {
       setLoading(false);
@@ -175,6 +176,14 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
             >
               All Characters (Complete List)
             </button>
+            <label className="ml-1 inline-flex items-center gap-1 text-[11px] text-eve-muted">
+              <input
+                type="checkbox"
+                checked={includeCorp}
+                onChange={(e) => setIncludeCorp(e.target.checked)}
+              />
+              <span>Corp Assets</span>
+            </label>
           </div>
         </div>
 
@@ -306,7 +315,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                       </td>
                       <td className="num-mono px-3 py-2 text-right">{a.quantity.toLocaleString()}</td>
                       <td className="num-mono px-3 py-2 text-right font-semibold text-eve-accent">
-                        {a.totalValue > 0 ? formatIsk(a.totalValue) : '—'}
+                        {a.totalValue > 0 ? formatIsk(a.totalValue) : '-'}
                       </td>
                       <td className="px-3 py-2 text-right">
                         {a.destinationId !== null && (

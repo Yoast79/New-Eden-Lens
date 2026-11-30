@@ -5,13 +5,13 @@ import {
   History,
   MapPin,
   Pencil,
-  PictureInPicture2,
   Plus,
   Search,
   Trash2,
   User,
   X
 } from 'lucide-react';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import type { InvTypeRow, SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type {
@@ -45,15 +45,145 @@ const ENTITY_KIND_LABELS: Record<KillEntityKind, string> = {
   region: 'Region'
 };
 
-const OFFICER_PRESETS = [
-  'Estamel Tharchon',
-  'Cormack Vaaja',
-  'Tobias Kruzhor',
-  'Gotan Krebas',
-  'Draclira Merlonne',
-  'Tairei Namazoth',
-  'Chelm Soran',
-  'Brynn Jerdola'
+type OfficerSecTag = 'hisec' | 'lowsec' | 'nullsec' | 'pochven';
+
+interface OfficerPreset {
+  name: string;
+  faction: string;
+  sec: OfficerSecTag;
+  note: string;
+}
+
+const OFFICER_SEC_BADGE: Record<OfficerSecTag, { label: string; cls: string }> = {
+  hisec: { label: 'HISEC', cls: 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300' },
+  lowsec: { label: 'LOWSEC', cls: 'border-amber-500/60 bg-amber-500/20 text-amber-300' },
+  nullsec: { label: 'NULLSEC', cls: 'border-rose-500/60 bg-rose-500/20 text-rose-300' },
+  pochven: { label: 'POCHVEN', cls: 'border-purple-500/60 bg-purple-500/20 text-purple-300' }
+};
+
+const OFFICER_PRESETS: OfficerPreset[] = [
+  // Angel Cartel
+  { name: 'Tobias Kruzhor', faction: 'Angel Cartel', sec: 'nullsec', note: 'Any nullsec in Curse' },
+  { name: 'Gotan Kreiss', faction: 'Angel Cartel', sec: 'nullsec', note: 'Any nullsec in Curse' },
+  { name: 'Hakim Stormare', faction: 'Angel Cartel', sec: 'nullsec', note: '-0.7 or lower Angel nullsec / Curse' },
+  { name: 'Mizuro Cybon', faction: 'Angel Cartel', sec: 'nullsec', note: '-0.7 or lower Angel nullsec / Curse' },
+  { name: 'Ramaku Basta', faction: 'Angel Cartel', sec: 'hisec', note: '0.5 hisec belts (Angel regions)' },
+  { name: 'Sila Aajai', faction: 'Angel Cartel', sec: 'lowsec', note: '0.1-0.2 lowsec belts (Angel regions)' },
+  { name: 'Rafik Zohar', faction: 'Angel Cartel', sec: 'lowsec', note: 'Lowsec Pirate Insurgency / LP' },
+  // Guristas Pirates
+  { name: 'Estamel Tharchon', faction: 'Guristas', sec: 'nullsec', note: 'Any nullsec in Venal' },
+  { name: 'Vepas Minimala', faction: 'Guristas', sec: 'nullsec', note: 'Any nullsec in Venal' },
+  { name: 'Thon Eney', faction: 'Guristas', sec: 'nullsec', note: '-0.7 or lower Guristas nullsec / Venal' },
+  { name: 'Kaikka Peunato', faction: 'Guristas', sec: 'nullsec', note: '-0.7 or lower Guristas nullsec / Venal' },
+  { name: 'Panola Paatama', faction: 'Guristas', sec: 'hisec', note: '0.5 hisec belts (Guristas regions)' },
+  { name: 'Hanaruwa Oittenen', faction: 'Guristas', sec: 'lowsec', note: '0.1-0.2 lowsec belts (Guristas regions)' },
+  { name: 'Hakuzosu', faction: 'Guristas', sec: 'lowsec', note: 'Lowsec Pirate Insurgency / LP' },
+  // Blood Raiders
+  { name: 'Draclira Merlonne', faction: 'Blood Raiders', sec: 'nullsec', note: 'Any nullsec in Delve' },
+  { name: 'Ahremen Arkah', faction: 'Blood Raiders', sec: 'nullsec', note: 'Any nullsec in Delve' },
+  { name: 'Raysere Giant', faction: 'Blood Raiders', sec: 'nullsec', note: '-0.7 or lower Blood nullsec / Delve' },
+  { name: 'Tairei Namazoth', faction: 'Blood Raiders', sec: 'nullsec', note: '-0.7 or lower Blood nullsec / Delve' },
+  { name: 'Makra Ozman', faction: 'Blood Raiders', sec: 'hisec', note: '0.5 hisec belts (Blood regions)' },
+  { name: 'Ryhad Sethrim', faction: 'Blood Raiders', sec: 'lowsec', note: '0.1-0.2 lowsec belts (Blood regions)' },
+  { name: 'Kalorr Makur', faction: 'Blood Raiders', sec: 'lowsec', note: 'Non-belt / special spawn' },
+  // Sansha's Nation
+  { name: 'Chelm Soran', faction: "Sansha's Nation", sec: 'nullsec', note: 'Any nullsec in Stain' },
+  { name: 'Vizan Ankonin', faction: "Sansha's Nation", sec: 'nullsec', note: 'Any nullsec in Stain' },
+  { name: 'Selynne Mardakar', faction: "Sansha's Nation", sec: 'nullsec', note: '-0.7 or lower Sansha nullsec / Stain' },
+  { name: 'Brokara Ryver', faction: "Sansha's Nation", sec: 'nullsec', note: '-0.7 or lower Sansha nullsec / Stain' },
+  { name: 'Usaras Koirola', faction: "Sansha's Nation", sec: 'hisec', note: '0.5 hisec belts (Sansha regions)' },
+  { name: 'Nija Zufa', faction: "Sansha's Nation", sec: 'lowsec', note: '0.1-0.2 lowsec belts (Sansha regions)' },
+  // Serpentis
+  { name: 'Cormack Vaaja', faction: 'Serpentis', sec: 'nullsec', note: 'Any nullsec in Fountain' },
+  { name: 'Setele Schellan', faction: 'Serpentis', sec: 'nullsec', note: 'Any nullsec in Fountain' },
+  { name: 'Tuvan Orth', faction: 'Serpentis', sec: 'nullsec', note: '-0.7 or lower Serpentis nullsec / Fountain' },
+  { name: 'Brynn Jerdola', faction: 'Serpentis', sec: 'nullsec', note: '-0.7 or lower Serpentis nullsec / Fountain' },
+  { name: 'Asine Hitama', faction: 'Serpentis', sec: 'hisec', note: '0.5 hisec belts (Serpentis regions)' },
+  { name: 'Gara Minsk', faction: 'Serpentis', sec: 'lowsec', note: '0.1-0.2 lowsec belts (Serpentis regions)' },
+  // Rogue Drones, Triglavian, EDENCOM & Drifters
+  { name: 'Unit W-634', faction: 'Rogue Drones', sec: 'nullsec', note: '-0.7 or lower Drone Regions' },
+  { name: 'Unit P-343554', faction: 'Rogue Drones', sec: 'nullsec', note: '-0.7 or lower Drone Regions' },
+  { name: 'Unit F-435454', faction: 'Rogue Drones', sec: 'nullsec', note: '-0.7 or lower Drone Regions' },
+  { name: 'Unit D-34343', faction: 'Rogue Drones', sec: 'nullsec', note: '-0.7 or lower Drone Regions' },
+  { name: 'Zorya Triglav', faction: 'Triglavian', sec: 'pochven', note: '-1.0 (Pochven)' },
+  { name: 'Kasiha Valkanir', faction: 'EDENCOM', sec: 'lowsec', note: 'Lowsec / LP store (non-belt)' },
+  { name: 'Allecto Tyrannos', faction: 'Drifters', sec: 'pochven', note: '-1.0 (Siege of Zarzakh)' },
+  { name: 'Magaera Tyrannos', faction: 'Drifters', sec: 'pochven', note: '-1.0 (Siege of Zarzakh)' },
+  { name: 'Tisphone Tyrannos', faction: 'Drifters', sec: 'pochven', note: '-1.0 (Siege of Zarzakh)' },
+  { name: 'Tyrannos Strategos', faction: 'Drifters', sec: 'pochven', note: '-1.0 (Siege of Zarzakh)' }
+];
+
+const SEC_SORT_ORDER: Record<OfficerSecTag, number> = {
+  hisec: 0,
+  lowsec: 1,
+  nullsec: 2,
+  pochven: 3
+};
+
+const SORTED_OFFICER_PRESETS = [...OFFICER_PRESETS].sort(
+  (a, b) => SEC_SORT_ORDER[a.sec] - SEC_SORT_ORDER[b.sec] || a.name.localeCompare(b.name)
+);
+
+type StructureCategory = 'upwell' | 'sov_planetary' | 'deployables';
+
+interface StructurePreset {
+  label: string;
+  searchName: string;
+  category: StructureCategory;
+}
+
+const STRUCTURE_CATEGORY_LABELS: Record<StructureCategory, string> = {
+  upwell: 'Upwell Structures',
+  sov_planetary: 'Sov & Planetary',
+  deployables: 'Deployables & Mobile'
+};
+
+const STRUCTURE_PRESETS: StructurePreset[] = [
+  // Upwell Structures
+  { label: 'Astrahus', searchName: 'Astrahus', category: 'upwell' },
+  { label: 'Fortizar', searchName: 'Fortizar', category: 'upwell' },
+  { label: 'Keepstar', searchName: 'Keepstar', category: 'upwell' },
+  { label: "'Draccous' Fortizar", searchName: "'Draccous' Fortizar", category: 'upwell' },
+  { label: "'Horizon' Fortizar", searchName: "'Horizon' Fortizar", category: 'upwell' },
+  { label: "'Marginis' Fortizar", searchName: "'Marginis' Fortizar", category: 'upwell' },
+  { label: "'Moreau' Fortizar", searchName: "'Moreau' Fortizar", category: 'upwell' },
+  { label: "'Prometheus' Fortizar", searchName: "'Prometheus' Fortizar", category: 'upwell' },
+  { label: 'Raitaru', searchName: 'Raitaru', category: 'upwell' },
+  { label: 'Azbel', searchName: 'Azbel', category: 'upwell' },
+  { label: 'Sotiyo', searchName: 'Sotiyo', category: 'upwell' },
+  { label: 'Athanor', searchName: 'Athanor', category: 'upwell' },
+  { label: 'Tatara', searchName: 'Tatara', category: 'upwell' },
+  { label: 'Metenox Moon Drill', searchName: 'Metenox Moon Drill', category: 'upwell' },
+  { label: 'Ansiblex Jump Gate', searchName: 'Ansiblex Jump Gate', category: 'upwell' },
+  { label: 'Pharolynx Cyno Beacon', searchName: 'Pharolynx Cyno Beacon', category: 'upwell' },
+  { label: 'Tenebrex Cyno Jammer', searchName: 'Tenebrex Cyno Jammer', category: 'upwell' },
+  // Sovereignty & Planetary Structures
+  { label: 'Sovereignty Hub', searchName: 'Sovereignty Hub', category: 'sov_planetary' },
+  { label: 'Orbital Skyhook', searchName: 'Orbital Skyhook', category: 'sov_planetary' },
+  { label: 'Customs Office (POCO)', searchName: 'Customs Office', category: 'sov_planetary' },
+  { label: 'Territorial Claim Unit (Legacy)', searchName: 'Territorial Claim Unit', category: 'sov_planetary' },
+  { label: 'Infrastructure Hub (Legacy)', searchName: 'Infrastructure Hub', category: 'sov_planetary' },
+  // Personal Deployables & Mobile Structures
+  { label: 'Mobile Tractor Unit', searchName: 'Mobile Tractor Unit', category: 'deployables' },
+  { label: "'Packrat' Mobile Tractor Unit", searchName: "'Packrat' Mobile Tractor Unit", category: 'deployables' },
+  { label: "'Magpie' Mobile Tractor Unit", searchName: "'Magpie' Mobile Tractor Unit", category: 'deployables' },
+  { label: 'Consortium Mobile Tractor Unit', searchName: 'Consortium Mobile Tractor Unit', category: 'deployables' },
+  { label: 'Mobile Sanguine Harvester', searchName: 'Mobile Sanguine Harvester', category: 'deployables' },
+  { label: 'Mobile Depot', searchName: 'Mobile Depot', category: 'deployables' },
+  { label: "'Wetu' Mobile Depot", searchName: "'Wetu' Mobile Depot", category: 'deployables' },
+  { label: "'Yurt' Mobile Depot", searchName: "'Yurt' Mobile Depot", category: 'deployables' },
+  { label: 'Mobile Cynosural Inhibitor', searchName: 'Mobile Cynosural Inhibitor', category: 'deployables' },
+  { label: 'Mobile Scan Inhibitor', searchName: 'Mobile Scan Inhibitor', category: 'deployables' },
+  { label: 'Mobile Micro Jump Unit', searchName: 'Mobile Micro Jump Unit', category: 'deployables' },
+  { label: 'Mobile Small Warp Disruptor I', searchName: 'Mobile Small Warp Disruptor I', category: 'deployables' },
+  { label: 'Mobile Small Warp Disruptor II', searchName: 'Mobile Small Warp Disruptor II', category: 'deployables' },
+  { label: 'Mobile Medium Warp Disruptor I', searchName: 'Mobile Medium Warp Disruptor I', category: 'deployables' },
+  { label: 'Mobile Medium Warp Disruptor II', searchName: 'Mobile Medium Warp Disruptor II', category: 'deployables' },
+  { label: 'Mobile Large Warp Disruptor I', searchName: 'Mobile Large Warp Disruptor I', category: 'deployables' },
+  { label: 'Mobile Large Warp Disruptor II', searchName: 'Mobile Large Warp Disruptor II', category: 'deployables' },
+  { label: "'Encounter' Surveillance System", searchName: 'Encounter Surveillance System', category: 'deployables' },
+  { label: 'Mobile Siphon Unit', searchName: 'Mobile Siphon Unit', category: 'deployables' },
+  { label: 'CONCORD Rogue Analysis Beacon (CRAB)', searchName: 'CONCORD Rogue Analysis Beacon', category: 'deployables' }
 ];
 
 interface KillboardModuleProps extends ModuleProps {
@@ -61,7 +191,12 @@ interface KillboardModuleProps extends ModuleProps {
 }
 
 export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
+  const { characters, accounts } = useAccounts();
   const [search, setSearch] = useState('');
+  const [quickAccountId, setQuickAccountId] = useState<string>('');
+  const [quickCharId, setQuickCharId] = useState<string>('');
+  const [officerSecFilter, setOfficerSecFilter] = useState<'all' | OfficerSecTag>('all');
+  const [structureCatFilter, setStructureCatFilter] = useState<'all' | StructureCategory>('all');
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<number | null>(null);
   const [kills, setKills] = useState<KillmailRow[]>([]);
   const [groups, setGroups] = useState<KillTrackerGroupDto[]>([]);
@@ -98,6 +233,30 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
   const [sdeRuleHits, setSdeRuleHits] = useState<InvTypeRow[]>([]);
   const [esiRuleHits, setEsiRuleHits] = useState<Array<{ id: number; name: string }>>([]);
   const [resolvingEsi, setResolvingEsi] = useState(false);
+
+  useEffect(() => {
+    if (
+      ruleKind !== 'character' &&
+      ruleKind !== 'corporation' &&
+      ruleKind !== 'alliance'
+    ) {
+      return;
+    }
+    const q = ruleQuery.trim();
+    if (q.length < 3) {
+      setEsiRuleHits([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setResolvingEsi(true);
+      void window.eveLens.killboard
+        .resolveEntityNames(ruleKind, q)
+        .then((hits) => setEsiRuleHits(hits.slice(0, 12)))
+        .catch(() => {})
+        .finally(() => setResolvingEsi(false));
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [ruleKind, ruleQuery]);
 
   const refresh = useCallback(async () => {
     const [recent, groupList] = await Promise.all([
@@ -285,10 +444,6 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
           <Crosshair className="h-4 w-4 text-eve-accent" />
           <span className="text-xs font-semibold uppercase tracking-wider">
             Live Kill Tracker (Tracked Entities Only)
-          </span>
-          <span className="inline-flex items-center gap-1.5 border border-eve-success/60 bg-eve-success/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-eve-success">
-            <span className="h-1.5 w-1.5 rounded-full bg-eve-success animate-pulse" />
-            Always On
           </span>
         </div>
 
@@ -559,23 +714,21 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                       Active
                     </label>
 
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const updated = await window.eveLens.killboard.setPopoutGroup(
-                          g.isPopoutActive ? null : g.id
-                        );
-                        setGroups(updated);
-                      }}
-                      className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                        g.isPopoutActive
-                          ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-                          : 'border-eve-border-strong bg-eve-panel text-eve-text hover:border-eve-accent'
-                      }`}
-                    >
-                      <PictureInPicture2 className="h-3 w-3" />
-                      {g.isPopoutActive ? 'In Pop-Out' : 'Send to Pop-Out'}
-                    </button>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-eve-text">
+                      <input
+                        type="checkbox"
+                        checked={g.isPopoutActive}
+                        onChange={async (e) => {
+                          const updated = await window.eveLens.killboard.setPopoutGroup(
+                            g.id,
+                            e.target.checked
+                          );
+                          setGroups(updated);
+                        }}
+                        className="accent-[var(--eve-accent)]"
+                      />
+                      Show in Overlay
+                    </label>
                   </div>
                 </div>
               ))
@@ -632,7 +785,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
                     <MapPin className="h-3.5 w-3.5" />
-                    Locations (Systems, Regions, or Jump Radius — Leave Empty for All New Eden)
+                    Locations (Systems, Regions, or Jump Radius - Leave Empty for All New Eden)
                   </span>
                 </div>
 
@@ -851,7 +1004,99 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                   </select>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
+                {characters.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 border border-eve-border/70 bg-eve-panel/60 p-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+                      Registered Pilots:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        for (const c of characters) {
+                          addRule({
+                            matchKind: 'character',
+                            targetId: c.characterId,
+                            targetName: c.characterName
+                          });
+                        }
+                      }}
+                      className="border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                    >
+                      + All ({characters.length})
+                    </button>
+
+                    {accounts.length > 0 && (
+                      <div className="flex items-center gap-1">
+                        <select
+                          value={quickAccountId}
+                          onChange={(e) => setQuickAccountId(e.target.value)}
+                          className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-eve-text"
+                        >
+                          <option value="">Account...</option>
+                          {accounts.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!quickAccountId}
+                          onClick={() => {
+                            const accId = Number(quickAccountId);
+                            for (const c of characters.filter((x) => x.accountId === accId)) {
+                              addRule({
+                                matchKind: 'character',
+                                targetId: c.characterId,
+                                targetName: c.characterName
+                              });
+                            }
+                          }}
+                          className="border border-eve-border-strong bg-eve-elevated px-2 py-0.5 text-[10px] text-eve-text hover:border-eve-accent disabled:opacity-40"
+                        >
+                          + Account
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1">
+                      <select
+                        value={quickCharId}
+                        onChange={(e) => setQuickCharId(e.target.value)}
+                        className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-eve-text"
+                      >
+                        <option value="">Single Pilot...</option>
+                        {characters.map((c) => (
+                          <option key={c.characterId} value={c.characterId}>
+                            {c.characterName}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!quickCharId}
+                        onClick={() => {
+                          const ch = characters.find((x) => x.characterId === Number(quickCharId));
+                          if (ch) {
+                            addRule({
+                              matchKind: 'character',
+                              targetId: ch.characterId,
+                              targetName: ch.characterName
+                            });
+                          }
+                        }}
+                        className="border border-eve-border-strong bg-eve-elevated px-2 py-0.5 text-[10px] text-eve-text hover:border-eve-accent disabled:opacity-40"
+                      >
+                        + Pilot
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+                    Entity
+                  </span>
                   <select
                     value={ruleKind}
                     onChange={(e) => {
@@ -934,17 +1179,79 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                 </div>
 
                 {ruleKind === 'special_npc' && (
-                  <div className="flex flex-wrap gap-1">
-                    {OFFICER_PRESETS.map((off) => (
-                      <button
-                        key={off}
-                        type="button"
-                        onClick={() => void handleRuleSearchChange(off)}
-                        className="border border-eve-border bg-eve-panel px-1.5 py-0.5 text-[10px] text-eve-muted hover:text-eve-accent"
-                      >
-                        + {off}
-                      </button>
-                    ))}
+                  <div className="space-y-1.5 border border-eve-border/70 bg-eve-panel/40 p-2">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(['all', 'hisec', 'lowsec', 'nullsec', 'pochven'] as const).map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setOfficerSecFilter(sec)}
+                          className={`border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            officerSecFilter === sec
+                              ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                              : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                          }`}
+                        >
+                          {sec === 'all' ? 'All' : OFFICER_SEC_BADGE[sec].label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto pt-0.5">
+                      {SORTED_OFFICER_PRESETS.filter(
+                        (off) => officerSecFilter === 'all' || off.sec === officerSecFilter
+                      ).map((off) => {
+                        const secBadge = OFFICER_SEC_BADGE[off.sec];
+                        return (
+                          <button
+                            key={off.name}
+                            type="button"
+                            onClick={() => void handleRuleSearchChange(off.name)}
+                            title={`${off.faction} - ${off.note}`}
+                            className="inline-flex items-center gap-1 border border-eve-border bg-eve-panel px-1.5 py-0.5 text-[10px] text-eve-text hover:border-eve-accent hover:text-eve-accent"
+                          >
+                            <span className={`border px-1 py-0 text-[8px] font-bold ${secBadge.cls}`}>
+                              {secBadge.label}
+                            </span>
+                            <span>+ {off.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {ruleKind === 'structure' && (
+                  <div className="space-y-1.5 border border-eve-border/70 bg-eve-panel/40 p-2">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(['all', 'upwell', 'sov_planetary', 'deployables'] as const).map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setStructureCatFilter(cat)}
+                          className={`border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            structureCatFilter === cat
+                              ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                              : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                          }`}
+                        >
+                          {cat === 'all' ? 'All' : STRUCTURE_CATEGORY_LABELS[cat]}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto pt-0.5">
+                      {STRUCTURE_PRESETS.filter(
+                        (st) => structureCatFilter === 'all' || st.category === structureCatFilter
+                      ).map((st) => (
+                        <button
+                          key={st.label}
+                          type="button"
+                          onClick={() => void handleRuleSearchChange(st.searchName)}
+                          className="border border-eve-border bg-eve-panel px-1.5 py-0.5 text-[10px] text-eve-text hover:border-eve-accent hover:text-eve-accent"
+                        >
+                          + {st.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 

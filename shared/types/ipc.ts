@@ -58,7 +58,14 @@ import type {
   IndustryCalculationResultDto,
   OwnedBlueprintDto,
   CharacterIndustryJobDto,
-  PlanetaryOverviewDto
+  PlanetaryOverviewDto,
+  MailSummaryDto,
+  MailDetailDto,
+  CalendarSummaryDto,
+  CalendarEventDto,
+  StandingsOverviewDto,
+  OrgSummaryDto,
+  CorpAllianceDetailDto
 } from './modules-data';
 
 export type DateFormatOption = 'dd/mm/yyyy' | 'mm/dd/yyyy' | 'yyyy-mm-dd' | 'locale';
@@ -138,6 +145,7 @@ export interface ElectronBridgeApi {
     assignCharacterAccount: (characterId: number, accountId: number | null) => Promise<void>;
     listCharacters: () => Promise<CharacterRecord[]>;
     loginPkce: (scopes?: string[], accountId?: number | null) => Promise<CharacterRecord>;
+    clearSsoSession: () => Promise<void>;
     removeCharacter: (characterId: number) => Promise<void>;
     setDefaultCharacter: (characterId: number) => Promise<void>;
     setMainCharacter: (characterId: number) => Promise<void>;
@@ -217,7 +225,7 @@ export interface ElectronBridgeApi {
       rules: KillTrackerRuleDto[];
     }) => Promise<KillTrackerGroupDto[]>;
     deleteGroup: (id: number) => Promise<KillTrackerGroupDto[]>;
-    setPopoutGroup: (id: number | null) => Promise<KillTrackerGroupDto[]>;
+    setPopoutGroup: (id: number | null, active?: boolean) => Promise<KillTrackerGroupDto[]>;
     resolveEntityNames: (
       kind: 'character' | 'corporation' | 'alliance',
       query: string
@@ -299,11 +307,63 @@ export interface ElectronBridgeApi {
     removeMember: (memberId: number) => Promise<FleetCompositionDto[]>;
   };
   assets: {
-    list: (characterId: number | null) => Promise<AssetItemDto[]>;
-    sync: (characterId: number | null) => Promise<AssetItemDto[]>;
+    list: (characterId: number | null, includeCorp?: boolean) => Promise<AssetItemDto[]>;
+    sync: (characterId: number | null, includeCorp?: boolean) => Promise<AssetItemDto[]>;
   };
   analytics: {
     getPilotAnalytics: (characterId: number | null) => Promise<PilotAnalyticsDto>;
+    getWalletJournal: (characterId: number | null) => Promise<PilotAnalyticsDto['journalTicks']>;
+    getOrgSummaries: () => Promise<OrgSummaryDto[]>;
+    getCorpAllianceDetail: (characterId: number | null) => Promise<CorpAllianceDetailDto>;
+    getAllCorporations: () => Promise<Array<NonNullable<CorpAllianceDetailDto['corporation']>>>;
+  };
+  mail: {
+    getMailbox: (characterId: number | null, forceRefresh?: boolean) => Promise<MailSummaryDto>;
+    getUnreadCount: (characterId: number | null) => Promise<number>;
+    readMail: (characterId: number, mailId: number) => Promise<MailDetailDto>;
+    setReadStatus: (characterId: number, mailId: number, read: boolean) => Promise<void>;
+    markAllRead: (characterId: number | null) => Promise<number>;
+    deleteMail: (characterId: number, mailId: number) => Promise<void>;
+    deleteMails: (
+      items: Array<{ characterId: number; mailId: number }>
+    ) => Promise<{ deleted: number; failed: number }>;
+    sendMail: (
+      characterId: number,
+      input: {
+        recipientQuery: string;
+        recipientType: 'character' | 'corporation' | 'alliance' | 'mailing_list';
+        subject: string;
+        body: string;
+      }
+    ) => Promise<number>;
+    onProgress: (cb: (progress: { pct: number; label: string }) => void) => () => void;
+  };
+  calendar: {
+    getCalendar: (characterId: number | null, forceRefresh?: boolean) => Promise<CalendarSummaryDto>;
+    addAppEvent: (input: {
+      characterId: number | null;
+      title: string;
+      eventDate: string;
+      durationMinutes: number;
+      creatorKind: 'self' | 'corp' | 'alliance';
+      creatorName: string;
+      notes: string;
+    }) => Promise<CalendarEventDto>;
+    deleteAppEvent: (appEventId: number) => Promise<void>;
+  };
+  standings: {
+    getOverview: (forceRefresh?: boolean) => Promise<StandingsOverviewDto>;
+    writeStanding: (input: {
+      writeToGame: boolean;
+      characterId: number | null;
+      targetName: string;
+      targetId?: number | null;
+      standing: number;
+      sourceLabel?: string;
+      notes?: string;
+    }) => Promise<StandingsOverviewDto>;
+    deleteGameContact: (characterId: number, targetId: number) => Promise<StandingsOverviewDto>;
+    saveNote: (targetId: number, notes: string) => Promise<void>;
   };
   wh: {
     listMaps: () => Promise<Array<{ id: number; name: string }>>;
@@ -370,7 +430,7 @@ export interface ElectronBridgeApi {
       researchMe: number;
       researchTe: number;
     }>;
-    listOwnedBlueprints: (characterId: number | null) => Promise<OwnedBlueprintDto[]>;
+    listOwnedBlueprints: (characterId: number | null, includeCorp?: boolean) => Promise<OwnedBlueprintDto[]>;
     listCharacterJobs: (characterId: number | null) => Promise<CharacterIndustryJobDto[]>;
   };
   planetary: {

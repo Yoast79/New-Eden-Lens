@@ -22,11 +22,29 @@ interface ModuleContextValue {
 }
 
 const ModuleContext = createContext<ModuleContextValue | null>(null);
+const ACTIVE_MODULE_STORAGE_KEY = 'nel:active-module-id:v1';
+
+function loadSavedModuleId(): string {
+  try {
+    return window.localStorage.getItem(ACTIVE_MODULE_STORAGE_KEY) || MODULE_REGISTRY[0]?.id || '';
+  } catch {
+    return MODULE_REGISTRY[0]?.id ?? '';
+  }
+}
 
 export function ModuleProvider({ children }: { children: React.ReactNode }) {
   const { characters, activeCharacterId } = useAccounts();
   const [configs, setConfigs] = useState<ModuleConfigRecord[]>([]);
-  const [activeModuleId, setActiveModuleId] = useState<string>(MODULE_REGISTRY[0]?.id ?? '');
+  const [activeModuleId, setActiveModuleIdState] = useState<string>(() => loadSavedModuleId());
+
+  const setActiveModuleId = useCallback((id: string) => {
+    setActiveModuleIdState(id);
+    try {
+      window.localStorage.setItem(ACTIVE_MODULE_STORAGE_KEY, id);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const listenersRef = useRef(new Map<string, Set<(event: string, data: unknown) => void>>());
   const activeWorkersRef = useRef(new Map<string, { timer?: number }>());
@@ -38,16 +56,26 @@ export function ModuleProvider({ children }: { children: React.ReactNode }) {
 
   const mergeWithRegistry = useCallback((stored: ModuleConfigRecord[]): ModuleConfigRecord[] => {
     const byId = new Map(stored.map((c) => [c.moduleId, c]));
+    let forceRegistryOrder = false;
+    try {
+      if (!localStorage.getItem('eveLens:sidebarOrderMigrated_065')) {
+        forceRegistryOrder = true;
+        localStorage.setItem('eveLens:sidebarOrderMigrated_065', '1');
+      }
+    } catch {
+      // ignore
+    }
     return MODULE_REGISTRY.map((mod, idx) => {
       const existing = byId.get(mod.id);
-      return (
-        existing ?? {
-          moduleId: mod.id,
-          enabled: mod.defaultEnabled ?? true,
-          sortOrder: mod.defaultOrder ?? idx,
-          settings: {}
-        }
-      );
+      if (existing) {
+        return forceRegistryOrder ? { ...existing, sortOrder: idx } : existing;
+      }
+      return {
+        moduleId: mod.id,
+        enabled: mod.defaultEnabled ?? true,
+        sortOrder: idx,
+        settings: {}
+      };
     }).sort((a, b) => a.sortOrder - b.sortOrder);
   }, []);
 
@@ -55,8 +83,12 @@ export function ModuleProvider({ children }: { children: React.ReactNode }) {
     void window.eveLens.app.getModuleConfigs().then((stored) => {
       const merged = mergeWithRegistry(stored);
       setConfigs(merged);
-      const firstEnabled = merged.find((m) => m.enabled);
-      if (firstEnabled) setActiveModuleId(firstEnabled.moduleId);
+      setActiveModuleIdState((current) => {
+        const isCurrentEnabled = merged.some((m) => m.moduleId === current && m.enabled);
+        if (isCurrentEnabled) return current;
+        const firstEnabled = merged.find((m) => m.enabled);
+        return firstEnabled ? firstEnabled.moduleId : current;
+      });
     });
   }, [mergeWithRegistry]);
 

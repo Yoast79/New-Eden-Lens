@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import {
   Check,
-  Eye,
-  EyeOff,
   GripVertical,
   Layers,
   Pencil,
@@ -14,19 +12,23 @@ import {
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useModules } from '@/core/contexts/ModuleContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
-import { NEOCOM_UTILITY_ITEMS } from './NeocomSidebar';
 
 export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
   const { modules, toggleModule, reorderModules, resetModuleOrder } = useModules();
   const { activeCharacter } = useAccounts();
   const { settings, updateSettings } = useTheme();
-  const [tab, setTab] = useState<'modules' | 'utilities'>('modules');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
 
   const customNames = settings?.moduleCustomNames ?? {};
+
+  const displayedModules = dragOrder
+    ? dragOrder
+        .map((id) => modules.find((m) => m.definition.id === id))
+        .filter((m): m is (typeof modules)[number] => Boolean(m))
+    : modules;
 
   const saveCustomName = (id: string) => {
     const trimmed = editingName.trim();
@@ -40,45 +42,25 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
     setEditingId(null);
   };
 
-  const utilityOrder = settings?.neocomUtilityOrder ?? NEOCOM_UTILITY_ITEMS.map((u) => u.id);
-  const hiddenSet = new Set(settings?.neocomHiddenIds ?? []);
-
-  const orderedUtilities = utilityOrder
-    .map((id) => NEOCOM_UTILITY_ITEMS.find((u) => u.id === id))
-    .filter((u): u is (typeof NEOCOM_UTILITY_ITEMS)[number] => Boolean(u))
-    .concat(NEOCOM_UTILITY_ITEMS.filter((u) => !utilityOrder.includes(u.id)));
-
-  const handleDropModule = (targetId: string) => {
+  const displaceModule = (targetId: string) => {
     if (!dragId || dragId === targetId) return;
-    const ids = modules.map((m) => m.definition.id);
-    const from = ids.indexOf(dragId);
-    const to = ids.indexOf(targetId);
-    if (from === -1 || to === -1) return;
-    const [moved] = ids.splice(from, 1);
-    ids.splice(to, 0, moved);
-    void reorderModules(ids);
-    setDragId(null);
-    setDragOverId(null);
+    setDragOrder((prev) => {
+      const ids = [...(prev ?? modules.map((m) => m.definition.id))];
+      const from = ids.indexOf(dragId);
+      const to = ids.indexOf(targetId);
+      if (from === -1 || to === -1 || from === to) return prev;
+      const [moved] = ids.splice(from, 1);
+      ids.splice(to, 0, moved);
+      return ids;
+    });
   };
 
-  const handleDropUtility = (targetId: string) => {
-    if (!dragId || dragId === targetId) return;
-    const list = orderedUtilities.map((u) => u.id);
-    const from = list.indexOf(dragId);
-    const to = list.indexOf(targetId);
-    if (from === -1 || to === -1) return;
-    const [moved] = list.splice(from, 1);
-    list.splice(to, 0, moved);
-    void updateSettings({ neocomUtilityOrder: list });
+  const commitDragOrder = () => {
+    if (dragOrder) {
+      void reorderModules(dragOrder);
+    }
     setDragId(null);
-    setDragOverId(null);
-  };
-
-  const toggleUtilityVisibility = (id: string) => {
-    const next = new Set(hiddenSet);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    void updateSettings({ neocomHiddenIds: Array.from(next) });
+    setDragOrder(null);
   };
 
   return (
@@ -88,7 +70,7 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
           <div className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-eve-accent" />
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Sidebar &amp; Module Manager
+              Sidebar &amp; Module Manager ({modules.length})
             </span>
           </div>
           <div className="flex items-center gap-3">
@@ -97,8 +79,6 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
               onClick={() => {
                 void resetModuleOrder();
                 void updateSettings({
-                  neocomUtilityOrder: NEOCOM_UTILITY_ITEMS.map((u) => u.id),
-                  neocomHiddenIds: [],
                   moduleCustomNames: {}
                 });
                 setEditingId(null);
@@ -114,33 +94,8 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        {/* Tabs */}
-        <div className="flex border-b border-eve-border bg-eve-bg/50 px-4 pt-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setTab('modules')}
-            className={`border-b-2 px-3 py-1.5 font-medium ${tab === 'modules'
-                ? 'border-eve-accent text-eve-accent'
-                : 'border-transparent text-eve-muted hover:text-eve-text'
-              }`}
-          >
-            Feature Modules ({modules.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('utilities')}
-            className={`border-b-2 px-3 py-1.5 font-medium ${tab === 'utilities'
-                ? 'border-eve-accent text-eve-accent'
-                : 'border-transparent text-eve-muted hover:text-eve-text'
-              }`}
-          >
-            Sidebar Utility Rail ({orderedUtilities.length})
-          </button>
-        </div>
-
         <div className="flex-1 space-y-1.5 overflow-y-auto p-4">
-          {tab === 'modules'
-            ? modules.map(({ definition, config }) => {
+          {displayedModules.map(({ definition, config }) => {
               const Icon = definition.icon;
               const missingScopes =
                 activeCharacter && definition.requiredEsiScopes.length > 0
@@ -155,23 +110,21 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
                   draggable={editingId !== definition.id}
                   onDragStart={(e) => {
                     setDragId(definition.id);
+                    setDragOrder(modules.map((m) => m.definition.id));
                     e.dataTransfer.effectAllowed = 'move';
                   }}
                   onDragOver={(e) => {
                     e.preventDefault();
-                    if (dragOverId !== definition.id) setDragOverId(definition.id);
+                    displaceModule(definition.id);
                   }}
                   onDrop={(e) => {
                     e.preventDefault();
-                    handleDropModule(definition.id);
+                    commitDragOrder();
                   }}
-                  onDragEnd={() => {
-                    setDragId(null);
-                    setDragOverId(null);
-                  }}
-                  className={`flex items-center justify-between gap-3 border px-3 py-2.5 transition-colors ${
-                    dragOverId === definition.id && dragId !== definition.id
-                      ? 'border-eve-accent bg-eve-accent-muted/30'
+                  onDragEnd={() => commitDragOrder()}
+                  className={`flex items-center justify-between gap-3 border px-3 py-2.5 transition-all ${
+                    dragId === definition.id
+                      ? 'border-eve-accent bg-eve-accent-muted/35 opacity-75'
                       : config.enabled
                         ? 'border-eve-border bg-eve-bg/70'
                         : 'border-eve-border/50 bg-eve-bg/30 opacity-60'
@@ -284,61 +237,6 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
                         }`}
                     >
                       {config.enabled ? 'Visible' : 'Hidden'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-            : orderedUtilities.map((item) => {
-              const Icon = item.icon;
-              const hidden = item.canHide && hiddenSet.has(item.id);
-              return (
-                <div
-                  key={item.id}
-                  draggable
-                  onDragStart={(e) => {
-                    setDragId(item.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (dragOverId !== item.id) setDragOverId(item.id);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    handleDropUtility(item.id);
-                  }}
-                  onDragEnd={() => {
-                    setDragId(null);
-                    setDragOverId(null);
-                  }}
-                  className={`flex items-center justify-between border px-3 py-2 transition-colors ${
-                    dragOverId === item.id && dragId !== item.id
-                      ? 'border-eve-accent bg-eve-accent-muted/30'
-                      : hidden
-                        ? 'border-eve-border/50 bg-eve-bg/30 opacity-60'
-                        : 'border-eve-border bg-eve-bg/70'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="cursor-grab text-eve-muted hover:text-eve-accent active:cursor-grabbing"
-                      title="Drag to reorder"
-                    >
-                      <GripVertical className="h-4 w-4" />
-                    </div>
-                    <Icon className="h-4 w-4 text-eve-accent" />
-                    <span className="text-xs font-medium text-eve-text">{item.label}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={!item.canHide}
-                      onClick={() => toggleUtilityVisibility(item.id)}
-                      className="inline-flex min-w-[74px] items-center justify-center gap-1 border border-eve-border bg-eve-panel px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent disabled:opacity-40"
-                    >
-                      {hidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                      {hidden ? 'Hidden' : 'Visible'}
                     </button>
                   </div>
                 </div>

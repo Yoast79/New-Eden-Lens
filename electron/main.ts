@@ -27,6 +27,9 @@ import { StructureService } from './services/structure-service';
 import { MiningService } from './services/mining-service';
 import { IndustryService } from './services/industry-service';
 import { PlanetaryService } from './services/planetary-service';
+import { MailService } from './services/mail-service';
+import { CalendarService } from './services/calendar-service';
+import { StandingsService } from './services/standings-service';
 import { WormholeService } from './services/wormhole-service';
 import { errorLogger } from './services/error-logger';
 
@@ -41,6 +44,10 @@ protocol.registerSchemesAsPrivileged([
     }
   }
 ]);
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.newedenlens.desktop');
+}
 
 let mainWindow: BrowserWindow | null = null;
 let popoutWindow: BrowserWindow | null = null;
@@ -94,14 +101,26 @@ function parseSavedBounds(
   }
 }
 
-function loadAppIcon(): Electron.NativeImage {
-  const candidates = [
-    path.join(process.resourcesPath ?? '', 'icon.png'),
-    path.join(process.resourcesPath ?? '', 'icon.ico'),
-    path.join(app.getAppPath(), 'resources', 'icon.png'),
-    path.join(app.getAppPath(), 'resources', 'icon.ico'),
-    path.join(app.getAppPath(), 'public', 'icon.png')
-  ];
+export function loadAppIcon(): Electron.NativeImage {
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(process.resourcesPath ?? '', 'icon.ico'),
+          path.join(app.getAppPath(), 'resources', 'icon.ico'),
+          path.join(__dirname, '../../resources/icon.ico'),
+          path.join(process.resourcesPath ?? '', 'icon.png'),
+          path.join(app.getAppPath(), 'resources', 'icon.png'),
+          path.join(__dirname, '../../resources/icon.png'),
+          path.join(app.getAppPath(), 'public', 'icon.png')
+        ]
+      : [
+          path.join(process.resourcesPath ?? '', 'icon.png'),
+          path.join(app.getAppPath(), 'resources', 'icon.png'),
+          path.join(__dirname, '../../resources/icon.png'),
+          path.join(app.getAppPath(), 'public', 'icon.png'),
+          path.join(process.resourcesPath ?? '', 'icon.ico'),
+          path.join(app.getAppPath(), 'resources', 'icon.ico')
+        ];
   for (const p of candidates) {
     if (p && fs.existsSync(p)) {
       const img = nativeImage.createFromPath(p);
@@ -150,6 +169,7 @@ function createTray(appRepo: AppRepository): void {
 function createWindow(appRepo: AppRepository): void {
   const settings = appRepo.getSettings();
   const bounds = parseSavedBounds(settings.windowBounds);
+  const appIcon = loadAppIcon();
 
   mainWindow = new BrowserWindow({
     x: bounds.x,
@@ -160,7 +180,7 @@ function createWindow(appRepo: AppRepository): void {
     minHeight: 720,
     backgroundColor: '#0B0E14',
     title: 'New Eden Lens',
-    icon: loadAppIcon(),
+    icon: appIcon,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -169,6 +189,7 @@ function createWindow(appRepo: AppRepository): void {
       nodeIntegration: false
     }
   });
+  mainWindow.setIcon(appIcon);
 
   if (bounds.maximized && !settings.fullScreen) {
     mainWindow.maximize();
@@ -317,7 +338,7 @@ export function openPopoutWindow(appRepo: AppRepository): void {
     alwaysOnTop: popoutAlwaysOnTop,
     skipTaskbar: false,
     backgroundColor: '#0B0E14',
-    title: 'New Eden Lens — In-Game Overlay',
+    title: 'New Eden Lens - In-Game Overlay',
     icon: loadAppIcon(),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -382,7 +403,7 @@ export function openPopoutWindow(appRepo: AppRepository): void {
 }
 
 app.whenReady().then(async () => {
-  electronApp.setAppUserModelId('com.fenriscreations.newedenlens');
+  electronApp.setAppUserModelId('com.newedenlens.desktop');
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window);
   });
@@ -415,6 +436,9 @@ app.whenReady().then(async () => {
   const miningService = new MiningService(database, esiClient, marketService);
   const industryService = new IndustryService(database, esiClient, marketService);
   const planetaryService = new PlanetaryService(database, esiClient, marketService);
+  const mailService = new MailService(database, characterRepo, esiClient);
+  const calendarService = new CalendarService(database, characterRepo, esiClient);
+  const standingsService = new StandingsService(database, characterRepo, esiClient, intelService);
   intelTrackerService = new IntelTrackerService(database, appRepo);
   scheduler = new BackgroundScheduler(appRepo, characterRepo, esiClient);
 
@@ -444,7 +468,10 @@ app.whenReady().then(async () => {
     assetsService,
     miningService,
     industryService,
-    planetaryService
+    planetaryService,
+    mailService,
+    calendarService,
+    standingsService
   });
 
   createTray(appRepo);

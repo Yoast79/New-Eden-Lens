@@ -67,7 +67,7 @@ export function TopBar({ esiStatus, onOpenAccountManager }: TopBarProps) {
       esiStatus.rateLimitedUntil > Date.now());
 
   return (
-    <header className="relative z-20 flex h-11 shrink-0 items-center justify-between border-b border-eve-border bg-eve-panel px-4 select-none">
+    <header className="relative z-50 flex h-11 shrink-0 items-center justify-between border-b border-eve-border bg-eve-panel px-4 select-none">
       {/* Left: Brand Logo + Active Module Title */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
@@ -148,7 +148,7 @@ export function TopBar({ esiStatus, onOpenAccountManager }: TopBarProps) {
           </button>
 
           {charMenuOpen && (
-            <div className="photon-panel absolute right-0 top-full mt-1.5 w-80 shadow-2xl">
+            <div className="photon-panel absolute right-0 top-full z-50 mt-1.5 w-80 shadow-2xl">
               <div className="photon-header flex items-center justify-between px-3 py-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider">
                   Capsuleer Roster

@@ -176,6 +176,7 @@ export function App() {
   const [releases, setReleases] = useState<ReleaseEntry[]>([]);
   const [screenshots, setScreenshots] = useState<ScreenshotEntry[]>([]);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [activeFeatureIdx, setActiveFeatureIdx] = useState<number>(0);
   const [copiedIsk, setCopiedIsk] = useState(false);
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
@@ -232,14 +233,14 @@ export function App() {
   }
 
   const latest = releases[0] ?? {
-    id: 'rel-0-2-0',
-    version: 'v0.2.0',
-    title: 'Tactical Maps, Multi-Tracker Intel & Structures Hub',
-    date: '2026-11-27',
+    id: 'rel-0-6-5',
+    version: 'v0.6.5',
+    title: 'Pochven Triangle Map, Route Overlay & Unified Navigation Hub',
+    date: '2026-11-30',
     downloadUrl: '/api/download',
     fileSize: '~118 MB',
     notes:
-      '<ul><li><strong>Navigation &amp; Maps:</strong> 2.5D Map, Flat Map, Route Planner, Thera/Turnur, and static Structure Browser</li><li><strong>Live Chatlog Intel:</strong> Multi-tracker split screen &amp; Popout Overlay</li><li><strong>Structures:</strong> Fuel monitor &amp; attack warnings</li></ul>'
+      '<ul><li><strong>Navigation &amp; Maps:</strong> 2.5D Cluster, Flat Map with Pochven Triangle, Route Planner with live overlay, Thera/Turnur, Wormhole Mapper, and Structure Browser</li><li><strong>Live Chatlog Intel:</strong> Multi-tracker split screen &amp; Popout Overlay</li><li><strong>Standings &amp; Local Threat:</strong> Multi-character ESI + in-app standings sync</li></ul>'
   };
 
   const directDownloadHref = latest.r2Key
@@ -336,22 +337,27 @@ export function App() {
     <div className="relative min-h-screen overflow-x-clip bg-[#04070E] text-slate-100">
       <SpaceCanvas />
 
-      {/* Fixed Floating Navigation (always stays in place on scroll) */}
-      <header className="fixed left-0 right-0 top-3 z-40 mx-auto max-w-6xl px-4">
-        <div className="hud-pill flex items-center justify-between px-4 py-2 shadow-2xl">
-          <a href="#" className="flex items-center gap-2.5">
+      {/* Docked Full-Width Photon Command Bar */}
+      <header className="fixed left-0 right-0 top-0 z-40 border-b border-sky-500/25 bg-[#04070E]/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-2.5">
+          <a href="#" className="flex items-center gap-3">
             <img
               src="/icon.png"
               alt="New Eden Lens Logo"
-              className="h-8 w-8 rounded-full border border-sky-400/50 bg-[#04070E] object-contain p-0.5"
+              className="h-8 w-8 border border-sky-400/50 bg-[#04070E] object-contain p-0.5"
             />
-            <div>
-              <div className="text-xs font-bold uppercase tracking-widest text-white">New Eden Lens</div>
-              <div className="text-[9px] uppercase tracking-widest text-sky-400">Photon Tactical Suite</div>
+            <div className="flex items-center gap-2.5">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-[0.2em] text-white">New Eden Lens</div>
+                <div className="text-[9px] uppercase tracking-widest text-sky-400">EVE Tactical Desktop Suite</div>
+              </div>
+              <span className="hidden border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] text-sky-300 md:inline-block">
+                {latest.version} • {downloads.toLocaleString()} Installs
+              </span>
             </div>
           </a>
 
-          <nav className="hidden items-center gap-5 text-xs font-medium text-slate-300 lg:flex">
+          <nav className="hidden items-center gap-6 text-xs font-medium text-slate-300 lg:flex">
             <a
               href="#features"
               onClick={(e) => {
@@ -362,7 +368,7 @@ export function App() {
               }}
               className="hover:text-sky-300"
             >
-              Features
+              Modules
             </a>
             <a
               href="#download"
@@ -374,7 +380,7 @@ export function App() {
               }}
               className="hover:text-sky-300"
             >
-              Download
+              Installer
             </a>
             <a
               href="#support"
@@ -398,7 +404,7 @@ export function App() {
               }}
               className="hover:text-sky-300"
             >
-              Patch Notes
+              Changelog
             </a>
             <a
               href="#faq"
@@ -429,7 +435,7 @@ export function App() {
               onClick={openScreenshotsPage}
               className={`hover:text-sky-300 ${showScreenshots ? 'font-semibold text-sky-300' : ''}`}
             >
-              Screenshots
+              Gallery
             </button>
           </nav>
 
@@ -438,7 +444,7 @@ export function App() {
               href={DISCORD_URL}
               target="_blank"
               rel="noreferrer"
-              className="hidden items-center gap-1.5 rounded-full border border-indigo-400/50 bg-indigo-500/15 px-3.5 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 sm:inline-flex"
+              className="hidden items-center gap-1.5 border border-indigo-400/50 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 sm:inline-flex"
             >
               <MessageSquare className="h-3.5 w-3.5" />
               Discord
@@ -446,10 +452,10 @@ export function App() {
             <a
               href={directDownloadHref}
               download
-              className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/70 bg-gradient-to-r from-sky-500/30 to-cyan-500/30 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-white hover:from-sky-500/45 hover:to-cyan-500/45"
+              className="inline-flex items-center gap-1.5 border border-sky-400/80 bg-sky-500/25 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-sky-500/40"
             >
               <Download className="h-3.5 w-3.5" />
-              Download
+              Get {latest.version}
             </a>
           </div>
         </div>
@@ -569,56 +575,55 @@ export function App() {
           </div>
         </main>
       ) : (
-      <main className="relative z-10 mx-auto max-w-6xl space-y-28 px-4 pb-16 pt-24">
-        {/* Hero */}
-        <section className="grid items-center gap-10 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-6">
-            <div className="hud-pill inline-flex flex-wrap items-center gap-2 px-3.5 py-1 text-[11px] font-semibold text-sky-300">
+      <main className="relative z-10 mx-auto max-w-6xl space-y-24 px-4 pb-16 pt-24">
+        {/* Centered Widescreen Command Hero */}
+        <section className="space-y-8">
+          <div className="mx-auto max-w-3xl space-y-5 text-center">
+            <div className="inline-flex flex-wrap items-center justify-center gap-2 border border-sky-400/35 bg-sky-500/10 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
               <span>{latest.version}</span>
-              <span className="text-slate-600">•</span>
+              <span className="text-slate-600">|</span>
               <span>{downloads.toLocaleString()} Downloads</span>
-              <span className="text-slate-600">•</span>
+              <span className="text-slate-600">|</span>
               <span>100% Free &amp; Open Source</span>
             </div>
 
-            <h1 className="text-4xl font-extrabold leading-tight tracking-tight text-white sm:text-5xl">
-              Stop juggling 10 browser tabs and 3 separate apps.{' '}
-              <span className="bg-gradient-to-r from-sky-300 via-cyan-200 to-purple-300 bg-clip-text text-transparent">
-                Fly with everything in one place.
+            <h1 className="text-4xl font-extrabold leading-[1.12] tracking-tight text-white sm:text-5xl lg:text-6xl">
+              One Tactical Cockpit for{' '}
+              <span className="bg-gradient-to-r from-sky-300 via-cyan-200 to-emerald-300 bg-clip-text text-transparent">
+                All of New Eden.
               </span>
             </h1>
 
-            <p className="max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
-              Playing EVE shouldn&apos;t mean Alt-Tabbing between a map website, an intel watcher,
-              an appraisal tab, a ship fitter, and zKillboard. New Eden Lens brings all your
-              essential tools into one fast, Photon-styled desktop app—with an always-on-top
-              overlay and 100% local data.
+            <p className="mx-auto max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
+              Ditch the 10 browser tabs and Alt-Tab juggling. New Eden Lens unifies 2.5D &amp; Flat
+              Tactical Maps, Route Planning, Live Chatlog Intel, Killboard streams, Market
+              Appraisals, Ship Fitting, and an Always-On-Top In-Game Overlay — 100% local.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               <a
                 href={directDownloadHref}
                 download
-                className="animate-pulse-glow inline-flex items-center gap-2 rounded-full border border-sky-400 bg-gradient-to-r from-sky-500/35 to-cyan-500/30 px-6 py-3 text-xs font-bold uppercase tracking-wider text-white hover:from-sky-500/50 hover:to-cyan-500/45"
+                className="animate-pulse-glow inline-flex items-center gap-2 border border-sky-400 bg-sky-500/25 px-6 py-3 text-xs font-bold uppercase tracking-wider text-white hover:bg-sky-500/40"
               >
                 <Download className="h-4 w-4 text-sky-200" />
-                Download {latest.version}
+                Download {latest.version} (Windows)
               </a>
               <a
                 href={DISCORD_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-full border border-indigo-400/50 bg-indigo-500/15 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-indigo-200 hover:bg-indigo-500/30"
+                className="inline-flex items-center gap-2 border border-indigo-400/50 bg-indigo-500/15 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-indigo-200 hover:bg-indigo-500/30"
               >
                 <MessageSquare className="h-4 w-4" />
-                Join Discord
+                Discord
               </a>
               <a
                 href={GITHUB_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/70 px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-300 hover:border-sky-400/60"
+                className="inline-flex items-center gap-2 border border-slate-700 bg-slate-900/70 px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-300 hover:border-sky-400/60"
               >
                 GitHub
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -626,162 +631,214 @@ export function App() {
             </div>
           </div>
 
-          {/* Hero Slideshow Showcase */}
-          <div className="lg:col-span-6">
-            <div
-              className="photon-panel overflow-hidden p-4"
-              onMouseEnter={() => setHeroPaused(true)}
-              onMouseLeave={() => setHeroPaused(false)}
-            >
-              {currentSlide ? (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="truncate font-semibold uppercase tracking-wider text-sky-300">
+          {/* 4-Metric Telemetry Strip */}
+          <div className="grid grid-cols-2 gap-3 border-y border-sky-500/20 bg-[#04070E]/70 py-4 text-center sm:grid-cols-4">
+            <div>
+              <div className="font-mono text-xl font-bold text-sky-300">17</div>
+              <div className="text-[11px] uppercase tracking-wider text-slate-400">Integrated Modules</div>
+            </div>
+            <div>
+              <div className="font-mono text-xl font-bold text-emerald-300">5,211</div>
+              <div className="text-[11px] uppercase tracking-wider text-slate-400">Indexed Stations</div>
+            </div>
+            <div>
+              <div className="font-mono text-xl font-bold text-amber-300">2.5D + Flat</div>
+              <div className="text-[11px] uppercase tracking-wider text-slate-400">Live GPS &amp; Pochven Map</div>
+            </div>
+            <div>
+              <div className="font-mono text-xl font-bold text-purple-300">PKCE + DPAPI</div>
+              <div className="text-[11px] uppercase tracking-wider text-slate-400">Local Encrypted Auth</div>
+            </div>
+          </div>
+
+          {/* Full-Width Interactive Command Stage */}
+          <div
+            className="photon-panel overflow-hidden p-4"
+            onMouseEnter={() => setHeroPaused(true)}
+            onMouseLeave={() => setHeroPaused(false)}
+          >
+            {currentSlide ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between border-b border-sky-500/20 pb-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                    <span className="font-semibold uppercase tracking-wider text-sky-300">
                       {currentSlide.title}
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 text-emerald-400">
-                      <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                      {effectiveSlides.length > 1
-                        ? `Slide ${(heroSlideIdx % effectiveSlides.length) + 1} / ${effectiveSlides.length}`
-                        : 'Live Preview'}
-                    </span>
                   </div>
-                  <div className="group relative">
-                    <img
-                      src={currentSlide.imageUrl}
-                      alt={currentSlide.title}
-                      onClick={() =>
-                        setLightbox({
-                          title: currentSlide.title,
-                          description: currentSlide.description,
-                          imageUrl: currentSlide.imageUrl
-                        })
-                      }
-                      className="h-64 w-full cursor-pointer rounded-xl border border-sky-500/20 object-cover transition-opacity duration-300"
-                    />
-                    {effectiveSlides.length > 1 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setHeroSlideIdx(
-                              (i) => (i - 1 + effectiveSlides.length) % effectiveSlides.length
-                            )
-                          }
-                          aria-label="Previous slide"
-                          className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full border border-sky-400/40 bg-[#04070E]/80 p-1.5 text-slate-200 opacity-0 transition-opacity hover:text-sky-300 group-hover:opacity-100"
-                        >
-                          <ChevronLeft className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setHeroSlideIdx((i) => (i + 1) % effectiveSlides.length)
-                          }
-                          aria-label="Next slide"
-                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full border border-sky-400/40 bg-[#04070E]/80 p-1.5 text-slate-200 opacity-0 transition-opacity hover:text-sky-300 group-hover:opacity-100"
-                        >
-                          <ChevronRight className="h-4 w-4" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-xs text-slate-300">
-                      {currentSlide.description || 'Click image to enlarge'}
-                    </p>
-                    {effectiveSlides.length > 1 && (
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {effectiveSlides.map((s, idx) => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => setHeroSlideIdx(idx)}
-                            aria-label={`Go to slide ${idx + 1}`}
-                            className={`h-1.5 rounded-full transition-all ${
-                              idx === heroSlideIdx % effectiveSlides.length
-                                ? 'w-5 bg-sky-400'
-                                : 'w-1.5 bg-slate-600 hover:bg-slate-400'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {effectiveSlides.length > 1
+                      ? `VIEW ${(heroSlideIdx % effectiveSlides.length) + 1} / ${effectiveSlides.length}`
+                      : 'LIVE CAPTURE'}
+                  </span>
                 </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between border-b border-sky-500/20 pb-2 text-[11px]">
-                    <span className="font-semibold uppercase tracking-wider text-sky-300">
-                      Tactical Telemetry Hub
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 text-emerald-400">
-                      <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                      Online
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div className="rounded-xl border border-slate-800/80 bg-[#04070E]/75 p-3.5">
-                      <div className="text-[10px] uppercase text-slate-400">Static Stations</div>
-                      <div className="mt-1 font-mono text-xl font-bold text-sky-300">5,211</div>
-                      <div className="text-[10px] text-slate-500">Zero-latency local lookup</div>
-                    </div>
-                    <div className="rounded-xl border border-slate-800/80 bg-[#04070E]/75 p-3.5">
-                      <div className="text-[10px] uppercase text-slate-400">Audio Alerts</div>
-                      <div className="mt-1 font-mono text-xl font-bold text-amber-300">12 Tones</div>
-                      <div className="text-[10px] text-slate-500">Custom per-tracker triggers</div>
-                    </div>
-                    <div className="rounded-xl border border-slate-800/80 bg-[#04070E]/75 p-3.5">
-                      <div className="text-[10px] uppercase text-slate-400">Map Engines</div>
-                      <div className="mt-1 font-mono text-base font-bold text-emerald-300">2.5D + Flat</div>
-                      <div className="text-[10px] text-slate-500">Live GPS &amp; Fleet positions</div>
-                    </div>
-                    <div className="rounded-xl border border-slate-800/80 bg-[#04070E]/75 p-3.5">
-                      <div className="text-[10px] uppercase text-slate-400">Security</div>
-                      <div className="mt-1 font-mono text-base font-bold text-purple-300">PKCE + DPAPI</div>
-                      <div className="text-[10px] text-slate-500">100% Local Encrypted Tokens</div>
-                    </div>
-                  </div>
+                <div className="group relative">
+                  <img
+                    src={currentSlide.imageUrl}
+                    alt={currentSlide.title}
+                    onClick={() =>
+                      setLightbox({
+                        title: currentSlide.title,
+                        description: currentSlide.description,
+                        imageUrl: currentSlide.imageUrl
+                      })
+                    }
+                    className="h-72 w-full cursor-pointer border border-sky-500/20 object-cover sm:h-96"
+                  />
+                  {effectiveSlides.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHeroSlideIdx(
+                            (i) => (i - 1 + effectiveSlides.length) % effectiveSlides.length
+                          )
+                        }
+                        aria-label="Previous slide"
+                        className="absolute left-3 top-1/2 -translate-y-1/2 border border-sky-400/40 bg-[#04070E]/85 p-2 text-slate-200 opacity-0 transition-opacity hover:text-sky-300 group-hover:opacity-100"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHeroSlideIdx((i) => (i + 1) % effectiveSlides.length)
+                        }
+                        aria-label="Next slide"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 border border-sky-400/40 bg-[#04070E]/85 p-2 text-slate-200 opacity-0 transition-opacity hover:text-sky-300 group-hover:opacity-100"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
-              )}
-            </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <p className="text-slate-300">
+                    {currentSlide.description || 'Click preview to inspect full resolution'}
+                  </p>
+                  {effectiveSlides.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      {effectiveSlides.map((s, idx) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setHeroSlideIdx(idx)}
+                          className={`border px-2 py-0.5 font-mono text-[10px] ${
+                            idx === heroSlideIdx % effectiveSlides.length
+                              ? 'border-sky-400 bg-sky-500/25 text-sky-200'
+                              : 'border-slate-700 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {idx + 1}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-4 text-xs">
+                {FALLBACK_PREVIEWS.map((p) => (
+                  <div key={p.id} className="border border-slate-800 bg-[#04070E]/75 p-4">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-300">
+                      {p.badge}
+                    </div>
+                    <div className="mt-1 font-semibold text-white">{p.title}</div>
+                    <p className="mt-1 text-[11px] text-slate-400">{p.description}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
-        {/* Bento Features */}
+        {/* Interactive Split-Rail Module Explorer */}
         <section id="features" className="space-y-6">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold uppercase tracking-widest text-sky-400">Modules</div>
-            <h2 className="text-3xl font-bold text-white">Built for Solo Pilots, FCs &amp; Industrialists</h2>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {FEATURES.map((f) => {
-              const Icon = f.icon;
-              return (
-                <div
-                  key={f.title}
-                  className={`photon-panel space-y-2.5 p-5 hover:-translate-y-1 ${f.span}`}
-                >
-                  <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-sky-400/40 bg-sky-500/15 text-sky-300">
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <h3 className="text-sm font-semibold text-white">{f.title}</h3>
-                  <p className="text-xs leading-relaxed text-slate-400">{f.desc}</p>
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <span className="text-xs text-slate-400">
-              Want to see every module in action?
-            </span>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold uppercase tracking-widest text-sky-400">
+                Command Suite Architecture
+              </div>
+              <h2 className="text-3xl font-bold text-white">
+                Built for Solo Pilots, FCs &amp; Industrialists
+              </h2>
+            </div>
             <button
               type="button"
               onClick={openScreenshotsPage}
-              className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/50 bg-sky-500/15 px-4 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+              className="inline-flex items-center gap-1.5 border border-sky-400/50 bg-sky-500/15 px-4 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
             >
               Open Screenshots Gallery
             </button>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-12">
+            {/* Left Vertical Rail */}
+            <div className="space-y-1.5 lg:col-span-5">
+              {FEATURES.map((f, idx) => {
+                const Icon = f.icon;
+                const active = idx === activeFeatureIdx;
+                return (
+                  <button
+                    key={f.title}
+                    type="button"
+                    onClick={() => setActiveFeatureIdx(idx)}
+                    className={`flex w-full items-center gap-3 border px-3.5 py-2.5 text-left transition-colors ${
+                      active
+                        ? 'border-sky-400 bg-sky-500/15 text-white'
+                        : 'border-slate-800/80 bg-[#04070E]/60 text-slate-300 hover:border-sky-500/40'
+                    }`}
+                  >
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-sky-300' : 'text-slate-400'}`} />
+                    <span className="text-xs font-semibold">{f.title}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Right Spotlight Panel */}
+            <div className="photon-panel flex flex-col justify-between p-6 lg:col-span-7">
+              {(() => {
+                const current = FEATURES[activeFeatureIdx] ?? FEATURES[0];
+                const ActiveIcon = current.icon;
+                return (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between border-b border-sky-500/20 pb-3">
+                      <div className="flex items-center gap-3">
+                        <div className="inline-flex h-10 w-10 items-center justify-center border border-sky-400/50 bg-sky-500/15 text-sky-300">
+                          <ActiveIcon className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-mono uppercase tracking-widest text-sky-400">
+                            Module {String(activeFeatureIdx + 1).padStart(2, '0')} / {String(FEATURES.length).padStart(2, '0')}
+                          </div>
+                          <h3 className="text-lg font-bold text-white">{current.title}</h3>
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-sm leading-relaxed text-slate-300">{current.desc}</p>
+                    <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
+                      <div className="border border-slate-800 bg-[#04070E]/70 p-3">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Multi-Character Ready
+                        </div>
+                        <div className="mt-1 font-semibold text-white">
+                          Unified or Per-Pilot View
+                        </div>
+                      </div>
+                      <div className="border border-slate-800 bg-[#04070E]/70 p-3">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Storage &amp; Privacy
+                        </div>
+                        <div className="mt-1 font-semibold text-emerald-300">
+                          100% Local SQLite + DPAPI
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         </section>
 
@@ -793,7 +850,7 @@ export function App() {
               Direct Download
             </div>
             <h2 className="text-2xl font-bold text-white">
-              New Eden Lens {latest.version} — Windows 10/11
+              New Eden Lens {latest.version} - Windows 10/11
             </h2>
             <p className="text-xs leading-relaxed text-slate-300">
               Hosted directly on our global Cloudflare R2 edge network. Every build is compiled from
@@ -840,7 +897,7 @@ export function App() {
             <ul className="space-y-2 text-slate-300">
               <li>• Total downloads: <strong className="font-mono text-sky-300">{downloads.toLocaleString()}</strong></li>
               <li>• If Windows SmartScreen prompts &ldquo;Windows protected your PC&rdquo;, click <strong>More info → Run anyway</strong>.</li>
-              <li>• All EVE SSO tokens are encrypted locally via Windows DPAPI — zero remote token storage.</li>
+              <li>• All EVE SSO tokens are encrypted locally via Windows DPAPI - zero remote token storage.</li>
             </ul>
           </div>
         </section>
@@ -887,7 +944,7 @@ export function App() {
               <h3 className="text-xl font-bold text-white">Claim 1,000,000 Free Skill Points</h3>
               <p className="text-xs leading-relaxed text-slate-300">
                 Creating a new EVE account (or claiming on an eligible account that hasn&apos;t used a
-                referral link yet) grants <strong className="text-white">1,000,000 unallocated Skill Points</strong> right away—and supports New Eden Lens whenever you upgrade to Omega or buy PLEX at zero extra cost to you.
+                referral link yet) grants <strong className="text-white">1,000,000 unallocated Skill Points</strong> right away - and supports New Eden Lens whenever you upgrade to Omega or buy PLEX at zero extra cost to you.
               </p>
             </div>
             <a

@@ -4,6 +4,7 @@ import type { EsiStatusSnapshot, SdeStatusSnapshot } from '@shared/types/esi';
 import { AccountProvider, useAccounts } from './core/contexts/AccountContext';
 import { ClipboardProvider, useEveClipboard } from './core/contexts/ClipboardContext';
 import { ModuleProvider, useModules } from './core/contexts/ModuleContext';
+import { NavigationStateProvider } from './core/contexts/NavigationStateContext';
 import { ThemeProvider } from './core/contexts/ThemeContext';
 import { ModuleErrorBoundary } from './core/components/ModuleErrorBoundary';
 import { AccountManagerModal } from './core/components/AccountManagerModal';
@@ -17,6 +18,7 @@ import { QuickSetupModal } from './core/components/QuickSetupModal';
 import { SettingsModal } from './core/components/SettingsModal';
 import { TopBar } from './core/components/TopBar';
 import { useTheme } from './core/contexts/ThemeContext';
+import { CalendarReminderOverlay } from './modules/calendar/CalendarReminderOverlay';
 
 function LensWorkspace() {
   const { enabledModules, activeModule, subscribeWorkerEvents } = useModules();
@@ -34,6 +36,7 @@ function LensWorkspace() {
   const [sdeStatus, setSdeStatus] = useState<SdeStatusSnapshot | null>(null);
   const [esiStatus, setEsiStatus] = useState<EsiStatusSnapshot | null>(null);
   const [bootReady, setBootReady] = useState(false);
+  const [visitedModuleIds, setVisitedModuleIds] = useState<Set<string>>(() => new Set());
   const [updatePrompt, setUpdatePrompt] = useState<{
     currentVersion: string;
     version: string;
@@ -106,6 +109,17 @@ function LensWorkspace() {
       }
     }
   }, [quickSetupAutoChecked, settings, sdeStatus]);
+
+  const activeModuleId = activeModule?.definition.id ?? null;
+  useEffect(() => {
+    if (!activeModuleId) return;
+    setVisitedModuleIds((prev) => {
+      if (prev.has(activeModuleId)) return prev;
+      const next = new Set(prev);
+      next.add(activeModuleId);
+      return next;
+    });
+  }, [activeModuleId]);
 
   const missingScopes =
     activeModule && activeCharacter && activeModule.definition.requiredEsiScopes.length > 0
@@ -186,12 +200,13 @@ function LensWorkspace() {
           </div>
         )}
 
-        {/* Main Workspace Canvas (Keep-alive per enabled module so state persists across switches) */}
+        {/* Main Workspace Canvas (Lazy-mount on first visit, then keep-alive) */}
         <main className="relative min-h-0 flex-1 overflow-hidden bg-eve-bg">
           {enabledModules.length > 0 && activeModule ? (
             enabledModules.map(({ definition }) => {
-              const ModComponent = definition.component;
               const isActive = definition.id === activeModule.definition.id;
+              if (!isActive && !visitedModuleIds.has(definition.id)) return null;
+              const ModComponent = definition.component;
               return (
                 <div key={definition.id} className={isActive ? 'h-full w-full' : 'hidden'}>
                   <ModuleErrorBoundary moduleId={definition.id} moduleName={definition.name}>
@@ -309,6 +324,7 @@ function LensWorkspace() {
           </div>
         </div>
       )}
+      <CalendarReminderOverlay />
     </div>
   );
 }
@@ -394,10 +410,12 @@ export default function App() {
           <PopoutOverlay />
         ) : (
           <ModuleProvider>
-            <ClipboardProvider>
-              <LensWorkspace />
-              <GlobalInputClearOverlay />
-            </ClipboardProvider>
+            <NavigationStateProvider>
+              <ClipboardProvider>
+                <LensWorkspace />
+                <GlobalInputClearOverlay />
+              </ClipboardProvider>
+            </NavigationStateProvider>
           </ModuleProvider>
         )}
       </AccountProvider>

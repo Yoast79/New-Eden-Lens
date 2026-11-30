@@ -321,6 +321,12 @@ CREATE TABLE IF NOT EXISTS manual_structures (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS standing_notes (
+  target_id INTEGER PRIMARY KEY,
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS jump_gates (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   from_system_id INTEGER NOT NULL,
@@ -465,5 +471,41 @@ CREATE TABLE IF NOT EXISTS character_asset_names (
   item_id INTEGER NOT NULL,
   name TEXT NOT NULL,
   PRIMARY KEY (character_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS mail_name_cache (
+  entity_id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  failed INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mail_sync_cache (
+  character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
+  headers_json TEXT NOT NULL,
+  labels_json TEXT NOT NULL,
+  lists_json TEXT NOT NULL,
+  notifications_json TEXT NOT NULL,
+  unread_count INTEGER NOT NULL DEFAULT 0,
+  synced_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS calendar_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  character_id INTEGER,
+  title TEXT NOT NULL,
+  event_date TEXT NOT NULL,
+  duration_minutes INTEGER NOT NULL DEFAULT 60,
+  creator_kind TEXT NOT NULL DEFAULT 'self',
+  creator_name TEXT NOT NULL DEFAULT 'Self',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS standing_notes (
+  target_id INTEGER PRIMARY KEY,
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
 );
 

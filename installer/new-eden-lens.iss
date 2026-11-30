@@ -1,6 +1,6 @@
 #define MyAppName "New Eden Lens"
-#define MyAppVersion "0.6.0"
-#define MyAppPublisher "Fenris Creations"
+#define MyAppVersion "0.6.5"
+#define MyAppPublisher "New Eden Lens"
 #define MyAppURL "https://new-eden-lens.com"
 #define MyAppExeName "New Eden Lens.exe"
 
@@ -23,7 +23,7 @@ SetupIconFile=..\resources\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max
 SolidCompression=yes
-WizardStyle=modern dark
+WizardStyle=modern
 WizardImageFile=wizard-sidebar.bmp
 WizardSmallImageFile=wizard-small.bmp
 WizardResizable=no
@@ -36,7 +36,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 WelcomeLabel1=Welcome to {#MyAppName} v{#MyAppVersion}
-WelcomeLabel2=This will install {#MyAppName} v{#MyAppVersion} by {#MyAppPublisher} on your computer.%n%nA local-first desktop omni-tool for EVE Online — Market, Fitting, Industry, Mining, PI, Tactical Map, and Intel in one window.%n%nClick Next to continue.
+WelcomeLabel2=This will install {#MyAppName} v{#MyAppVersion} on your computer.%n%nA local-first desktop omni-tool for EVE Online — Market, Fitting, Industry, Mining, PI, Tactical Map, and Intel in one window.%n%nClick Next to continue.
 FinishedHeadingLabel=Completing {#MyAppName} v{#MyAppVersion} Setup
 FinishedLabel={#MyAppName} v{#MyAppVersion} has been installed on your computer. Click Finish to launch or exit Setup.
 

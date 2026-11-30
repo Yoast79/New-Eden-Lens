@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
-import { Check, FileText, LineChart, Loader2, Plus, RefreshCw, Search, ShoppingBag, Trash2 } from 'lucide-react';
+import { Check, FileText, LineChart, Loader2, Plus, RefreshCw, ScrollText, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
 import type { InvTypeRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
@@ -19,7 +19,8 @@ import type {
   ContractDetailDto,
   MarketHistoryPoint,
   MarketInvestmentRow,
-  MarketQuote
+  MarketQuote,
+  PilotAnalyticsDto
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
@@ -28,12 +29,12 @@ import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatIsk, formatVolume } from '@/core/utils/format';
 
 interface MarketTrackerProps extends ModuleProps {
-  forcedTab?: 'market' | 'orders' | 'contracts';
+  forcedTab?: 'market' | 'orders' | 'contracts' | 'journal';
 }
 
 export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrackerProps) {
   const { settings } = useTheme();
-  const [internalTab, setInternalTab] = useState<'market' | 'orders' | 'contracts'>('market');
+  const [internalTab, setInternalTab] = useState<'market' | 'orders' | 'contracts' | 'journal'>('market');
   const activeTab = forcedTab ?? internalTab;
   const setActiveTab = setInternalTab;
   const [allChars, setAllChars] = useState(false);
@@ -49,6 +50,10 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   const [contractStatusFilter, setContractStatusFilter] = useState<'active' | 'history' | 'all'>('active');
   const [expandedContractId, setExpandedContractId] = useState<number | null>(null);
   const [contractDetails, setContractDetails] = useState<Record<number, ContractDetailDto>>({});
+
+  const [journal, setJournal] = useState<PilotAnalyticsDto['journalTicks']>([]);
+  const [journalLoading, setJournalLoading] = useState(false);
+  const [journalFilter, setJournalFilter] = useState('');
 
   const [regionId, setRegionId] = useState<number>(TRADE_HUBS[0].regionId);
   const [searchQuery, setSearchQuery] = useState('PLEX');
@@ -119,10 +124,32 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
     }
   }, [allChars, activeCharacterId]);
 
+  const loadJournal = useCallback(async () => {
+    setJournalLoading(true);
+    try {
+      const data = await window.eveLens.analytics.getWalletJournal(
+        allChars ? null : activeCharacterId
+      );
+      setJournal(data);
+    } finally {
+      setJournalLoading(false);
+    }
+  }, [allChars, activeCharacterId]);
+
   useEffect(() => {
     if (activeTab === 'orders') void loadOrders();
     else if (activeTab === 'contracts') void loadContracts();
-  }, [activeTab, loadOrders, loadContracts]);
+    else if (activeTab === 'journal') void loadJournal();
+  }, [activeTab, loadOrders, loadContracts, loadJournal]);
+
+  useEffect(() => {
+    const onTab = (e: Event) => {
+      const detail = (e as CustomEvent<'market' | 'orders' | 'contracts' | 'journal'>).detail;
+      if (detail) setInternalTab(detail);
+    };
+    window.addEventListener('nel:market-tab', onTab);
+    return () => window.removeEventListener('nel:market-tab', onTab);
+  }, []);
 
   const toggleContractExpand = async (c: CharacterContractDto) => {
     if (expandedContractId === c.contractId) {
@@ -247,6 +274,18 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
             >
               <FileText className="h-3.5 w-3.5" />
               Contracts ({contracts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('journal')}
+              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
+                activeTab === 'journal'
+                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              }`}
+            >
+              <ScrollText className="h-3.5 w-3.5" />
+              Wallet Journal ({journal.length})
             </button>
           </div>
         ) : (
@@ -401,7 +440,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                         {formatIsk(o.price)}
                       </td>
                       <td className="num-mono px-3 py-2 text-right text-eve-muted">
-                        {o.hubBestPrice > 0 ? formatIsk(o.hubBestPrice) : '—'}
+                        {o.hubBestPrice > 0 ? formatIsk(o.hubBestPrice) : '-'}
                       </td>
                       <td className="num-mono px-3 py-2 text-right text-eve-text">
                         {o.volumeRemain.toLocaleString()} / {o.volumeTotal.toLocaleString()}
@@ -522,10 +561,10 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                             {c.type === 'courier' ? formatIsk(c.reward) : formatIsk(c.price)}
                           </td>
                           <td className="num-mono px-3 py-2 text-right text-eve-muted">
-                            {c.collateral > 0 ? formatIsk(c.collateral) : '—'}
+                            {c.collateral > 0 ? formatIsk(c.collateral) : '-'}
                           </td>
                           <td className="num-mono px-3 py-2 text-right text-eve-muted">
-                            {c.volume > 0 ? formatVolume(c.volume) : '—'}
+                            {c.volume > 0 ? formatVolume(c.volume) : '-'}
                           </td>
                           <td className="max-w-[220px] truncate px-3 py-2 text-eve-muted" title={`${c.startLocationName} → ${c.endLocationName}`}>
                             {c.startLocationName}
@@ -664,7 +703,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
         <div className="photon-panel flex h-72 flex-col p-3 lg:col-span-8">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider">
             <span>
-              {selectedItem ? `${selectedItem.typeName} — 60d Market History` : 'Select an Item to View Price History'}
+              {selectedItem ? `${selectedItem.typeName} - 60d Market History` : 'Select an Item to View Price History'}
             </span>
             {selectedItem && (
               <div className="flex flex-wrap items-center gap-3 text-[11px] font-normal normal-case">
@@ -889,6 +928,78 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
         }}
       />
         </>
+      )}
+
+      {activeTab === 'journal' && (
+        <div className="photon-panel flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border bg-eve-panel/60 px-3 py-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold uppercase tracking-wider">
+                Wallet Journal &amp; Bounty Ticks ({journal.length})
+              </span>
+              <input
+                type="text"
+                value={journalFilter}
+                onChange={(e) => setJournalFilter(e.target.value)}
+                placeholder="Filter type, pilot, or reason..."
+                className="w-56 border border-eve-border bg-eve-bg px-2 py-1 text-xs outline-none focus:border-eve-accent"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={journalLoading}
+              onClick={() => void loadJournal()}
+              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${journalLoading ? 'animate-spin' : ''}`} />
+              Sync Journal
+            </button>
+          </div>
+          <div className="flex-1 overflow-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase text-eve-muted">
+                <tr className="border-b border-eve-border">
+                  <th className="px-3 py-2">Time</th>
+                  <th className="px-3 py-2">Pilot</th>
+                  <th className="px-3 py-2">Type</th>
+                  <th className="px-3 py-2">Reason</th>
+                  <th className="px-3 py-2 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-eve-border/50">
+                {journal
+                  .filter((j) => {
+                    const q = journalFilter.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      j.refType.toLowerCase().includes(q) ||
+                      (j.characterName ?? '').toLowerCase().includes(q) ||
+                      j.reason.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((j) => (
+                    <tr key={`${j.characterId ?? 0}-${j.journalId}`} className="hover:bg-eve-elevated/50">
+                      <td className="num-mono px-3 py-1.5 text-eve-muted">
+                        {formatDate(j.date, settings?.dateFormat, true)}
+                      </td>
+                      <td className="px-3 py-1.5 text-eve-muted">{j.characterName ?? '-'}</td>
+                      <td className="px-3 py-1.5 text-eve-text">{j.refType}</td>
+                      <td className="max-w-xs truncate px-3 py-1.5 text-eve-muted">
+                        {j.reason || '-'}
+                      </td>
+                      <td
+                        className={`num-mono px-3 py-1.5 text-right font-semibold ${
+                          j.amount >= 0 ? 'text-eve-success' : 'text-eve-danger'
+                        }`}
+                      >
+                        {formatIsk(j.amount)}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
     </div>
   );

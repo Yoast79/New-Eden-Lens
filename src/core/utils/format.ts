@@ -6,7 +6,7 @@ export function formatDate(
   includeTime = true
 ): string {
   const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
+  if (Number.isNaN(d.getTime())) return '-';
   if (dateFormat === 'locale') {
     return includeTime ? d.toLocaleString() : d.toLocaleDateString();
   }

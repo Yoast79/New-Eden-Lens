@@ -447,6 +447,7 @@ export interface AssetItemDto {
   quantity: number;
   unitPrice: number;
   totalValue: number;
+  isCorp?: boolean;
 }
 
 export interface SavedFittingRow {
@@ -465,18 +466,59 @@ export interface SavedFittingRow {
 export interface PilotAnalyticsDto {
   totalWalletBalance: number;
   totalAssetValue: number;
+  shipAssetValue: number;
+  itemAssetValue: number;
+  plexCount: number;
+  plexUnitPriceIsk: number;
+  plexValueIsk: number;
+  sellOrdersValueIsk: number;
+  escrowIsk: number;
+  combinedWealthIsk: number;
+  usdWorth: number;
+  outstandingContractsCount: number;
+  activeBuyOrdersCount: number;
+  activeSellOrdersCount: number;
+  totalSkillpoints: number;
+  unallocatedSkillpoints: number;
+  birthday: string | null;
+  securityStatus: number | null;
+  characterAgeDays: number | null;
   mostExpensiveAssetName: string | null;
   mostExpensiveAssetValue: number;
+  mostExpensiveAssetOwner: string | null;
   mostExpensiveShipName: string | null;
   mostExpensiveShipValue: number;
+  mostExpensiveShipOwner: string | null;
+  topDangerousShipName: string | null;
+  topDangerousShipKills: number;
+  topDangerousShipOwner: string | null;
+  totalKills: number;
+  soloKills: number;
+  groupKills: number;
+  totalLosses: number;
+  iskDestroyed: number;
+  iskLost: number;
+  dangerRatio: number;
+  gangRatio: number;
+  biggestKillValue: number;
+  biggestKillName: string | null;
+  biggestKillId: number | null;
+  biggestKillOwner: string | null;
+  biggestLossValue: number;
+  biggestLossName: string | null;
+  biggestLossId: number | null;
+  biggestLossOwner: string | null;
   iskPerHour: number;
   isk24h: number;
   isk7d: number;
   isk30d: number;
   kdRatio: number;
   walletHistory: Array<{ capturedAt: number; balance: number; estimatedAssetValue: number }>;
+  combatHistory: Array<{ month: string; timestamp: number; kills: number; losses: number; iskDestroyed: number; iskLost: number }>;
   journalTicks: Array<{
     journalId: number;
+    characterId?: number;
+    characterName?: string;
     date: number;
     refType: string;
     amount: number;
@@ -996,6 +1038,7 @@ export interface OwnedBlueprintDto {
   meLevel: number;
   teLevel: number;
   hasRecipe: boolean;
+  isCorp?: boolean;
 }
 
 export interface CharacterIndustryJobDto {
@@ -1095,5 +1138,183 @@ export interface PlanetaryOverviewDto {
     singlePlanetP2: string[];
   }>;
   syncedAt: number;
+}
+
+export interface MailRecipientDto {
+  recipientId: number;
+  recipientType: 'character' | 'corporation' | 'alliance' | 'mailing_list';
+  name?: string;
+}
+
+export interface MailHeaderDto {
+  mailId: number;
+  characterId: number;
+  characterName: string;
+  fromId: number;
+  fromName: string;
+  fromType: 'character' | 'corporation' | 'alliance' | 'mailing_list' | 'unknown';
+  subject: string;
+  timestamp: string;
+  isRead: boolean;
+  labels: number[];
+  recipients: MailRecipientDto[];
+}
+
+export interface MailDetailDto extends MailHeaderDto {
+  body: string;
+}
+
+export interface CommunicationDto {
+  notificationId: number;
+  characterId: number;
+  characterName: string;
+  senderId: number;
+  senderName: string;
+  senderType: 'character' | 'corporation' | 'alliance' | 'faction' | 'other';
+  type: string;
+  title: string;
+  body: string;
+  timestamp: string;
+  isRead: boolean;
+}
+
+export interface MailSummaryDto {
+  headers: MailHeaderDto[];
+  unreadCount: number;
+  labels: Array<{ labelId: number; name: string; unreadCount: number; color: string }>;
+  mailingLists: Array<{ mailingListId: number; name: string }>;
+  notifications: CommunicationDto[];
+  unreadNotificationsCount: number;
+}
+
+export type CalendarCreatorKind =
+  | 'self'
+  | 'corp'
+  | 'alliance'
+  | 'character'
+  | 'eve_server'
+  | 'faction';
+
+export interface CalendarEventDto {
+  id: string;
+  source: 'esi' | 'app';
+  appEventId?: number;
+  esiEventId?: number;
+  characterId: number | null;
+  characterName: string;
+  title: string;
+  eventDate: string; // ISO string
+  durationMinutes: number;
+  creatorKind: CalendarCreatorKind;
+  creatorName: string;
+  response?: string;
+  importance?: number;
+  notes: string;
+}
+
+export interface CalendarSummaryDto {
+  events: CalendarEventDto[];
+  missingCalendarScopeChars: string[];
+}
+
+export interface StandingEntryDto {
+  id: string;
+  source: 'esi' | 'manual';
+  manualId?: number;
+  ownerKind: 'character' | 'corporation' | 'alliance' | 'manual';
+  ownerId: number | null;
+  ownerName: string;
+  targetId: number | null;
+  targetName: string;
+  targetType: 'character' | 'corporation' | 'alliance' | 'faction' | 'unknown';
+  standing: number;
+  labels: string[];
+  notes: string;
+  isWatched?: boolean;
+}
+
+export interface StandingsOverviewDto {
+  entries: StandingEntryDto[];
+  characters: Array<{
+    characterId: number;
+    characterName: string;
+    corporationId: number | null;
+    allianceId: number | null;
+  }>;
+  corporations: Array<{ corporationId: number; corporationName: string }>;
+  alliances: Array<{ allianceId: number; allianceName: string }>;
+}
+
+export interface OrgSummaryDto {
+  characterId: number;
+  corporationId: number | null;
+  corporationName: string | null;
+  corporationTicker: string | null;
+  allianceId: number | null;
+  allianceName: string | null;
+  allianceTicker: string | null;
+}
+
+export interface CorpAllianceDetailDto {
+  corporation: {
+    corporationId: number;
+    name: string;
+    ticker: string;
+    memberCount: number;
+    taxRate: number;
+    ceoId: number;
+    ceoName: string;
+    dateFounded: string | null;
+    description: string;
+    homeStationId: number | null;
+    homeStationName: string | null;
+    shares: number | null;
+    allianceId: number | null;
+    allianceName?: string | null;
+    url?: string | null;
+    warEligible?: boolean;
+    wallets?: Array<{ division: number; balance: number }>;
+    pilots?: string[];
+    combatStats?: {
+      totalKills: number;
+      totalLosses: number;
+      iskDestroyed: number;
+      iskLost: number;
+      topKillerName: string | null;
+      topKillerKills: number;
+      topShipName: string | null;
+      topShipKills: number;
+    } | null;
+  } | null;
+  alliance: {
+    allianceId: number;
+    name: string;
+    ticker: string;
+    executorCorporationId: number | null;
+    executorCorpName: string | null;
+    executorCeoId: number | null;
+    executorCeoName: string | null;
+    dateFounded: string | null;
+    memberCorporationsCount: number;
+    totalMembers: number;
+    combatStats?: {
+      totalKills: number;
+      totalLosses: number;
+      iskDestroyed: number;
+      iskLost: number;
+      topKillerName: string | null;
+      topKillerKills: number;
+      topShipName: string | null;
+      topShipKills: number;
+    } | null;
+    memberCorporations: Array<{
+      corporationId: number;
+      name: string;
+      ticker: string;
+      memberCount: number;
+      ceoName: string;
+      isExecutor: boolean;
+    }>;
+  } | null;
 }
 

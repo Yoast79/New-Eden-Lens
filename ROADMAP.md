@@ -1,9 +1,9 @@
-# New Eden Lens — Project Roadmap & To-Do List
+# New Eden Lens - Project Roadmap & To-Do List
 
 > **How we use this file:**
 > - `[x]` = Implemented & verified in `e:\New Eden Lens`.
 > - `[ ]` = Planned / upcoming.
-> - **Add your own ideas or requests** in the **User Wishlist & Notes** section below (or open Issues on `https://github.com/Yoast79/New-Eden-Lens/issues` — I can read both!).
+> - **Add your own ideas or requests** in the **User Wishlist & Notes** section below (or open Issues on `https://github.com/Yoast79/New-Eden-Lens/issues` - I can read both!).
 
 ---
 
@@ -11,7 +11,7 @@
 *(Board columns: Backlog · Ready · In progress · In review · Done)*
 
 - **Backlog**
-  - [ ] `#1` **Character select icons** — *"Have it show profile pictures per character"* (`Yoast79/New-Eden-Lens#1`)
+  - [ ] `#1` **Character select icons** - *"Have it show profile pictures per character"* (`Yoast79/New-Eden-Lens#1`)
     *(Note: `TopBar.tsx` and `AccountManagerModal.tsx` already request `eve-img://characters/{id}/portrait?size=64`; remaining polish is showing the active pilot portrait on the Neocom top icon & verifying live portrait caching after SSO login.)*
 
 ---
@@ -25,15 +25,15 @@
 ## Phase 1: Core Infrastructure & App Shell
 - [x] **Electron + React + TypeScript + Tailwind Shell** (`electron/main.ts`, `electron/preload.ts`, `src/App.tsx`)
 - [x] **EVE Online Photon UI & Neocom Left Icon Rail** (`src/core/components/NeocomSidebar.tsx`, `src/core/components/TopBar.tsx`)
-- [x] **In-Game Faction Color Theme Switcher** — Photon Dark, Caldari, Amarr, Gallente, Minmatar, Triglavian, Sisters of EVE (`src/styles/photon.css`, `src/core/components/ThemeSwitcherPopover.tsx`)
-- [x] **Local SQLite Persistence (`sql.js`)** — WAL/atomic disk persistence & schema migrations (`electron/db/connection.ts`, `electron/db/schema.sql`)
-- [x] **Modular Plugin Registry & Hot-Swap Module Manager** — Enable, disable, reorder, ESI scope guard, per-module `ErrorBoundary` (`src/modules/registry.ts`, `src/core/components/ModuleManagerModal.tsx`, `src/core/contexts/ModuleContext.tsx`)
-- [x] **Per-Module Self-Contained Folder Structure** — Every module isolated under `src/modules/<module-name>/`
-- [x] **EVE SSO PKCE Multi-Account & Character Manager** — No client secret, `safeStorage` token encryption, auto-refresh loop, EVE Account groups, Main Character default selector, official-style `LOG IN with EVE Online` button, and "All Characters" aggregate mode (`electron/services/auth-pkce.ts`, `src/core/components/AccountManagerModal.tsx`, `src/core/components/EveLoginButton.tsx`)
-- [x] **Local SDE Importer (Fuzzwork)** — Online `/dump/latest/csv/` downloader + local `.sqlite` file import (`electron/services/sde-importer.ts`, `src/core/components/SdeWizardModal.tsx`)
-- [x] **EVE Image Server Disk Cache (`eve-img://`)** — Caches portraits & type icons locally (`electron/services/image-cache.ts`, `src/core/components/EveIcon.tsx`)
-- [x] **Modern ESI Client (`X-Compatibility-Date`)** — Respects `429 Retry-After` and `X-ESI-Error-Limit-Remain` (`electron/services/esi-client.ts`)
-- [x] **EVE Clipboard Parser** — Auto-detects EFT fittings, D-Scan, Cosmic Signatures, Hangar/Contracts, Route Waypoints, and Local pilot lists (`src/core/parsers/eveClipboard.ts`, tested in `tests/eveClipboard.test.ts`)
+- [x] **In-Game Faction Color Theme Switcher** - Photon Dark, Caldari, Amarr, Gallente, Minmatar, Triglavian, Sisters of EVE (`src/styles/photon.css`, `src/core/components/ThemeSwitcherPopover.tsx`)
+- [x] **Local SQLite Persistence (`sql.js`)** - WAL/atomic disk persistence & schema migrations (`electron/db/connection.ts`, `electron/db/schema.sql`)
+- [x] **Modular Plugin Registry & Hot-Swap Module Manager** - Enable, disable, reorder, ESI scope guard, per-module `ErrorBoundary` (`src/modules/registry.ts`, `src/core/components/ModuleManagerModal.tsx`, `src/core/contexts/ModuleContext.tsx`)
+- [x] **Per-Module Self-Contained Folder Structure** - Every module isolated under `src/modules/<module-name>/`
+- [x] **EVE SSO PKCE Multi-Account & Character Manager** - No client secret, `safeStorage` token encryption, auto-refresh loop, EVE Account groups, Main Character default selector, official-style `LOG IN with EVE Online` button, and "All Characters" aggregate mode (`electron/services/auth-pkce.ts`, `src/core/components/AccountManagerModal.tsx`, `src/core/components/EveLoginButton.tsx`)
+- [x] **Local SDE Importer (Fuzzwork)** - Online `/dump/latest/csv/` downloader + local `.sqlite` file import (`electron/services/sde-importer.ts`, `src/core/components/SdeWizardModal.tsx`)
+- [x] **EVE Image Server Disk Cache (`eve-img://`)** - Caches portraits & type icons locally (`electron/services/image-cache.ts`, `src/core/components/EveIcon.tsx`)
+- [x] **Modern ESI Client (`X-Compatibility-Date`)** - Respects `429 Retry-After` and `X-ESI-Error-Limit-Remain` (`electron/services/esi-client.ts`)
+- [x] **EVE Clipboard Parser** - Auto-detects EFT fittings, D-Scan, Cosmic Signatures, Hangar/Contracts, Route Waypoints, and Local pilot lists (`src/core/parsers/eveClipboard.ts`, tested in `tests/eveClipboard.test.ts`)
 - [x] **Quick Windows Launcher** (`Launch-NewEdenLens.bat`)
 
 ---

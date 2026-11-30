@@ -45,7 +45,8 @@ const bridgeApi: ElectronBridgeApi = {
     updateCharacterMeta: (characterId: number, patch: { description?: string; accentColor?: string }) =>
       ipcRenderer.invoke('auth:updateCharacterMeta', characterId, patch),
     refreshCharacter: (characterId: number) =>
-      ipcRenderer.invoke('auth:refreshCharacter', characterId)
+      ipcRenderer.invoke('auth:refreshCharacter', characterId),
+    clearSsoSession: () => ipcRenderer.invoke('auth:clearSsoSession')
   },
   esi: {
     request: (path: string, options?: EsiRequestOptions) =>
@@ -116,7 +117,8 @@ const bridgeApi: ElectronBridgeApi = {
     listGroups: () => ipcRenderer.invoke('killboard:listGroups'),
     saveGroup: (input) => ipcRenderer.invoke('killboard:saveGroup', input),
     deleteGroup: (id: number) => ipcRenderer.invoke('killboard:deleteGroup', id),
-    setPopoutGroup: (id: number | null) => ipcRenderer.invoke('killboard:setPopoutGroup', id),
+    setPopoutGroup: (id: number | null, active?: boolean) =>
+      ipcRenderer.invoke('killboard:setPopoutGroup', id, active),
     resolveEntityNames: (kind, query) =>
       ipcRenderer.invoke('killboard:resolveEntityNames', kind, query),
     lookupEntity: (kind, entityId, mode, page, pageSize) =>
@@ -162,11 +164,46 @@ const bridgeApi: ElectronBridgeApi = {
     removeMember: (memberId) => ipcRenderer.invoke('fleets:removeMember', memberId)
   },
   assets: {
-    list: (characterId) => ipcRenderer.invoke('assets:list', characterId),
-    sync: (characterId) => ipcRenderer.invoke('assets:sync', characterId)
+    list: (characterId, includeCorp) => ipcRenderer.invoke('assets:list', characterId, includeCorp),
+    sync: (characterId, includeCorp) => ipcRenderer.invoke('assets:sync', characterId, includeCorp)
   },
   analytics: {
-    getPilotAnalytics: (characterId) => ipcRenderer.invoke('analytics:getPilotAnalytics', characterId)
+    getPilotAnalytics: (characterId) => ipcRenderer.invoke('analytics:getPilotAnalytics', characterId),
+    getWalletJournal: (characterId) => ipcRenderer.invoke('analytics:getWalletJournal', characterId),
+    getOrgSummaries: () => ipcRenderer.invoke('analytics:getOrgSummaries'),
+    getCorpAllianceDetail: (characterId) =>
+      ipcRenderer.invoke('analytics:getCorpAllianceDetail', characterId),
+    getAllCorporations: () => ipcRenderer.invoke('analytics:getAllCorporations')
+  },
+  mail: {
+    getMailbox: (characterId, forceRefresh) =>
+      ipcRenderer.invoke('mail:getMailbox', characterId, forceRefresh),
+    getUnreadCount: (characterId) => ipcRenderer.invoke('mail:getUnreadCount', characterId),
+    readMail: (characterId, mailId) => ipcRenderer.invoke('mail:readMail', characterId, mailId),
+    setReadStatus: (characterId, mailId, read) =>
+      ipcRenderer.invoke('mail:setReadStatus', characterId, mailId, read),
+    markAllRead: (characterId) => ipcRenderer.invoke('mail:markAllRead', characterId),
+    deleteMail: (characterId, mailId) => ipcRenderer.invoke('mail:deleteMail', characterId, mailId),
+    deleteMails: (items) => ipcRenderer.invoke('mail:deleteMails', items),
+    sendMail: (characterId, input) => ipcRenderer.invoke('mail:sendMail', characterId, input),
+    onProgress: (cb) => {
+      const listener = (_e: unknown, p: { pct: number; label: string }) => cb(p);
+      ipcRenderer.on('mail:progress', listener);
+      return () => ipcRenderer.removeListener('mail:progress', listener);
+    }
+  },
+  calendar: {
+    getCalendar: (characterId, forceRefresh) =>
+      ipcRenderer.invoke('calendar:getCalendar', characterId, forceRefresh),
+    addAppEvent: (input) => ipcRenderer.invoke('calendar:addAppEvent', input),
+    deleteAppEvent: (appEventId) => ipcRenderer.invoke('calendar:deleteAppEvent', appEventId)
+  },
+  standings: {
+    getOverview: (forceRefresh) => ipcRenderer.invoke('standings:getOverview', forceRefresh),
+    writeStanding: (input) => ipcRenderer.invoke('standings:writeStanding', input),
+    deleteGameContact: (characterId, targetId) =>
+      ipcRenderer.invoke('standings:deleteGameContact', characterId, targetId),
+    saveNote: (targetId, notes) => ipcRenderer.invoke('standings:saveNote', targetId, notes)
   },
   wh: {
     listMaps: () => ipcRenderer.invoke('wh:listMaps'),
@@ -232,8 +269,8 @@ const bridgeApi: ElectronBridgeApi = {
     calculate: (req: IndustryCalculationRequest) => ipcRenderer.invoke('industry:calculate', req),
     getSystemCostIndex: (solarSystemId: number) =>
       ipcRenderer.invoke('industry:getSystemCostIndex', solarSystemId),
-    listOwnedBlueprints: (characterId: number | null) =>
-      ipcRenderer.invoke('industry:listOwnedBlueprints', characterId),
+    listOwnedBlueprints: (characterId: number | null, includeCorp?: boolean) =>
+      ipcRenderer.invoke('industry:listOwnedBlueprints', characterId, includeCorp),
     listCharacterJobs: (characterId: number | null) =>
       ipcRenderer.invoke('industry:listCharacterJobs', characterId)
   },

@@ -1413,7 +1413,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
           {bonusOpen && (
             <div className="z-40 mt-1 w-full rounded border border-eve-accent/40 bg-[#080f18]/95 p-2.5 text-[11px] shadow-2xl">
               <div className="mb-1.5 flex items-center justify-between border-b border-eve-border/50 pb-1">
-                <span className="font-semibold text-eve-text">{stats?.shipName} — Ship Traits</span>
+                <span className="font-semibold text-eve-text">{stats?.shipName} - Ship Traits</span>
                 <button type="button" onClick={() => setBonusOpen(false)}>
                   <X className="h-3.5 w-3.5 text-eve-muted hover:text-eve-text" />
                 </button>
@@ -1928,7 +1928,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 Estimated Value
               </span>
               <span className="num-mono text-sm font-bold text-eve-accent">
-                {stats?.estimatedValue ? formatIsk(stats.estimatedValue, true) : '—'}
+                {stats?.estimatedValue ? formatIsk(stats.estimatedValue, true) : '-'}
               </span>
             </div>
           </div>
@@ -2239,7 +2239,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Buy All — EVE Multibuy List
+                Buy All - EVE Multibuy List
               </span>
               <button type="button" onClick={() => setBuyAllOpen(false)} className="text-eve-muted hover:text-eve-text">
                 <X className="h-4 w-4" />
@@ -2286,7 +2286,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Load Charge — {chargePickerTarget.moduleItem.typeName}
+                Load Charge - {chargePickerTarget.moduleItem.typeName}
               </span>
               <button type="button" onClick={() => setChargePickerTarget(null)} className="text-eve-muted hover:text-eve-text">
                 <X className="h-4 w-4" />
@@ -2562,7 +2562,7 @@ function TrapezoidSlot({
     tooltipLines.push(
       item.typeName +
         (overflow
-          ? ' [OVERFLOW — SLOT REMOVED BY SUBSYSTEM]'
+          ? ' [OVERFLOW - SLOT REMOVED BY SUBSYSTEM]'
           : item.offline
             ? ' [OFFLINE]'
             : item.inactive
@@ -2706,7 +2706,7 @@ function TrapezoidSlot({
             <button
               type="button"
               onClick={onClickEmpty}
-              title={`Empty ${slotType.toUpperCase()} slot — drag module here or click to filter`}
+              title={`Empty ${slotType.toUpperCase()} slot - drag module here or click to filter`}
               className="flex h-full w-full items-center justify-center"
             >
               <SlotGlyph slotType={slotType} />

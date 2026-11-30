@@ -31,7 +31,7 @@ export function DonationModal({ onClose }: { onClose: () => void }) {
 
         <div className="space-y-4 p-4 text-xs">
           <p className="leading-relaxed text-eve-muted">
-            New Eden Lens is 100% free and local-first—no real-money paywalls or subscriptions. If
+            New Eden Lens is 100% free and local-first - no real-money paywalls or subscriptions. If
             it saves your fleet time or ISK, voluntary in-game ISK donations are always appreciated!
           </p>
 
@@ -62,7 +62,7 @@ export function DonationModal({ onClose }: { onClose: () => void }) {
             </div>
             <p className="leading-relaxed text-eve-muted">
               Creating a new EVE Online account (or claiming on an eligible existing account that has
-              never used a recruitment link) grants you <strong className="text-eve-text">1,000,000 unallocated Skill Points</strong> right away—enough to skip weeks of early training. Whenever a recruited account upgrades to Omega or buys PLEX in the EVE Store, it also supports New Eden Lens at zero extra cost to you.
+              never used a recruitment link) grants you <strong className="text-eve-text">1,000,000 unallocated Skill Points</strong> right away - enough to skip weeks of early training. Whenever a recruited account upgrades to Omega or buys PLEX in the EVE Store, it also supports New Eden Lens at zero extra cost to you.
             </p>
             <button
               type="button"

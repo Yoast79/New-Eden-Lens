@@ -5,7 +5,7 @@ import type { AppRepository } from '../db/repositories/appRepo';
 import type { PkceAuthService } from './auth-pkce';
 
 const MAX_CONCURRENT_ESI = 3;
-const MIN_DISPATCH_GAP_MS = 50;
+const MIN_DISPATCH_GAP_MS = 85;
 
 export class EsiClient {
   private errorLimitRemain: number | null = null;

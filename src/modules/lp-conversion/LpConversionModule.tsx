@@ -454,7 +454,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                       )}
                     </td>
                     <td className="py-2 px-3 text-right font-mono text-slate-200">
-                      {unitPrice > 0 ? formatIsk(unitPrice * o.quantity) : '—'}
+                      {unitPrice > 0 ? formatIsk(unitPrice * o.quantity) : '-'}
                     </td>
                     <td
                       className={`py-2 px-3 text-right font-mono ${

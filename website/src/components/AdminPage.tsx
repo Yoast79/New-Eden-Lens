@@ -760,7 +760,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
               type="text"
               value={shotTitle}
               onChange={(e) => setShotTitle(e.target.value)}
-              placeholder="e.g. Flat Tactical Map — Domain Region"
+              placeholder="e.g. Flat Tactical Map - Domain Region"
               required
               className="w-full rounded-lg border border-slate-700 bg-[#070B12] px-3 py-2 text-slate-100 outline-none focus:border-sky-400"
             />

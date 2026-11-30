@@ -851,11 +851,11 @@ export class MarketService {
         startLocationId: contract.start_location_id ?? null,
         startLocationName: contract.start_location_id
           ? (locMap.get(contract.start_location_id) ?? `Location #${contract.start_location_id}`)
-          : '—',
+          : '-',
         endLocationId: contract.end_location_id ?? null,
         endLocationName: contract.end_location_id
           ? (locMap.get(contract.end_location_id) ?? `Location #${contract.end_location_id}`)
-          : '—',
+          : '-',
         dateIssued: contract.date_issued,
         dateExpired: contract.date_expired,
         dateAccepted: contract.date_accepted ?? null,

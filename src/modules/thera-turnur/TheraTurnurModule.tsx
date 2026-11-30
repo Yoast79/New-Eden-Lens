@@ -27,9 +27,9 @@ type SortKey =
   | 'remainingHours';
 
 function formatAge(iso: string): string {
-  if (!iso) return '—';
+  if (!iso) return '-';
   const ms = Date.now() - Date.parse(iso);
-  if (Number.isNaN(ms) || ms < 0) return '—';
+  if (Number.isNaN(ms) || ms < 0) return '-';
   const mins = Math.floor(ms / 60_000);
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
@@ -378,10 +378,10 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
                     {c.inRegionName || c.inSystemClass.toUpperCase()}
                   </td>
                   <td className="py-2 px-3 text-right font-mono text-sky-300">
-                    {c.jumpsFromOrigin !== null ? c.jumpsFromOrigin : '—'}
+                    {c.jumpsFromOrigin !== null ? c.jumpsFromOrigin : '-'}
                   </td>
                   <td className="py-2 px-3 text-right font-mono text-slate-400">
-                    {c.jumpsFromJita !== null ? c.jumpsFromJita : '—'}
+                    {c.jumpsFromJita !== null ? c.jumpsFromJita : '-'}
                   </td>
                   <td
                     className="py-2 px-3 text-right text-slate-400 whitespace-nowrap"

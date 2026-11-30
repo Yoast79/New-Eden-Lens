@@ -12,6 +12,7 @@ import {
   Users
 } from 'lucide-react';
 import { KNOWN_ICE_SYSTEMS } from '@shared/constants/ice-systems';
+import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type {
   FleetMemberLocationDto,
@@ -19,7 +20,47 @@ import type {
   MapSystemDto,
   IntelTrackerAlertEvent
 } from '@shared/types/modules-data';
+import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { getSecurityColorClass } from '@/core/utils/format';
+
+function readMapPref<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(`eveLens:map:${key}`);
+    if (raw === null) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeMapPref(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(`eveLens:map:${key}`, JSON.stringify(value));
+  } catch {
+    // ignore
+  }
+}
+
+function fuzzyScore(query: string, target: string): number {
+  const q = query.trim().toLowerCase();
+  const t = target.toLowerCase();
+  if (!q) return 0;
+  if (t === q) return 1000;
+  if (t.startsWith(q)) return 800 - (t.length - q.length);
+  const idx = t.indexOf(q);
+  if (idx !== -1) return 600 - idx * 4 - (t.length - q.length);
+  let qi = 0;
+  let gaps = 0;
+  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+    if (t[ti] === q[qi]) {
+      qi++;
+    } else if (qi > 0) {
+      gaps++;
+    }
+  }
+  if (qi === q.length) return Math.max(10, 400 - gaps * 10 - (t.length - q.length));
+  return 0;
+}
 
 type OverlayMode = 'security' | 'shipKills' | 'podKills' | 'npcKills' | 'shipJumps' | 'sov';
 type MapStyle = 'cluster' | 'schematic';
@@ -82,8 +123,9 @@ function clampViewOffsets(
 ): { offsetX: number; offsetY: number } {
   const pad = 48;
   const size = Math.max(100, Math.min(w, h) - pad * 2);
-  const maxPanX = (size * zoom) / 2 + w * 0.38;
-  const maxPanY = (size * zoom) / 2 + h * 0.38;
+  // Allow generous pan margin (covers schematic 2.8x region layout and deep zoom on outer systems)
+  const maxPanX = size * zoom * 1.65 + w * 0.6;
+  const maxPanY = size * zoom * 1.65 + h * 0.6;
   return {
     offsetX: Math.max(-maxPanX, Math.min(maxPanX, offsetX)),
     offsetY: Math.max(-maxPanY, Math.min(maxPanY, offsetY))
@@ -91,6 +133,7 @@ function clampViewOffsets(
 }
 
 export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
+  const { activeRoute, pendingMapTarget, clearPendingMapTarget } = useNavigationState();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -111,18 +154,25 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
       return 'cluster';
     }
   });
-  const [overlay, setOverlay] = useState<OverlayMode>('security');
+  const [overlay, setOverlay] = useState<OverlayMode>(() =>
+    readMapPref<OverlayMode>('overlay', 'security')
+  );
 
-  // Security band filters
-  const [showHighsec, setShowHighsec] = useState(true);
-  const [showLowsec, setShowLowsec] = useState(true);
-  const [showNullsec, setShowNullsec] = useState(true);
+  // Security band filters (persisted)
+  const [showHighsec, setShowHighsec] = useState<boolean>(() => readMapPref('showHighsec', true));
+  const [showLowsec, setShowLowsec] = useState<boolean>(() => readMapPref('showLowsec', true));
+  const [showNullsec, setShowNullsec] = useState<boolean>(() => readMapPref('showNullsec', true));
 
-  const [showIceBelts, setShowIceBelts] = useState(true);
-  const [showChatlogAlerts, setShowChatlogAlerts] = useState(true);
-  const [showFleetMembers, setShowFleetMembers] = useState(false);
+  const [showIceBelts, setShowIceBelts] = useState<boolean>(() => readMapPref('showIceBelts', true));
+  const [showChatlogAlerts, setShowChatlogAlerts] = useState<boolean>(() =>
+    readMapPref('showChatlogAlerts', true)
+  );
+  const [showFleetMembers, setShowFleetMembers] = useState<boolean>(() =>
+    readMapPref('showFleetMembers', false)
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchHits, setSearchHits] = useState<SolarSystemRow[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [selectedSystem, setSelectedSystem] = useState<MapSystemDto | null>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -135,8 +185,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const [currentSystemId, setCurrentSystemId] = useState<number | null>(null);
-  const [gpsFollow, setGpsFollow] = useState(false);
-  const [pulsePhase, setPulsePhase] = useState(0);
+  const [gpsFollow, setGpsFollow] = useState<boolean>(() => readMapPref('gpsFollow', false));
   const [hoveredSystem, setHoveredSystem] = useState<{
     sys: MapSystemDto;
     x: number;
@@ -227,24 +276,22 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     }
   }, [selectedRegionId]);
 
+  // Persist map filter & overlay preferences
+  useEffect(() => writeMapPref('overlay', overlay), [overlay]);
+  useEffect(() => writeMapPref('showHighsec', showHighsec), [showHighsec]);
+  useEffect(() => writeMapPref('showLowsec', showLowsec), [showLowsec]);
+  useEffect(() => writeMapPref('showNullsec', showNullsec), [showNullsec]);
+  useEffect(() => writeMapPref('showIceBelts', showIceBelts), [showIceBelts]);
+  useEffect(() => writeMapPref('showChatlogAlerts', showChatlogAlerts), [showChatlogAlerts]);
+  useEffect(() => writeMapPref('showFleetMembers', showFleetMembers), [showFleetMembers]);
+  useEffect(() => writeMapPref('gpsFollow', gpsFollow), [gpsFollow]);
+
   useEffect(() => {
     void refreshMyLocation();
     if (!activeCharacterId) return;
     const t = window.setInterval(() => void refreshMyLocation(), gpsFollow ? 8_000 : 20_000);
     return () => window.clearInterval(t);
   }, [activeCharacterId, gpsFollow, refreshMyLocation]);
-
-  // Pulse animation for glowing current location background
-  useEffect(() => {
-    if (!currentSystemId) return;
-    let rafId = 0;
-    const tick = () => {
-      setPulsePhase((Math.sin(Date.now() / 360) + 1) / 2);
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [currentSystemId]);
 
   // Subscribe to Live Chatlog Intel alerts
   useEffect(() => {
@@ -356,6 +403,71 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
         nx: (s.x - minX + padX) / span,
         ny: (-s.z - minY + padY) / span
       });
+    }
+
+    // In Flat Map mode for Pochven (10000070): exact geometric triangle matching EVE Pochven topology
+    if (mapStyle === 'schematic' && selectedRegionId === 10000070 && mapData.systems.length <= 280) {
+      const top = { x: 0.5, y: 0.1 };
+      const left = { x: 0.12, y: 0.86 };
+      const right = { x: 0.88, y: 0.86 };
+      const cx = 0.5;
+      const cy = 0.6;
+
+      // Exact ordered edges from Kino -> Niarja -> Archee -> Kino
+      const leftSide = ['Kino', 'Nalvula', 'Konola', 'Krirald', 'Otanuomi', 'Urhinichi', 'Nani', 'Skarkon', 'Raravoss', 'Niarja'];
+      const bottomSide = ['Niarja', 'Harva', 'Tunudan', 'Kuharah', 'Ahtila', 'Senda', 'Wirashoda', 'Ala', 'Vale', 'Archee'];
+      const rightSide = ['Kino', 'Otela', 'Ignebaener', 'Komo', 'Sakenta', 'Arvasaras', 'Kaunokka', 'Ichoriya', 'Angymonne', 'Archee'];
+
+      const posByName = new Map<string, { nx: number; ny: number }>();
+      const placeEdge = (names: string[], a: { x: number; y: number }, b: { x: number; y: number }) => {
+        names.forEach((name, idx) => {
+          const t = idx / (names.length - 1);
+          posByName.set(name.toLowerCase(), {
+            nx: a.x + (b.x - a.x) * t,
+            ny: a.y + (b.y - a.y) * t
+          });
+        });
+      };
+      placeEdge(leftSide, top, left);
+      placeEdge(bottomSide, left, right);
+      placeEdge(rightSide, top, right);
+
+      const adj = new Map<number, number[]>();
+      for (const [a, b] of mapData.edges) {
+        adj.set(a, [...(adj.get(a) ?? []), b]);
+        adj.set(b, [...(adj.get(b) ?? []), a]);
+      }
+
+      const internal = mapData.systems.filter((s) => !s.isExternalGateway);
+      const ext = mapData.systems.filter((s) => s.isExternalGateway);
+
+      internal.forEach((sys, i) => {
+        const p = posByName.get(sys.solarSystemName.toLowerCase());
+        if (p) {
+          coords.set(sys.solarSystemId, p);
+        } else {
+          coords.set(sys.solarSystemId, { nx: 0.4 + (i % 5) * 0.05, ny: 0.5 });
+        }
+      });
+
+      ext.forEach((sys, i) => {
+        const nbs = adj.get(sys.solarSystemId) ?? [];
+        const anchorId = nbs.find((id) => coords.has(id));
+        const anchor = anchorId ? coords.get(anchorId) : undefined;
+        if (anchor) {
+          const dx = anchor.nx - cx;
+          const dy = anchor.ny - cy;
+          const len = Math.hypot(dx, dy) || 1;
+          coords.set(sys.solarSystemId, {
+            nx: Math.max(0.04, Math.min(0.96, anchor.nx + (dx / len) * 0.1)),
+            ny: Math.max(0.04, Math.min(0.96, anchor.ny + (dy / len) * 0.08))
+          });
+        } else {
+          coords.set(sys.solarSystemId, { nx: 0.06 + (i % 4) * 0.08, ny: 0.1 });
+        }
+      });
+
+      return { coords, maxHeat };
     }
 
     // In Flat Map mode for a single region: planar force-directed layout + crossing minimization + exact box non-overlap
@@ -561,24 +673,41 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     [view, mapStyle, selectedRegionId]
   );
 
-  // Draw Canvas
+  const sysLookup = useMemo(
+    () => new Map(mapData.systems.map((s) => [s.solarSystemId, s])),
+    [mapData.systems]
+  );
+
+  // Draw Canvas (throttled RAF only when pilot location pulse or active route animation is needed)
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const rect = container.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const hasRouteAnim = Boolean(activeRoute && activeRoute.jumps.length >= 2);
+    const needsAnim = Boolean(currentSystemId) || hasRouteAnim;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const w = rect.width;
-    const h = rect.height;
+    const drawCanvas = () => {
+      const rect = container.getBoundingClientRect();
+      const targetW = Math.max(1, Math.floor(rect.width * dpr));
+      const targetH = Math.max(1, Math.floor(rect.height * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-    ctx.clearRect(0, 0, w, h);
+      const now = Date.now();
+      const pulsePhase = (Math.sin(now / 360) + 1) / 2;
+      const routeDashOffset = (now / 40) % 28;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const w = rect.width;
+      const h = rect.height;
+
+      ctx.clearRect(0, 0, w, h);
 
     // Subtle schematic grid in 2D Schematic mode
     if (mapStyle === 'schematic') {
@@ -643,7 +772,6 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     }
 
     // Draw Stargate Edges (color-coded in 2D Schematic: intra-constellation slate, inter-constellation red, inter-region purple)
-    const sysLookup = new Map(mapData.systems.map((s) => [s.solarSystemId, s]));
     if (mapStyle === 'schematic' && selectedRegionId !== null) {
       ctx.lineWidth = 1.3;
       for (const [a, b] of mapData.edges) {
@@ -685,7 +813,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     }
 
     const useBoxNodes =
-      mapStyle === 'schematic' && (selectedRegionId !== null || view.zoom >= 2.8);
+      mapStyle === 'schematic' &&
+      selectedRegionId !== 10000070 &&
+      (selectedRegionId !== null || view.zoom >= 2.8);
     const showLabels = selectedRegionId !== null || view.zoom >= 2.2;
     const nodeRadius = selectedRegionId !== null ? 4.2 : Math.min(4.5, 1.8 * view.zoom);
 
@@ -850,10 +980,75 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
         ctx.fillText(sys.solarSystemName, sx + nodeRadius + 4, sy + 3);
       }
     }
+
+    // Draw Active Route with animated directional lines & arrowheads on both 2.5D and Flat Map
+    if (activeRoute && activeRoute.jumps.length >= 2) {
+      ctx.save();
+      for (let i = 0; i < activeRoute.jumps.length - 1; i++) {
+        const fromId = activeRoute.jumps[i].solarSystemId;
+        const toId = activeRoute.jumps[i + 1].solarSystemId;
+        const ca = projected.coords.get(fromId);
+        const cb = projected.coords.get(toId);
+        if (!ca || !cb) continue;
+        const sa = toScreen(ca.nx, ca.ny, w, h);
+        const sb = toScreen(cb.nx, cb.ny, w, h);
+
+        // Glow under-stroke
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.25)';
+        ctx.lineWidth = 4.5;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(sa.sx, sa.sy);
+        ctx.lineTo(sb.sx, sb.sy);
+        ctx.stroke();
+
+        // Animated directional dashes
+        ctx.strokeStyle = '#00F0FF';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([8, 6]);
+        ctx.lineDashOffset = -routeDashOffset;
+        ctx.beginPath();
+        ctx.moveTo(sa.sx, sa.sy);
+        ctx.lineTo(sb.sx, sb.sy);
+        ctx.stroke();
+
+        // Directional arrowhead at segment midpoint
+        const angle = Math.atan2(sb.sy - sa.sy, sb.sx - sa.sx);
+        const midX = (sa.sx + sb.sx) / 2;
+        const midY = (sa.sy + sb.sy) / 2;
+        const headLen = 7;
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.moveTo(midX + Math.cos(angle) * headLen, midY + Math.sin(angle) * headLen);
+        ctx.lineTo(midX + Math.cos(angle + 2.5) * headLen, midY + Math.sin(angle + 2.5) * headLen);
+        ctx.lineTo(midX + Math.cos(angle - 2.5) * headLen, midY + Math.sin(angle - 2.5) * headLen);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    };
+
+    drawCanvas();
+
+    if (!needsAnim) return;
+    let rafId = 0;
+    let lastDraw = 0;
+    const loop = (ts: number) => {
+      if (ts - lastDraw >= 42) {
+        lastDraw = ts;
+        drawCanvas();
+      }
+      rafId = window.requestAnimationFrame(loop);
+    };
+    rafId = window.requestAnimationFrame(loop);
+    return () => window.cancelAnimationFrame(rafId);
   }, [
     mapData,
     visibleSystems,
     visibleIdSet,
+    sysLookup,
     projected,
     view,
     overlay,
@@ -862,7 +1057,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     selectedSystem,
     selectedRegionId,
     currentSystemId,
-    pulsePhase,
+    activeRoute,
     alertBySystem,
     fleetBySystem,
     toScreen
@@ -975,13 +1170,36 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   useEffect(() => {
     const pendingId = pendingCenterSystemIdRef.current;
     if (!pendingId) return;
-    const hit = mapData.systems.find((s) => s.solarSystemId === pendingId);
+    const hit = mapData.systems.find((s) => s.solarSystemId === pendingId && !s.isExternalGateway)
+      ?? mapData.systems.find((s) => s.solarSystemId === pendingId);
     if (hit) {
       pendingCenterSystemIdRef.current = null;
       selectSystemObj(hit);
       centerOnSystem(hit, 3.2);
     }
   }, [mapData.systems]);
+
+  // Handle cross-module navigation from Route Planner -> Tactical Map
+  useEffect(() => {
+    if (!pendingMapTarget) return;
+    const { systemId, regionId } = pendingMapTarget;
+    clearPendingMapTarget();
+    const localHit = mapData.systems.find((s) => s.solarSystemId === systemId && !s.isExternalGateway);
+    if (localHit) {
+      selectSystemObj(localHit);
+      centerOnSystem(localHit, 3.0);
+      return;
+    }
+    if (regionId && selectedRegionId !== null && regionId !== selectedRegionId) {
+      pendingCenterSystemIdRef.current = systemId;
+      setSelectedRegionId(regionId);
+      return;
+    }
+    if (regionId && selectedRegionId === null) {
+      pendingCenterSystemIdRef.current = systemId;
+      setSelectedRegionId(regionId);
+    }
+  }, [pendingMapTarget, clearPendingMapTarget, mapData.systems, selectedRegionId]);
 
   const handleSyncActivity = async () => {
     setSyncing(true);
@@ -1024,13 +1242,102 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     setStatusMsg(`Saved notes for ${selectedSystem.solarSystemName}.`);
   };
 
-  const handleSearchJump = () => {
-    const q = searchQuery.trim().toLowerCase();
+  const runFuzzySearch = useCallback(
+    async (q: string) => {
+      const trimmed = q.trim();
+      if (trimmed.length < 2) {
+        setSearchHits([]);
+        return;
+      }
+      const localMatches = mapData.systems
+        .map((s) => ({ sys: s, score: fuzzyScore(trimmed, s.solarSystemName) }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 8)
+        .map((x) => ({
+          solarSystemId: x.sys.solarSystemId,
+          solarSystemName: x.sys.solarSystemName,
+          constellationId: x.sys.constellationId ?? 0,
+          regionId: x.sys.regionId,
+          security: x.sys.security,
+          x: x.sys.x,
+          y: x.sys.y,
+          z: x.sys.z,
+          sunTypeId: null,
+          wormholeClass: null,
+          wormholeEffect: null
+        }));
+
+      let sdeHits = await window.eveLens.sde.searchSystems(trimmed, 12);
+      if (sdeHits.length === 0 && trimmed.length >= 2) {
+        // Subsequence SQL LIKE fuzzy fallback (e.g. "jta" -> "%j%t%a%")
+        sdeHits = await window.eveLens.sde.searchSystems(trimmed.split('').join('%'), 12);
+      }
+
+      const merged = new Map<number, SolarSystemRow>();
+      for (const h of localMatches) merged.set(h.solarSystemId, h);
+      for (const h of sdeHits) {
+        if (!merged.has(h.solarSystemId)) merged.set(h.solarSystemId, h);
+      }
+      const ranked = Array.from(merged.values())
+        .sort((a, b) => fuzzyScore(trimmed, b.solarSystemName) - fuzzyScore(trimmed, a.solarSystemName))
+        .slice(0, 10);
+      setSearchHits(ranked);
+    },
+    [mapData.systems]
+  );
+
+  const jumpToSolarSystem = useCallback(
+    (target: { solarSystemId: number; solarSystemName: string; regionId: number }) => {
+      setSearchHits([]);
+      setSearchQuery(target.solarSystemName);
+      const localHit = mapData.systems.find(
+        (s) => s.solarSystemId === target.solarSystemId && !s.isExternalGateway
+      );
+      if (localHit) {
+        selectSystemObj(localHit);
+        centerOnSystem(localHit, 2.8);
+        setStatusMsg(`Centered on ${localHit.solarSystemName}`);
+        return;
+      }
+      if (selectedRegionId !== null && target.regionId !== selectedRegionId) {
+        pendingCenterSystemIdRef.current = target.solarSystemId;
+        setSelectedRegionId(target.regionId);
+        setStatusMsg(`Switched region to ${target.solarSystemName}`);
+        return;
+      }
+      const anyHit = mapData.systems.find((s) => s.solarSystemId === target.solarSystemId);
+      if (anyHit) {
+        selectSystemObj(anyHit);
+        centerOnSystem(anyHit, 2.8);
+      }
+    },
+    [mapData.systems, selectedRegionId, centerOnSystem]
+  );
+
+  const handleSearchJump = async () => {
+    const q = searchQuery.trim();
     if (!q) return;
-    const hit = visibleSystems.find((s) => s.solarSystemName.toLowerCase().includes(q));
-    if (hit) {
-      selectSystemObj(hit);
-      centerOnSystem(hit, 2.8);
+    if (searchHits.length > 0) {
+      jumpToSolarSystem(searchHits[0]);
+      return;
+    }
+    const localHit = visibleSystems
+      .map((s) => ({ sys: s, score: fuzzyScore(q, s.solarSystemName) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)[0]?.sys;
+    if (localHit) {
+      jumpToSolarSystem(localHit);
+      return;
+    }
+    let sdeHits = await window.eveLens.sde.searchSystems(q, 5);
+    if (sdeHits.length === 0) {
+      sdeHits = await window.eveLens.sde.searchSystems(q.split('').join('%'), 5);
+    }
+    if (sdeHits[0]) {
+      jumpToSolarSystem(sdeHits[0]);
+    } else {
+      setStatusMsg(`No system matching "${q}"`);
     }
   };
 
@@ -1088,22 +1395,46 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             </button>
           </div>
 
-          <div className="flex items-center border border-eve-border bg-eve-bg">
+          <div className="relative flex items-center border border-eve-border bg-eve-bg">
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearchJump()}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSearchQuery(v);
+                void runFuzzySearch(v);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleSearchJump();
+                if (e.key === 'Escape') setSearchHits([]);
+              }}
               placeholder="Find system..."
-              className="w-32 bg-transparent px-2 py-1 text-xs text-eve-text focus:outline-none"
+              className="w-36 bg-transparent px-2 py-1 text-xs text-eve-text focus:outline-none"
             />
             <button
               type="button"
-              onClick={handleSearchJump}
+              onClick={() => void handleSearchJump()}
               className="px-2 text-eve-muted hover:text-eve-accent"
             >
               <Search className="h-3.5 w-3.5" />
             </button>
+            {searchHits.length > 0 && (
+              <div className="photon-panel absolute left-0 top-full z-40 mt-1 max-h-60 w-56 overflow-y-auto shadow-2xl">
+                {searchHits.map((s) => (
+                  <button
+                    key={s.solarSystemId}
+                    type="button"
+                    onClick={() => jumpToSolarSystem(s)}
+                    className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs hover:bg-eve-accent-muted"
+                  >
+                    <span className="truncate text-eve-text">{s.solarSystemName}</span>
+                    <span className={`num-mono ml-2 ${getSecurityColorClass(s.security)}`}>
+                      {s.security.toFixed(1)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Security Band Filter */}
@@ -1298,7 +1629,18 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             dragRef.current.active = false;
             if (e.button === 0 && !wasDrag) {
               const hit = findSystemAt(e.clientX, e.clientY);
-              if (hit) selectSystemObj(hit);
+              if (hit) {
+                if (
+                  selectedRegionId !== null &&
+                  (hit.isExternalGateway || hit.regionId !== selectedRegionId)
+                ) {
+                  pendingCenterSystemIdRef.current = hit.solarSystemId;
+                  setSelectedRegionId(hit.regionId);
+                  setStatusMsg(`Switched region to ${hit.regionName}`);
+                } else {
+                  selectSystemObj(hit);
+                }
+              }
             }
           }}
           onContextMenu={(e) => {
@@ -1471,7 +1813,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                 <ul className="mt-1 space-y-0.5 text-eve-text">
                   {fleetBySystem.get(selectedSystem.solarSystemId)!.map((m) => (
                     <li key={m.characterId} className="truncate">
-                      {m.characterName} — <span className="text-eve-muted">{m.shipName}</span>
+                      {m.characterName} - <span className="text-eve-muted">{m.shipName}</span>
                     </li>
                   ))}
                 </ul>

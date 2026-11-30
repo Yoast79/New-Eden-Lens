@@ -84,7 +84,7 @@ export function QuickSetupModal({ sdeStatus, onSdeUpdated, onClose }: QuickSetup
           <div className="flex items-center gap-2">
             <Rocket className="h-4 w-4 text-eve-accent" />
             <span className="text-xs font-semibold uppercase tracking-wider">
-              New Eden Lens — Quick Setup
+              New Eden Lens - Quick Setup
             </span>
           </div>
           <button

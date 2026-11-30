@@ -4,13 +4,15 @@ import type { CharacterRepository } from '../db/repositories/characterRepo';
 import type { EsiClient } from './esi-client';
 
 export class AssetsService {
+  private corpAssetsCache = new Map<number, AssetItemDto[]>();
+
   constructor(
     private readonly db: LocalDatabase,
     private readonly characterRepo: CharacterRepository,
     private readonly esiClient: EsiClient
   ) {}
 
-  async syncAssets(characterId: number | null): Promise<AssetItemDto[]> {
+  async syncAssets(characterId: number | null, includeCorp = false): Promise<AssetItemDto[]> {
     const targets =
       characterId !== null
         ? [characterId]
@@ -161,7 +163,107 @@ export class AssetsService {
     }
 
     await this.resolveStationAndStructureNames(Array.from(allStationIds), structureTargets, now);
-    return this.listAssets(characterId);
+
+    if (includeCorp) {
+      const allChars = this.characterRepo.listCharacters();
+      const targetChars =
+        characterId !== null
+          ? allChars.filter((c) => c.characterId === characterId)
+          : allChars;
+      const seenCorps = new Set<number>();
+
+      for (const ch of targetChars) {
+        if (!ch.corporationId || seenCorps.has(ch.corporationId)) continue;
+        if (!ch.scopes.includes('esi-assets.read_corporation_assets.v1')) continue;
+        seenCorps.add(ch.corporationId);
+
+        const corpAssets = await this.esiClient
+          .requestAllPages<{
+            item_id: number;
+            type_id: number;
+            location_id: number;
+            location_type: string;
+            location_flag: string;
+            quantity: number;
+            is_singleton: boolean;
+          }>(`/corporations/${ch.corporationId}/assets/`, { characterId: ch.characterId })
+          .catch(() => null);
+
+        if (!corpAssets || corpAssets.length === 0) {
+          this.corpAssetsCache.delete(ch.corporationId);
+          continue;
+        }
+
+        const corpInfo = await this.esiClient
+          .request<{ name?: string; ticker?: string }>(`/corporations/${ch.corporationId}/`)
+          .catch(() => null);
+        const corpLabel = corpInfo?.ticker ? `Corp [${corpInfo.ticker}]` : `Corp #${ch.corporationId}`;
+
+        const corpByItemId = new Map(corpAssets.map((a) => [a.item_id, a]));
+        const corpDtos: AssetItemDto[] = corpAssets.map((a) => {
+          const typeRow = this.db.get<{ type_name: string; group_name: string | null }>(
+            `SELECT t.type_name, g.group_name
+             FROM sde_inv_types t
+             LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
+             WHERE t.type_id = ?`,
+            [a.type_id]
+          );
+          const priceRow = this.db.get<{ unit_price: number }>(
+            `SELECT COALESCE(
+               (SELECT MIN(m.price) FROM market_orders_cache m
+                WHERE m.region_id IN (10000002, 19000001) AND m.type_id = ? AND m.is_buy_order = 0),
+               NULLIF((SELECT average_price FROM market_global_prices WHERE type_id = ?), 0),
+               0
+             ) AS unit_price`,
+            [a.type_id, a.type_id]
+          );
+          let rootId = a.location_id;
+          for (let hop = 0; hop < 5; hop++) {
+            const parent = corpByItemId.get(rootId);
+            if (!parent) break;
+            rootId = parent.location_id;
+          }
+          const locCache = this.db.get<{ name: string }>(
+            'SELECT name FROM location_names_cache WHERE location_id = ?',
+            [rootId]
+          );
+          const sysRow = this.db.get<{ solar_system_name: string }>(
+            'SELECT solar_system_name FROM sde_solar_systems WHERE solar_system_id = ?',
+            [rootId]
+          );
+          const locName =
+            locCache?.name ??
+            sysRow?.solar_system_name ??
+            (rootId >= 1_000_000_000_000
+              ? `Structure #${rootId}`
+              : rootId >= 60_000_000 && rootId < 64_000_000
+                ? `Station #${rootId}`
+                : `Location #${rootId}`);
+          const unitPrice = priceRow?.unit_price ?? 0;
+          return {
+            itemId: a.item_id,
+            characterId: ch.characterId,
+            characterName: corpLabel,
+            typeId: a.type_id,
+            typeName: typeRow?.type_name ?? `Type #${a.type_id}`,
+            groupName: typeRow?.group_name ?? 'Corp Asset',
+            locationId: a.location_id,
+            locationName: locName,
+            locationFlag: a.location_flag,
+            parentItemId: corpByItemId.has(a.location_id) ? a.location_id : null,
+            destinationId: rootId >= 30_000_000 && !corpByItemId.has(rootId) ? rootId : null,
+            quantity: a.quantity,
+            unitPrice,
+            totalValue: unitPrice * a.quantity,
+            isCorp: true
+          };
+        });
+
+        this.corpAssetsCache.set(ch.corporationId, corpDtos);
+      }
+    }
+
+    return this.listAssets(characterId, includeCorp);
   }
 
   private async ensureGlobalPricesSynced(now: number): Promise<void> {
@@ -247,7 +349,7 @@ export class AssetsService {
     }
   }
 
-  listAssets(characterId: number | null): AssetItemDto[] {
+  listAssets(characterId: number | null, includeCorp = false): AssetItemDto[] {
     const where = characterId !== null ? 'WHERE a.character_id = ?' : '';
     const rows = this.db.all<{
       item_id: number;
@@ -339,7 +441,7 @@ export class AssetsService {
         rootId >= 30_000_000 && !byItemId.has(rootId) ? rootId : null;
 
       if (chain.length > 0) {
-        return { name: `${chain.join(' › ')} — ${rootName}`, destinationId };
+        return { name: `${chain.join(' › ')} - ${rootName}`, destinationId };
       }
       return { name: rootName, destinationId };
     };
@@ -363,7 +465,7 @@ export class AssetsService {
       return flag;
     };
 
-    return rows.map((r) => {
+    const personal = rows.map((r) => {
       const unitPrice = r.unit_price ?? 0;
       const displayType =
         r.custom_name && r.custom_name !== r.type_name
@@ -385,9 +487,28 @@ export class AssetsService {
         destinationId: loc.destinationId,
         quantity: r.quantity,
         unitPrice,
-        totalValue: unitPrice * r.quantity
+        totalValue: unitPrice * r.quantity,
+        isCorp: false
       };
     });
+
+    if (!includeCorp) return personal;
+
+    const allChars = this.characterRepo.listCharacters();
+    const targetChars =
+      characterId !== null
+        ? allChars.filter((c) => c.characterId === characterId)
+        : allChars;
+    const seenCorps = new Set<number>();
+    const corpItems: AssetItemDto[] = [];
+    for (const ch of targetChars) {
+      if (!ch.corporationId || seenCorps.has(ch.corporationId)) continue;
+      seenCorps.add(ch.corporationId);
+      const cached = this.corpAssetsCache.get(ch.corporationId);
+      if (cached) corpItems.push(...cached);
+    }
+
+    return [...personal, ...corpItems];
   }
 }
 
