@@ -4,6 +4,8 @@ export function MotdMakerSection() {
   const [title, setTitle] = useState('Message of the Day');
   const [html, setHtml] = useState('Welcome to <b>New Eden Lens</b>!');
   const [copied, setCopied] = useState(false);
+  const [deployStatus, setDeployStatus] = useState<string | null>(null);
+  const [deploying, setDeploying] = useState(false);
   const editorRef = useRef<HTMLDivElement | null>(null);
 
   const exec = (cmd: string, val?: string) => {
@@ -29,6 +31,28 @@ export function MotdMakerSection() {
     a.href = URL.createObjectURL(blob);
     a.download = 'motd.json';
     a.click();
+  };
+
+  const deployMotd = async () => {
+    setDeploying(true);
+    setDeployStatus(null);
+    try {
+      const res = await fetch('/api/admin/motd', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: title || 'Message of the Day', message: html })
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setDeployStatus(data.error || 'Failed to deploy MOTD.');
+      } else {
+        setDeployStatus('MOTD deployed live!');
+      }
+    } catch {
+      setDeployStatus('Network error deploying MOTD.');
+    } finally {
+      setDeploying(false);
+    }
   };
 
   return (
@@ -95,7 +119,15 @@ export function MotdMakerSection() {
             dangerouslySetInnerHTML={{ __html: 'Welcome to <b>New Eden Lens</b>!' }}
           />
 
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={deploying}
+              onClick={() => void deployMotd()}
+              className="rounded border border-emerald-400/60 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50"
+            >
+              {deploying ? 'Deploying...' : 'Deploy MOTD'}
+            </button>
             <button
               type="button"
               onClick={downloadJson}
@@ -114,6 +146,7 @@ export function MotdMakerSection() {
             >
               {copied ? 'Copied!' : 'Copy JSON'}
             </button>
+            {deployStatus && <span className="text-xs text-emerald-300">{deployStatus}</span>}
           </div>
         </div>
 

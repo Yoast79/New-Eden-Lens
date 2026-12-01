@@ -9,7 +9,7 @@ interface MotdPayload {
 }
 
 const DISMISSED_KEY = 'eveLens:dismissedMotdId';
-const MOTD_URL = 'https://new-eden-lens.com/motd.json';
+const MOTD_URL = 'https://www.new-eden-lens.com/api/motd';
 
 export function MotdModal() {
   const [motd, setMotd] = useState<MotdPayload | null>(null);
