@@ -1128,14 +1128,7 @@ export function App() {
             <a href={GITHUB_URL} target="_blank" rel="noreferrer" className="hover:text-sky-300">
               GitHub
             </a>
-            <button
-              type="button"
-              onClick={() => setShowAdmin(true)}
-              className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-400"
-              title="Release Admin"
-            >
-              <Lock className="h-3 w-3" />
-            </button>
+            {/* Admin padlock removed */}
           </div>
         </div>
       </footer>
