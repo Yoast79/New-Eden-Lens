@@ -165,7 +165,9 @@ function renderFormattedNotes(notes: string) {
 export function App() {
   const isAdminRoute =
     typeof window !== 'undefined' &&
-    (window.location.pathname === '/admin' || window.location.hash === '#admin');
+    (window.location.pathname === '/admin' ||
+      window.location.pathname === '/admin/' ||
+      window.location.hash === '#admin');
   const isScreenshotsRoute =
     typeof window !== 'undefined' &&
     (window.location.pathname === '/screenshots' || window.location.hash === '#screenshots');
