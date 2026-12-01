@@ -866,6 +866,8 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
           ))}
         </div>
       </div>
+
+      <MotdMakerSection />
     </div>
   );
 }
