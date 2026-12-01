@@ -1,21 +1,23 @@
 import { useEffect, useState } from 'react';
-import { Building2, Compass, Disc, Map as MapIcon, Waypoints } from 'lucide-react';
+import { Building2, Compass, Crosshair, Disc, Map as MapIcon, Waypoints } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { RoutePlannerModule } from '@/modules/route-planner/RoutePlannerModule';
 import { TheraTurnurModule } from '@/modules/thera-turnur/TheraTurnurModule';
 import { WormholeMapperModule } from '@/modules/wormhole-mapper/WormholeMapperModule';
+import { CynoJumpPlannerTab } from './CynoJumpPlannerTab';
 import { StructureBrowserTab } from './StructureBrowserTab';
 import { TacticalMapModule } from './TacticalMapModule';
 
 export function NavigationHubModule(props: ModuleProps) {
   const { pendingMapTarget } = useNavigationState();
-  const [tab, setTab] = useState<'map' | 'route' | 'thera' | 'wormhole' | 'structures'>(() => {
+  const [tab, setTab] = useState<'map' | 'route' | 'cyno' | 'thera' | 'wormhole' | 'structures'>(() => {
     try {
       const saved = localStorage.getItem('eveLens:navHubTab');
       if (
         saved === 'map' ||
         saved === 'route' ||
+        saved === 'cyno' ||
         saved === 'thera' ||
         saved === 'wormhole' ||
         saved === 'structures'
@@ -77,6 +79,18 @@ export function NavigationHubModule(props: ModuleProps) {
         </button>
         <button
           type="button"
+          onClick={() => setTab('cyno')}
+          className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
+            tab === 'cyno'
+              ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+              : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+          }`}
+        >
+          <Crosshair className="h-3.5 w-3.5" />
+          Cyno Jump Planner
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('thera')}
           className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
             tab === 'thera'
@@ -120,6 +134,7 @@ export function NavigationHubModule(props: ModuleProps) {
         <div className={`h-full w-full ${tab === 'route' ? '' : 'hidden'}`}>
           <RoutePlannerModule {...props} />
         </div>
+        {tab === 'cyno' && <CynoJumpPlannerTab {...props} />}
         {tab === 'thera' && <TheraTurnurModule {...props} />}
         {tab === 'wormhole' && <WormholeMapperModule {...props} />}
         {tab === 'structures' && <StructureBrowserTab {...props} />}

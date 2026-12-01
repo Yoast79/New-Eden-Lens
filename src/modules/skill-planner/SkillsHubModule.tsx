@@ -4,6 +4,7 @@ import type { ModuleProps } from '@shared/types/module';
 import { SkillMonitorModule } from '@/modules/skill-monitor/SkillMonitorModule';
 import { createWipComponent } from '@/modules/shared/WorkInProgressModule';
 import { SkillPlannerModule } from './SkillPlannerModule';
+import { SkillFarmingTab } from './SkillFarmingTab';
 
 const SpFarmingPanel = createWipComponent({
   title: 'Skillpoint Farming',
@@ -63,14 +64,14 @@ export function SkillsHubModule(props: ModuleProps) {
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />
-          SP Farming (WIP)
+          Skill Farming
         </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden">
         {tab === 'monitor' && <SkillMonitorModule {...props} />}
         {tab === 'planner' && <SkillPlannerModule {...props} />}
-        {tab === 'farming' && <SpFarmingPanel />}
+        {tab === 'farming' && <SkillFarmingTab />}
       </div>
     </div>
   );

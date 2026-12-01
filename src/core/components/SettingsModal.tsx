@@ -33,6 +33,12 @@ export function SettingsModal({
   const [fullScreen, setFullScreen] = useState(settings?.fullScreen ?? false);
   const [fontSizePx, setFontSizePx] = useState(settings?.fontSizePx ?? 14);
   const [dateFormat, setDateFormat] = useState<DateFormatOption>(settings?.dateFormat ?? 'dd/mm/yyyy');
+  const [reverseMapZoom, setReverseMapZoom] = useState(
+    () => localStorage.getItem('eveLens:reverseMapZoom') === 'true'
+  );
+  const [eveLogsRoot, setEveLogsRoot] = useState(
+    () => localStorage.getItem('eveLens:eveLogsRoot') ?? 'Documents\\EVE\\logs'
+  );
 
   const handleSave = async () => {
     await updateSettings({
@@ -136,6 +142,49 @@ export function SettingsModal({
                 ))}
               </select>
             </label>
+          </div>
+
+          <label className="flex cursor-pointer items-center justify-between border border-eve-border bg-eve-bg/60 px-3 py-2 text-xs">
+            <div>
+              <div className="font-medium text-eve-text">Reverse Map Scroll Wheel</div>
+              <div className="text-[11px] text-eve-muted">
+                Inverts scroll-wheel zoom direction on 3D, 2.5D, and Flat maps only (other lists stay normal).
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={reverseMapZoom}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setReverseMapZoom(next);
+                localStorage.setItem('eveLens:reverseMapZoom', String(next));
+                window.dispatchEvent(new Event('nel:reverse-map-zoom'));
+              }}
+            />
+          </label>
+
+          {/* Global EVE Logs Folder */}
+          <div className="flex items-center justify-between gap-2 border border-eve-border bg-eve-bg/60 px-3 py-2 text-xs">
+            <div className="min-w-0">
+              <div className="font-medium text-eve-text">Global EVE Logs Folder</div>
+              <div className="truncate text-[11px] text-eve-muted" title={eveLogsRoot}>
+                {eveLogsRoot} (Chatlogs, Gamelogs, Fleetlogs, Marketlogs)
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const chosen = await window.eveLens.intelTracker.selectLogDir();
+                if (chosen) {
+                  setEveLogsRoot(chosen);
+                  localStorage.setItem('eveLens:eveLogsRoot', chosen);
+                  window.dispatchEvent(new Event('nel:eve-logs-root'));
+                }
+              }}
+              className="shrink-0 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+            >
+              Set Log Folder
+            </button>
           </div>
 
           {/* Faction Theme Swatches */}

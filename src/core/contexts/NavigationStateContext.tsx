@@ -9,9 +9,17 @@ export interface RouteWaypointItem {
   security?: number;
 }
 
+export interface CynoRangeOverlay {
+  centerSystemId: number;
+  maxRangeLy: number;
+  shipName: string;
+  regionIds?: number[];
+}
+
 interface PendingMapTarget {
   systemId: number;
   regionId?: number;
+  forceCluster?: boolean;
   nonce: number;
 }
 
@@ -42,7 +50,9 @@ interface NavigationStateContextValue {
   setRespectAvoidList: (v: boolean) => void;
   pendingMapTarget: PendingMapTarget | null;
   clearPendingMapTarget: () => void;
-  navigateToMapSystem: (systemId: number, regionId?: number) => void;
+  navigateToMapSystem: (systemId: number, regionId?: number, forceCluster?: boolean) => void;
+  cynoRangeOverlay: CynoRangeOverlay | null;
+  setCynoRangeOverlay: (overlay: CynoRangeOverlay | null) => void;
 }
 
 const NavigationStateContext = createContext<NavigationStateContextValue | null>(null);
@@ -109,6 +119,7 @@ export function NavigationStateProvider({ children }: { children: ReactNode }) {
     readStorage<boolean>('eveLens:respectAvoidList', true)
   );
   const [pendingMapTarget, setPendingMapTarget] = useState<PendingMapTarget | null>(null);
+  const [cynoRangeOverlay, setCynoRangeOverlay] = useState<CynoRangeOverlay | null>(null);
 
   const setActiveRoute = useCallback((route: RouteResultDto | null) => {
     setActiveRouteState(route);
@@ -128,8 +139,8 @@ export function NavigationStateProvider({ children }: { children: ReactNode }) {
   useEffect(() => writeStorage('eveLens:respectAvoidList', respectAvoidList), [respectAvoidList]);
 
   const navigateToMapSystem = useCallback(
-    (systemId: number, regionId?: number) => {
-      setPendingMapTarget({ systemId, regionId, nonce: Date.now() });
+    (systemId: number, regionId?: number, forceCluster?: boolean) => {
+      setPendingMapTarget({ systemId, regionId, forceCluster, nonce: Date.now() });
       setActiveModuleId('tactical-map');
     },
     [setActiveModuleId]
@@ -168,7 +179,9 @@ export function NavigationStateProvider({ children }: { children: ReactNode }) {
         setRespectAvoidList,
         pendingMapTarget,
         clearPendingMapTarget,
-        navigateToMapSystem
+        navigateToMapSystem,
+        cynoRangeOverlay,
+        setCynoRangeOverlay
       }}
     >
       {children}

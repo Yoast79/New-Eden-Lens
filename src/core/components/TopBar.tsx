@@ -20,9 +20,10 @@ import { NewEdenLensLogo } from './NewEdenLensLogo';
 interface TopBarProps {
   esiStatus: EsiStatusSnapshot | null;
   onOpenAccountManager: () => void;
+  onOpenModuleHelp: () => void;
 }
 
-export function TopBar({ esiStatus, onOpenAccountManager }: TopBarProps) {
+export function TopBar({ esiStatus, onOpenAccountManager, onOpenModuleHelp }: TopBarProps) {
   const { activeModule } = useModules();
   const { settings } = useTheme();
   const {
@@ -84,6 +85,14 @@ export function TopBar({ esiStatus, onOpenAccountManager }: TopBarProps) {
             <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
               {activeModule.definition.name}
             </span>
+            <button
+              type="button"
+              onClick={onOpenModuleHelp}
+              title={`Open help for ${activeModule.definition.name}`}
+              className="flex h-5 w-5 items-center justify-center border border-eve-border bg-eve-bg text-[11px] font-bold text-eve-accent hover:border-eve-accent hover:bg-eve-elevated"
+            >
+              ?
+            </button>
           </div>
         )}
       </div>

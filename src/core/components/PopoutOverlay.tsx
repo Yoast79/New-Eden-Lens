@@ -1,3 +1,4 @@
+import { Clock, Swords, Timer } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BellRing,
@@ -29,19 +30,59 @@ import { playAlertSound } from '@/core/utils/alertSounds';
 import { EveIcon } from './EveIcon';
 import { ConfirmModal } from './ConfirmModal';
 import { NewEdenLensLogo } from './NewEdenLensLogo';
+import {
+  clearWhChain,
+  loadWhChain,
+  WH_CHAIN_EVENT,
+  type WhChainState,
+  type WhNode
+} from '@/modules/wormhole-mapper/whChainStore';
 
-type PopoutTab = 'local' | 'killboard' | 'chatlog' | 'wormhole';
+type PopoutTab = 'local' | 'killboard' | 'chatlog' | 'wormhole' | 'farming' | 'timer';
 
 const NAV_ITEMS: Array<{ id: PopoutTab; label: string; icon: typeof Radar }> = [
   { id: 'local', label: 'Scan', icon: Radar },
   { id: 'killboard', label: 'Kills', icon: Crosshair },
   { id: 'chatlog', label: 'Alert', icon: Radio },
-  { id: 'wormhole', label: 'WH', icon: Orbit }
+  { id: 'wormhole', label: 'WH', icon: Orbit },
+  { id: 'farming', label: 'Farm', icon: Swords },
+  { id: 'timer', label: 'Timer', icon: Timer }
 ];
 
 export function PopoutOverlay() {
   const { activeCharacterId } = useAccounts();
   const [activeTab, setActiveTab] = useState<PopoutTab>('local');
+  const [clockMode, setClockMode] = useState<'eve' | 'local'>(() =>
+    localStorage.getItem('eveLens:overlayClockMode') === 'local' ? 'local' : 'eve'
+  );
+  const [showReset, setShowReset] = useState<boolean>(
+    () => localStorage.getItem('eveLens:overlayShowReset') === 'true'
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const clockStr = (() => {
+    const d = new Date(nowMs);
+    if (clockMode === 'eve') {
+      return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} EVE`;
+    }
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} LOC`;
+  })();
+
+  const resetStr = (() => {
+    if (!showReset) return null;
+    const d = new Date(nowMs);
+    const target = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 11, 0, 0);
+    const nextReset = nowMs < target ? target : target + 86_400_000;
+    const diffSec = Math.max(0, Math.floor((nextReset - nowMs) / 1000));
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    return `DT ${h}h ${m}m`;
+  })();
   const activeTabRef = useRef<PopoutTab>('local');
   const [unreadKills, setUnreadKills] = useState(false);
   const [unreadAlerts, setUnreadAlerts] = useState(false);
@@ -96,7 +137,11 @@ export function PopoutOverlay() {
         ? 'Live Killboard'
         : activeTab === 'chatlog'
           ? 'Live Alerts'
-          : 'Wormhole Mapper';
+          : activeTab === 'wormhole'
+            ? 'Wormhole Mapper'
+            : activeTab === 'farming'
+              ? 'Farming Session'
+              : 'Stopwatch & Timer';
 
   return (
     <div
@@ -116,9 +161,14 @@ export function PopoutOverlay() {
         </div>
 
         <div
-          className="flex items-center gap-1"
+          className="flex items-center gap-1.5"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
+          <span className="num-mono inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-text">
+            <Clock className="h-2.5 w-2.5 text-eve-accent" />
+            {clockStr}
+            {resetStr && <span className="text-amber-300">· {resetStr}</span>}
+          </span>
           <button
             type="button"
             onClick={() => setSettingsOpen((v) => !v)}
@@ -141,6 +191,34 @@ export function PopoutOverlay() {
       {/* Popout Settings Drawer */}
       {settingsOpen && (
         <div className="space-y-2 border-b border-eve-border bg-eve-panel/95 px-3 py-2 text-[11px]">
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <label className="inline-flex items-center gap-1.5 text-eve-text">
+              <span>Clock:</span>
+              <select
+                value={clockMode}
+                onChange={(e) => {
+                  const v = e.target.value === 'local' ? 'local' : 'eve';
+                  setClockMode(v);
+                  localStorage.setItem('eveLens:overlayClockMode', v);
+                }}
+                className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-text"
+              >
+                <option value="eve">EVE Time (UTC)</option>
+                <option value="local">Local Time</option>
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-eve-text">
+              <input
+                type="checkbox"
+                checked={showReset}
+                onChange={(e) => {
+                  setShowReset(e.target.checked);
+                  localStorage.setItem('eveLens:overlayShowReset', String(e.target.checked));
+                }}
+              />
+              <span>Server Reset</span>
+            </label>
+          </div>
           <div className="flex items-center justify-between">
             <label className="inline-flex items-center gap-1.5 text-eve-text">
               <input
@@ -232,6 +310,12 @@ export function PopoutOverlay() {
           </div>
           <div className={activeTab === 'wormhole' ? 'h-full' : 'hidden'}>
             <CompactWormhole activeCharacterId={activeCharacterId} />
+          </div>
+          <div className={activeTab === 'farming' ? 'h-full' : 'hidden'}>
+            <CompactFarming />
+          </div>
+          <div className={activeTab === 'timer' ? 'h-full' : 'hidden'}>
+            <CompactTimer />
           </div>
         </main>
       </div>
@@ -704,141 +788,392 @@ function CompactChatlog() {
   );
 }
 
-function CompactWormhole({ activeCharacterId }: { activeCharacterId: number | null }) {
-  const [mapId, setMapId] = useState<number | null>(null);
-  const [nodes, setNodes] = useState<WhNodeDto[]>([]);
-  const [edges, setEdges] = useState<WhEdgeDto[]>([]);
+function CompactWormhole({ activeCharacterId: _activeCharacterId }: { activeCharacterId: number | null }) {
+  const [chain, setChain] = useState<WhChainState>(() => loadWhChain());
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
-  const loadState = useCallback(async (id: number) => {
-    const state = await window.eveLens.wh.getMapState(id);
-    setNodes(state.nodes);
-    setEdges(state.edges);
+  useEffect(() => {
+    const sync = () => setChain(loadWhChain());
+    window.addEventListener(WH_CHAIN_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(WH_CHAIN_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
   }, []);
 
-  useEffect(() => {
-    void window.eveLens.wh.listMaps().then((list) => {
-      if (list[0]) {
-        setMapId(list[0].id);
-        void loadState(list[0].id);
+  // Build columns: main chain (children[0]) in column 0; any branch (children[1+]) starts a column to the right
+  const columns: WhNode[][] = [];
+  if (chain.rootId && chain.nodes[chain.rootId]) {
+    const walk = (startId: string, colIdx: number) => {
+      if (!columns[colIdx]) columns[colIdx] = [];
+      let curr: WhNode | undefined = chain.nodes[startId];
+      while (curr) {
+        columns[colIdx].push(curr);
+        if (curr.children.length > 1) {
+          for (let i = 1; i < curr.children.length; i++) {
+            walk(curr.children[i], columns.length);
+          }
+        }
+        curr = curr.children[0] ? chain.nodes[curr.children[0]] : undefined;
       }
-    });
-  }, [loadState]);
+    };
+    walk(chain.rootId, 0);
+  }
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between gap-2 border-b border-eve-border bg-eve-panel/40 px-2.5 py-1.5">
         <span className="text-[10px] font-semibold uppercase text-eve-muted">
-          Primary Chain ({nodes.length})
+          WH Chain ({Object.keys(chain.nodes).length})
         </span>
-        {mapId && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setConfirmClearOpen(true)}
-              className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] text-eve-muted hover:border-eve-danger/60 hover:text-eve-danger"
-            >
-              <Trash2 className="h-2.5 w-2.5" />
-              Clear
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void window.eveLens.wh.pollLocations(mapId, activeCharacterId).then(() => loadState(mapId))
-              }
-              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] text-eve-accent"
-            >
-              <RefreshCw className="h-2.5 w-2.5" />
-              Sync
-            </button>
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => setConfirmClearOpen(true)}
+          className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] text-eve-muted hover:border-eve-danger/60 hover:text-eve-danger"
+        >
+          <Trash2 className="h-2.5 w-2.5" />
+          Clear
+        </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-2">
-        {(() => {
-          const chainNodes = nodes;
-          if (chainNodes.length === 0) {
-            return (
-              <div className="p-4 text-center text-[11px] text-eve-muted">
-                No wormhole chain mapped yet. Jump a wormhole or click Sync.
-              </div>
-            );
-          }
-          return (
-            <div className="flex flex-col items-stretch">
-              {chainNodes.map((n, idx) => {
-                const isJ = /^J\d{6}$/i.test(n.solarSystemName);
-                const nextNode = chainNodes[idx + 1];
-                const edgeOut = nextNode
-                  ? edges.find(
-                      (e) =>
-                        e.sourceSystemId === n.solarSystemId &&
-                        e.targetSystemId === nextNode.solarSystemId
-                    )
-                  : undefined;
-                const edgeIn = nextNode
-                  ? edges.find(
-                      (e) =>
-                        e.targetSystemId === n.solarSystemId &&
-                        e.sourceSystemId === nextNode.solarSystemId
-                    )
-                  : undefined;
-                return (
-                  <div key={n.solarSystemId} className="flex flex-col">
-                    <div className="flex items-center justify-between border border-eve-border bg-eve-panel/70 px-2.5 py-1.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`border px-1.5 py-0.2 text-[10px] font-bold ${
-                            isJ
-                              ? 'border-eve-accent/50 bg-eve-accent-muted text-eve-accent'
-                              : `border-eve-border bg-eve-bg ${getSecurityColorClass(n.security)}`
-                          }`}
-                        >
-                          {isJ ? (n.wormholeClass ? `C${n.wormholeClass}` : 'WH') : n.security.toFixed(1)}
-                        </span>
-                        <span className="truncate font-semibold text-eve-text">
-                          {n.customLabel || n.solarSystemName}
-                        </span>
+      <div className="flex-1 overflow-auto p-2">
+        {columns.length === 0 ? (
+          <div className="p-4 text-center text-[11px] text-eve-muted">
+            No wormhole chain mapped yet. Enter a J-space wormhole from K-space to start.
+          </div>
+        ) : (
+          <div className="flex items-start gap-2">
+            {columns.map((col, cIdx) => (
+              <div key={cIdx} className="flex min-w-[140px] flex-col gap-1">
+                {cIdx > 0 && (
+                  <div className="text-[9px] font-semibold uppercase tracking-wider text-eve-accent">
+                    Branch {cIdx}
+                  </div>
+                )}
+                {col.map((n, idx) => {
+                  const isCurrent = chain.currentSystemId === n.solarSystemId;
+                  return (
+                    <div key={n.id}>
+                      <div
+                        className={`flex items-center justify-between gap-1.5 border px-2 py-1 text-[11px] ${
+                          isCurrent
+                            ? 'border-emerald-400/80 bg-emerald-500/15 text-emerald-200 font-semibold'
+                            : 'border-eve-border bg-eve-panel/70 text-eve-text'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="shrink-0 text-[10px] font-bold text-eve-accent">
+                            {n.whClass}
+                          </span>
+                          <span className="truncate">{n.solarSystemName}</span>
+                        </div>
+                        {n.shipKills24h > 0 && (
+                          <span className="num-mono shrink-0 text-[10px] text-rose-300">
+                            ☠ {n.shipKills24h}
+                          </span>
+                        )}
                       </div>
-                      {n.wormholeEffect && (
-                        <span className="truncate text-[10px] text-eve-warning">
-                          {n.wormholeEffect}
-                        </span>
+                      {idx < col.length - 1 && (
+                        <div className="text-center text-[10px] text-eve-muted">↓</div>
                       )}
                     </div>
-                    {idx < chainNodes.length - 1 && (
-                      <div className="flex items-center justify-center py-0.5 text-[11px] text-eve-accent">
-                        <span className="inline-flex items-center gap-1 border-l border-eve-accent/50 pl-2">
-                          {edgeIn && !edgeOut ? '↑' : '↓'}
-                          <span className="text-[9px] text-eve-muted">
-                            {(edgeOut ?? edgeIn)?.whType ?? 'K162'}
-                          </span>
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })()}
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <ConfirmModal
         open={confirmClearOpen}
         title="Clear Wormhole Chain"
-        message="Are you sure? This will clear all mapped wormholes and connections in this chain!"
+        message="Are you sure? This will clear all mapped wormholes and branches in this chain."
         confirmLabel="Clear"
         onCancel={() => setConfirmClearOpen(false)}
-        onConfirm={async () => {
-          if (mapId) {
-            await window.eveLens.wh.clearMap(mapId);
-            await loadState(mapId);
-          }
+        onConfirm={() => {
+          setChain(clearWhChain());
           setConfirmClearOpen(false);
         }}
       />
+    </div>
+  );
+}
+
+function CompactFarming() {
+  const [live, setLive] = useState<{
+    running: boolean;
+    mode?: 'ratting' | 'missions' | 'abyssal' | 'incursions';
+    elapsedSec: number;
+    bountyIsk?: number;
+    netIsk: number;
+    iskPerHour: number;
+    runsCount: number;
+    highestHitDealt: number;
+    highestHitReceived: number;
+    shipsKilled: number;
+    totalJumps: number;
+    history?: Array<{ elapsedSec: number; totalIsk: number }>;
+  }>(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:farmingLive');
+      if (raw) return JSON.parse(raw);
+    } catch {
+      // ignore
+    }
+    return {
+      running: false,
+      elapsedSec: 0,
+      netIsk: 0,
+      iskPerHour: 0,
+      runsCount: 0,
+      highestHitDealt: 0,
+      highestHitReceived: 0,
+      shipsKilled: 0,
+      totalJumps: 0
+    };
+  });
+
+  useEffect(() => {
+    const sync = () => {
+      try {
+        const raw = localStorage.getItem('eveLens:farmingLive');
+        if (raw) setLive(JSON.parse(raw));
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('nel:farming-live', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('nel:farming-live', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const fmtIsk = (v: number) =>
+    v >= 1_000_000_000
+      ? `${(v / 1_000_000_000).toFixed(2)} B`
+      : v >= 1_000_000
+        ? `${(v / 1_000_000).toFixed(2)} M`
+        : `${Math.round(v).toLocaleString()}`;
+  const h = Math.floor(live.elapsedSec / 3600);
+  const m = Math.floor((live.elapsedSec % 3600) / 60);
+  const s = live.elapsedSec % 60;
+  const dur = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+
+  const modeLabel =
+    live.mode === 'missions'
+      ? 'Missions'
+      : live.mode === 'abyssal'
+        ? 'Abyssal Deadspace'
+        : live.mode === 'incursions'
+          ? 'Incursions'
+          : 'Ratting';
+
+  return (
+    <div className="space-y-2 p-2.5 text-xs">
+      <div className="flex items-center justify-between border border-eve-border bg-eve-panel px-2.5 py-1.5">
+        <span className="text-[10px] font-semibold uppercase text-eve-accent">
+          {modeLabel}
+        </span>
+        <span className="num-mono font-bold text-eve-text">{dur}</span>
+      </div>
+      <div className="grid grid-cols-4 gap-1.5 text-center">
+        <div className="border border-eve-border bg-eve-panel p-1.5">
+          <div className="num-mono font-bold text-eve-accent">{fmtIsk(live.netIsk)}</div>
+          <div className="text-[9px] text-eve-muted">Net ISK</div>
+        </div>
+        <div className="border border-eve-border bg-eve-panel p-1.5">
+          <div className="num-mono font-bold text-emerald-300">{fmtIsk(live.iskPerHour)}/h</div>
+          <div className="text-[9px] text-eve-muted">ISK / Hour</div>
+        </div>
+        <div className="border border-eve-border bg-eve-panel p-1.5">
+          <div className="num-mono font-bold text-emerald-300">{fmtIsk(live.bountyIsk ?? 0)}</div>
+          <div className="text-[9px] text-eve-muted">Bounties</div>
+        </div>
+        <div className="relative flex flex-col items-center justify-center border border-eve-border bg-eve-panel p-1.5">
+          <span className="num-mono font-bold text-eve-text">{live.runsCount}</span>
+          <div className="text-[9px] text-eve-muted">Sites</div>
+          {(!live.mode || live.mode === 'ratting') && (
+            <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextCount = live.runsCount + 1;
+                  setLive({ ...live, runsCount: nextCount });
+                  localStorage.setItem('eveLens:farmingAddRunNonce', String(Date.now()));
+                  window.dispatchEvent(new Event('nel:farming-add-run'));
+                }}
+                title="Add completed anomaly / ratting site"
+                className="w-6 border border-eve-accent/60 bg-eve-accent-muted py-0.5 text-center text-[10px] font-bold leading-tight text-eve-accent hover:bg-eve-accent/25"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextCount = Math.max(0, live.runsCount - 1);
+                  setLive({ ...live, runsCount: nextCount });
+                  localStorage.setItem('eveLens:farmingSubRunNonce', String(Date.now()));
+                  window.dispatchEvent(new Event('nel:farming-sub-run'));
+                }}
+                title="Remove 1 site"
+                className="w-6 border border-eve-danger/60 bg-eve-danger/15 py-0.5 text-center text-[10px] font-bold leading-tight text-eve-danger hover:bg-eve-danger/25"
+              >
+                -
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="grid grid-cols-4 gap-1 text-center text-[10px]">
+        <div className="border border-eve-border bg-eve-bg p-1">
+          <div className="num-mono font-bold text-emerald-300">{live.highestHitDealt}</div>
+          <div className="text-[8px] text-eve-muted">Max Dealt</div>
+        </div>
+        <div className="border border-eve-border bg-eve-bg p-1">
+          <div className="num-mono font-bold text-rose-300">{live.highestHitReceived}</div>
+          <div className="text-[8px] text-eve-muted">Max Taken</div>
+        </div>
+        <div className="border border-eve-border bg-eve-bg p-1">
+          <div className="num-mono font-bold text-eve-accent">{live.shipsKilled}</div>
+          <div className="text-[8px] text-eve-muted">Kills</div>
+        </div>
+        <div className="border border-eve-border bg-eve-bg p-1">
+          <div className="num-mono font-bold text-sky-300">{live.totalJumps}</div>
+          <div className="text-[8px] text-eve-muted">Jumps</div>
+        </div>
+      </div>
+      {live.history && live.history.length >= 2 && (
+        <div className="h-16 w-full border border-eve-border bg-eve-bg p-1">
+          <svg viewBox="0 0 300 100" className="h-full w-full">
+            <polyline
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth="2.5"
+              points={(() => {
+                const maxT = Math.max(...live.history!.map((p) => p.elapsedSec), 1);
+                const maxIsk = Math.max(...live.history!.map((p) => p.totalIsk), 1);
+                return live.history!
+                  .map((p) => {
+                    const x = (p.elapsedSec / maxT) * 280 + 10;
+                    const y = 90 - (Math.max(0, p.totalIsk) / maxIsk) * 75;
+                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                  })
+                  .join(' ');
+              })()}
+            />
+          </svg>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CompactTimer() {
+  const [mode, setMode] = useState<'stopwatch' | 'countdown'>('stopwatch');
+  const [running, setRunning] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [countdownMin, setCountdownMin] = useState('15');
+
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setInterval(() => {
+      setSeconds((prev) => {
+        if (mode === 'countdown') {
+          if (prev <= 1) {
+            setRunning(false);
+            return 0;
+          }
+          return prev - 1;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [running, mode]);
+
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  const display = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+
+  return (
+    <div className="space-y-3 p-3 text-xs">
+      <div className="flex gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setRunning(false);
+            setMode('stopwatch');
+            setSeconds(0);
+          }}
+          className={`flex-1 border py-1 text-[11px] font-semibold ${
+            mode === 'stopwatch'
+              ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+              : 'border-eve-border bg-eve-bg text-eve-muted'
+          }`}
+        >
+          Stopwatch
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setRunning(false);
+            setMode('countdown');
+            setSeconds((Number(countdownMin) || 15) * 60);
+          }}
+          className={`flex-1 border py-1 text-[11px] font-semibold ${
+            mode === 'countdown'
+              ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+              : 'border-eve-border bg-eve-bg text-eve-muted'
+          }`}
+        >
+          Countdown
+        </button>
+      </div>
+
+      {mode === 'countdown' && !running && (
+        <div className="flex items-center justify-center gap-2">
+          <span className="text-[11px] text-eve-muted">Minutes:</span>
+          <input
+            type="number"
+            min={1}
+            value={countdownMin}
+            onChange={(e) => {
+              setCountdownMin(e.target.value);
+              setSeconds(Math.max(0, (Number(e.target.value) || 0) * 60));
+            }}
+            className="w-16 border border-eve-border bg-eve-bg px-2 py-0.5 text-center text-xs text-eve-text"
+          />
+        </div>
+      )}
+
+      <div className="num-mono border border-eve-border bg-eve-panel py-4 text-center text-2xl font-bold text-eve-accent">
+        {display}
+      </div>
+
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => setRunning((r) => !r)}
+          className="flex-1 border border-eve-accent/60 bg-eve-accent-muted py-1.5 text-xs font-semibold text-eve-accent"
+        >
+          {running ? 'Pause' : 'Start'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setRunning(false);
+            setSeconds(mode === 'countdown' ? (Number(countdownMin) || 15) * 60 : 0);
+          }}
+          className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
+        >
+          Reset
+        </button>
+      </div>
     </div>
   );
 }

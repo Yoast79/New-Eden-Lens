@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
   Ban,
+  Clock,
   Compass,
   Copy,
   FolderOpen,
@@ -87,6 +88,20 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
   const [savedDrawerOpen, setSavedDrawerOpen] = useState(false);
   const [savePopupOpen, setSavePopupOpen] = useState(false);
   const [showTruesec, setShowTruesec] = useState(false);
+  const [etaModalOpen, setEtaModalOpen] = useState(false);
+  const [etaAlignSec, setEtaAlignSec] = useState(() => localStorage.getItem('eveLens:etaAlignSec') ?? '4.5');
+  const [etaWarpSpeed, setEtaWarpSpeed] = useState(() => localStorage.getItem('eveLens:etaWarpSpeed') ?? '3.0');
+  const [etaAutopilot, setEtaAutopilot] = useState(() => localStorage.getItem('eveLens:etaAutopilot') === 'true');
+  const [gpsFollow, setGpsFollow] = useState<boolean>(
+    () => localStorage.getItem('eveLens:routeGpsFollow') !== 'false'
+  );
+  const [etaResult, setEtaResult] = useState<{
+    totalSeconds: number;
+    totalAu: number;
+    jumpsCount: number;
+    usingGateDb: boolean;
+    legs: Array<{ systemId: number; distAu: number; legSeconds: number }>;
+  } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<
     { kind: 'route' | 'gate'; id: number } | { kind: 'clear' } | null
   >(null);
@@ -98,6 +113,85 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
 
   // Live Chatlog Intel events (< 2 hours)
   const [chatlogEvents, setChatlogEvents] = useState<IntelTrackerAlertEvent[]>([]);
+
+  // Persist ETA settings & auto-calculate ETA when route changes
+  useEffect(() => {
+    localStorage.setItem('eveLens:etaAlignSec', etaAlignSec);
+    localStorage.setItem('eveLens:etaWarpSpeed', etaWarpSpeed);
+    localStorage.setItem('eveLens:etaAutopilot', String(etaAutopilot));
+  }, [etaAlignSec, etaWarpSpeed, etaAutopilot]);
+
+  useEffect(() => {
+    if (!route || route.jumps.length < 2) {
+      setEtaResult(null);
+      return;
+    }
+    let cancelled = false;
+    void window.eveLens.nav
+      .calculateRouteEta({
+        systemIds: route.jumps.map((j) => j.solarSystemId),
+        alignTimeSec: Number(etaAlignSec) || 4.5,
+        warpSpeedAuPerSec: Number(etaWarpSpeed) || 3.0,
+        autopilot: etaAutopilot
+      })
+      .then((res) => {
+        if (!cancelled) setEtaResult(res);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [route, etaAlignSec, etaWarpSpeed, etaAutopilot]);
+
+  // Keep ESI system kills (last hour) up to date on mount and every 5 minutes
+  useEffect(() => {
+    void window.eveLens.nav.syncSystemActivity().catch(() => {});
+    const timer = window.setInterval(() => {
+      void window.eveLens.nav.syncSystemActivity().catch(() => {});
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Persist GPS follow setting
+  useEffect(() => {
+    localStorage.setItem('eveLens:routeGpsFollow', String(gpsFollow));
+  }, [gpsFollow]);
+
+  // Live location tracker: remove entered system from route, handle diversions & loops safely
+  const lastSeenSystemIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!gpsFollow || !activeCharacterId || !route || route.jumps.length === 0) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const loc = await window.eveLens.esi.request<{ solar_system_id: number }>(
+          `/characters/${activeCharacterId}/location`,
+          { characterId: activeCharacterId }
+        );
+        if (cancelled || !loc?.solar_system_id) return;
+        const sysId = loc.solar_system_id;
+        if (sysId === lastSeenSystemIdRef.current) return;
+        lastSeenSystemIdRef.current = sysId;
+
+        const matchIdx = route.jumps.findIndex((j) => j.solarSystemId === sysId);
+        if (matchIdx === -1) return; // Diverted off-route: keep route intact
+
+        const remaining = route.jumps.slice(matchIdx + 1);
+        setRoute({
+          ...route,
+          jumps: remaining,
+          totalJumps: Math.max(0, remaining.length - 1)
+        });
+      } catch {
+        // ignore transient ESI location errors
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 10_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [gpsFollow, activeCharacterId, route, setRoute]);
 
   const loadSavedAndGates = useCallback(async () => {
     const [routesList, gatesList] = await Promise.all([
@@ -490,7 +584,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border pb-2">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
               <Compass className="h-4 w-4 text-eve-accent" />
-              New Eden Route Matrix
+              Route Planner
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -527,7 +621,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 }`}
               >
                 <FolderOpen className="h-3 w-3 text-eve-accent" />
-                Saved ({savedRoutes.length})
+                Saved Routes ({savedRoutes.length})
               </button>
             </div>
           </div>
@@ -1121,14 +1215,57 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               </button>
             )}
             {route && route.jumps.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete({ kind: 'clear' })}
-                className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/10 px-2 py-0.5 text-[11px] text-eve-danger hover:bg-eve-danger/20"
-              >
-                <Trash2 className="h-3 w-3" />
-                Clear Route
-              </button>
+              <>
+                {etaResult && (
+                  <span className="inline-flex items-center gap-2 border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-muted">
+                    <span>
+                      ETA:{' '}
+                      <strong className="num-mono text-eve-accent">
+                        {(() => {
+                          const h = Math.floor(etaResult.totalSeconds / 3600);
+                          const m = Math.floor((etaResult.totalSeconds % 3600) / 60);
+                          const s = etaResult.totalSeconds % 60;
+                          if (h > 0) return `${h}h ${m}m ${s}s`;
+                          return m > 0 ? `${m}m ${s}s` : `${s}s`;
+                        })()}
+                      </strong>
+                    </span>
+                    <span className="text-eve-border">|</span>
+                    <span className="num-mono">
+                      Align: {etaAlignSec}s · Warp: {etaWarpSpeed} AU/s
+                    </span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setGpsFollow((v) => !v)}
+                  title={gpsFollow ? 'GPS On: removes visited systems as you travel' : 'GPS Off: keeps full planned route'}
+                  className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[11px] font-semibold ${
+                    gpsFollow
+                      ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                      : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                  }`}
+                >
+                  GPS: {gpsFollow ? 'On' : 'Off'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEtaModalOpen(true)}
+                  title="Edit ETA warp/align settings"
+                  className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                >
+                  <Clock className="h-3 w-3" />
+                  ETA Settings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete({ kind: 'clear' })}
+                  className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/10 px-2 py-0.5 text-[11px] text-eve-danger hover:bg-eve-danger/20"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Clear Route
+                </button>
+              </>
             )}
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-eve-muted hover:text-eve-text">
               <input
@@ -1159,6 +1296,12 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                   <th className="w-14 px-2 py-1.5 text-right">Pods</th>
                   <th className="w-20 px-2 py-1.5 text-right">NPC</th>
                   <th className="px-2 py-1.5">Intel / Warning</th>
+                  {etaResult && (
+                    <>
+                      <th className="w-24 whitespace-nowrap px-2 py-1.5 text-right">ETA (Leg)</th>
+                      <th className="w-24 whitespace-nowrap px-2 py-1.5 text-right">ETA (Total)</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-eve-border/50">
@@ -1298,6 +1441,16 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                               Mentioned in Live Chatlog!
                             </span>
                           )}
+                          {(node.gankWarning || mentionedInChatlog) && (
+                            <button
+                              type="button"
+                              onClick={() => void window.eveLens.app.openExternal(`https://zkillboard.com/system/${node.solarSystemId}/`)}
+                              title={`Open ${node.solarSystemName} on zKillboard`}
+                              className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-accent hover:border-eve-accent/60 hover:bg-eve-elevated"
+                            >
+                              zKill
+                            </button>
+                          )}
                           {node.viaWormhole && (
                             <span className="text-[11px] text-eve-accent">WH: {node.wormholeSource}</span>
                           )}
@@ -1306,6 +1459,35 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                           )}
                         </div>
                       </td>
+                      {etaResult && (
+                        <>
+                          <td className="num-mono whitespace-nowrap px-2 py-1.5 text-right text-eve-muted">
+                            {idx === 0 || !etaResult.legs[idx - 1]
+                              ? '-'
+                              : (() => {
+                                  const s = etaResult.legs[idx - 1].legSeconds;
+                                  const m = Math.floor(s / 60);
+                                  const rem = s % 60;
+                                  return m > 0 ? `+${m}m ${rem}s` : `+${rem}s`;
+                                })()}
+                          </td>
+                          <td className="num-mono whitespace-nowrap px-2 py-1.5 text-right font-semibold text-eve-accent">
+                            {idx === 0 || !etaResult.legs[idx - 1]
+                              ? '-'
+                              : (() => {
+                                  let cumSec = 0;
+                                  for (let k = 0; k < idx; k++) {
+                                    cumSec += etaResult.legs[k]?.legSeconds ?? 0;
+                                  }
+                                  const h = Math.floor(cumSec / 3600);
+                                  const m = Math.floor((cumSec % 3600) / 60);
+                                  const rem = cumSec % 60;
+                                  if (h > 0) return `${h}h ${m}m ${rem}s`;
+                                  return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+                                })()}
+                          </td>
+                        </>
+                      )}
                     </tr>
                   );
                 })}
@@ -1380,6 +1562,123 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent"
               >
                 {editingSavedRoute ? 'Save Changes' : 'Save Route'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ETA Calculator Modal */}
+      {etaModalOpen && route && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-eve-border pb-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-eve-accent">
+                <Clock className="h-3.5 w-3.5" />
+                Route ETA Calculator
+              </span>
+              <button
+                type="button"
+                onClick={() => setEtaModalOpen(false)}
+                className="text-eve-muted hover:text-eve-text"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <label className="block space-y-1">
+                <span className="text-[10px] uppercase text-eve-muted">Align Speed (sec)</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.5"
+                  value={etaAlignSec}
+                  onChange={(e) => setEtaAlignSec(e.target.value)}
+                  className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[10px] uppercase text-eve-muted">Warp Speed (AU/s)</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.5"
+                  value={etaWarpSpeed}
+                  onChange={(e) => setEtaWarpSpeed(e.target.value)}
+                  className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text"
+                />
+              </label>
+            </div>
+
+            <div className="flex items-center gap-3 text-xs text-eve-text">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="etaMode"
+                  checked={!etaAutopilot}
+                  onChange={() => setEtaAutopilot(false)}
+                />
+                Manual Warping
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="etaMode"
+                  checked={etaAutopilot}
+                  onChange={() => setEtaAutopilot(true)}
+                />
+                Autopilot (+15km slowboat/gate)
+              </label>
+            </div>
+
+            {etaResult && (
+              <div className="space-y-1 border border-eve-accent/40 bg-eve-accent-muted/30 p-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-eve-muted">Estimated Travel Time:</span>
+                  <span className="num-mono text-base font-bold text-eve-accent">
+                    {(() => {
+                      const hrs = Math.floor(etaResult.totalSeconds / 3600);
+                      const mins = Math.floor((etaResult.totalSeconds % 3600) / 60);
+                      const secs = etaResult.totalSeconds % 60;
+                      return hrs > 0 ? `${hrs}h ${mins}m ${secs}s` : `${mins}m ${secs}s`;
+                    })()}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-eve-muted">
+                  <span>{etaResult.jumpsCount} jumps • {etaResult.totalAu} AU</span>
+                  <span>{etaResult.usingGateDb ? 'Gate DB Active' : 'Estimated AU'}</span>
+                </div>
+              </div>
+            )}
+
+            <div className="border border-eve-warning/40 bg-eve-warning/10 px-2.5 py-1.5 text-[11px] text-eve-warning">
+              Disclaimer: A lot of factors can influence actual ETA (server ticks, TiDi, gatecamps, bumping, warp-in angles, and manual click delay). This is an estimate only and is not 100% accurate.
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
+              <button
+                type="button"
+                onClick={() => setEtaModalOpen(false)}
+                className="border border-eve-border bg-eve-panel px-3 py-1 text-xs text-eve-muted"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await window.eveLens.nav.calculateRouteEta({
+                    systemIds: route.jumps.map((j) => j.solarSystemId),
+                    alignTimeSec: Number(etaAlignSec) || 4.5,
+                    warpSpeedAuPerSec: Number(etaWarpSpeed) || 3.0,
+                    autopilot: etaAutopilot
+                  });
+                  setEtaResult(res);
+                  setEtaModalOpen(false);
+                }}
+                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent"
+              >
+                Calculate &amp; Show ETA
               </button>
             </div>
           </div>

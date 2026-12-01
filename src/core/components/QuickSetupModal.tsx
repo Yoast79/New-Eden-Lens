@@ -40,7 +40,11 @@ export function QuickSetupModal({ sdeStatus, onSdeUpdated, onClose }: QuickSetup
 
   const handleSelectChatLogDir = async () => {
     const chosen = await window.eveLens.intelTracker.selectLogDir();
-    if (chosen) setChatLogDir(chosen);
+    if (chosen) {
+      setChatLogDir(chosen);
+      localStorage.setItem('eveLens:eveLogsRoot', chosen);
+      window.dispatchEvent(new Event('nel:eve-logs-root'));
+    }
   };
 
   const handleDownloadSde = async () => {

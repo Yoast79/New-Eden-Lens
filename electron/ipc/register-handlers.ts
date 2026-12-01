@@ -633,6 +633,76 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   });
   ipcMain.handle('intelTracker:isRunning', () => deps.intelTrackerService.isRunning());
   ipcMain.handle('intelTracker:getLogDir', () => deps.intelTrackerService.getDefaultLogDir());
+  ipcMain.handle(
+    'intelTracker:readGamelogStats',
+    async (
+      _e,
+      folder: string,
+      sinceMs: number
+    ): Promise<{ maxDealt: number; maxTaken: number; kills: number; bountyIsk: number }> => {
+      let maxDealt = 0;
+      let maxTaken = 0;
+      let kills = 0;
+      let bountyIsk = 0;
+      try {
+        const fs = await import('fs');
+        const path = await import('path');
+        if (!folder || !fs.existsSync(folder)) return { maxDealt, maxTaken, kills, bountyIsk };
+        const files = fs
+          .readdirSync(folder)
+          .filter((f) => f.endsWith('.txt'))
+          .map((f) => ({ name: f, full: path.join(folder, f), mtime: fs.statSync(path.join(folder, f)).mtimeMs }))
+          .filter((f) => f.mtime >= sinceMs - 60_000)
+          .sort((a, b) => b.mtime - a.mtime)
+          .slice(0, 5);
+        for (const file of files) {
+          const content = fs.readFileSync(file.full, 'utf8');
+          const lines = content.split(/\r?\n/);
+          for (const line of lines) {
+            if (!line.includes('(combat)') && !line.includes('(bounty)')) continue;
+            const tsMatch = line.match(/^\[\s*(\d{4})\.(\d{2})\.(\d{2})\s+(\d{2}):(\d{2}):(\d{2})\s*\]/);
+            if (tsMatch) {
+              const lineMs = Date.UTC(
+                Number(tsMatch[1]),
+                Number(tsMatch[2]) - 1,
+                Number(tsMatch[3]),
+                Number(tsMatch[4]),
+                Number(tsMatch[5]),
+                Number(tsMatch[6])
+              );
+              if (lineMs < sinceMs) continue;
+            }
+            const clean = line.replace(/<[^>]+>/g, '');
+            const toMatch = clean.match(/(\d+)\s+to\s+/i);
+            if (toMatch) {
+              const dmg = parseInt(toMatch[1], 10);
+              if (dmg > maxDealt) maxDealt = dmg;
+            }
+            const fromMatch = clean.match(/(\d+)\s+from\s+/i);
+            if (fromMatch) {
+              const dmg = parseInt(fromMatch[1], 10);
+              if (dmg > maxTaken) maxTaken = dmg;
+            }
+            if (line.includes('(bounty)')) {
+              const iskMatch = clean.match(/([\d.,]+)\s*ISK/i);
+              if (iskMatch) {
+                const raw = iskMatch[1].replace(/[.,]\d{2}$/, '').replace(/[.,]/g, '');
+                const amt = parseInt(raw, 10);
+                if (Number.isFinite(amt)) bountyIsk += amt;
+              }
+            }
+            if (line.includes('(bounty)') || /destroys/i.test(clean)) {
+              kills += 1;
+            }
+          }
+        }
+      } catch {
+        // ignore read errors
+      }
+      return { maxDealt, maxTaken, kills, bountyIsk };
+    }
+  );
+
   ipcMain.handle('intelTracker:selectLogDir', async () => {
     const win = deps.getMainWindow();
     const picker = await dialog.showOpenDialog(win ?? undefined!, {
@@ -761,6 +831,23 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   );
   ipcMain.handle('nav:findRoute', (_e, req: RouteFindRequest) =>
     deps.navigationService.findRoute(req)
+  );
+  ipcMain.handle(
+    'nav:calculateRouteEta',
+    (
+      _e,
+      req: {
+        systemIds: number[];
+        alignTimeSec: number;
+        warpSpeedAuPerSec: number;
+        autopilot: boolean;
+      }
+    ) => deps.navigationService.calculateRouteEta(req)
+  );
+  ipcMain.handle(
+    'nav:findCynoSystems',
+    (_e, req: { originSystemId: number; maxRangeLy: number }) =>
+      deps.navigationService.findCynoSystems(req)
   );
   ipcMain.handle(
     'nav:resolveRouteShareCode',

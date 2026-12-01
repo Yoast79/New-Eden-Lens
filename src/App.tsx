@@ -10,6 +10,8 @@ import { ModuleErrorBoundary } from './core/components/ModuleErrorBoundary';
 import { AccountManagerModal } from './core/components/AccountManagerModal';
 import { DonationModal } from './core/components/DonationModal';
 import { HelpModal } from './core/components/HelpModal';
+import { ModuleHelpModal } from './core/components/ModuleHelpModal';
+import { MotdModal } from './core/components/MotdModal';
 import { ModuleManagerModal } from './core/components/ModuleManagerModal';
 import { NeocomSidebar } from './core/components/NeocomSidebar';
 import { NewEdenLensLogo } from './core/components/NewEdenLensLogo';
@@ -31,6 +33,7 @@ function LensWorkspace() {
   const [quickSetupOpen, setQuickSetupOpen] = useState(false);
   const [quickSetupAutoChecked, setQuickSetupAutoChecked] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [moduleHelpOpen, setModuleHelpOpen] = useState(false);
   const [donateOpen, setDonateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sdeStatus, setSdeStatus] = useState<SdeStatusSnapshot | null>(null);
@@ -161,6 +164,7 @@ function LensWorkspace() {
         <TopBar
           esiStatus={esiStatus}
           onOpenAccountManager={() => setAccountManagerOpen(true)}
+          onOpenModuleHelp={() => setModuleHelpOpen(true)}
         />
 
         {/* Scope guard banner if active character lacks required scopes */}
@@ -230,6 +234,14 @@ function LensWorkspace() {
       {accountManagerOpen && <AccountManagerModal onClose={() => setAccountManagerOpen(false)} />}
       {moduleManagerOpen && <ModuleManagerModal onClose={() => setModuleManagerOpen(false)} />}
       {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
+      <MotdModal />
+      {moduleHelpOpen && activeModule && (
+        <ModuleHelpModal
+          moduleId={activeModule.definition.id}
+          moduleName={activeModule.definition.name}
+          onClose={() => setModuleHelpOpen(false)}
+        />
+      )}
       {donateOpen && <DonationModal onClose={() => setDonateOpen(false)} />}
       {quickSetupOpen && (
         <QuickSetupModal

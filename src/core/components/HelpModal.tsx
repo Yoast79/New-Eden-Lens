@@ -1,100 +1,10 @@
-import { useState } from 'react';
-import { BookOpen, Bug, Globe, Lightbulb, MessageSquare, ShieldCheck, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BookOpen, Bug, Download, Globe, Lightbulb, MessageSquare, ShieldCheck, X } from 'lucide-react';
 import { MODULE_REGISTRY } from '@/modules/registry';
+import { MODULE_HELP } from './ModuleHelpModal';
+import { checkLatestVersion } from '../utils/versionCheck';
 
 export const APP_VERSION = 'v0.6.5';
-
-const MODULE_TUTORIALS: Record<string, string[]> = {
-  'item-evaluator': [
-    'Open your EVE Hangar, Cargo, or Contract window, select items, and press Ctrl+C.',
-    'Click Paste & Appraise (or press Ctrl+V anywhere in New Eden Lens) or Clear to reset.',
-    'Switch between Jita, Amarr, Dodixie, Rens, and Hek to compare Buy, Sell, Split, and total hauling m³.'
-  ],
-  'skill-planner': [
-    'Skill Monitor & Queue: View your active skill queue with live countdown timers, completion dates, trained/untrained skills, attributes, and active implants.',
-    'Skill & Injector Planner: Search any ship, module, or skill (or paste an EFT fit) to calculate missing SP, training times, and Large/Small Skill Injectors.',
-    'SP Farming (WIP): Future home for multi-character Skill Extractor profit and Omega/PLEX break-even tracking.'
-  ],
-  'tactical-map': [
-    'Tactical Map: Zoom out for all of New Eden with region borders and Pochven, switch overlays (Security, Kills, Jumps, Sov), and right-click systems to Set Destination or mark notes.',
-    'Route Planner: Pick Origin & Destination (or paste an EVE route), optimize by Shortest, Highsec, Avoid Low/Null, or Most Dangerous, and push Waypoints to EVE Autopilot (requires esi-ui.write_waypoint.v1).',
-    'Thera / Turnur: Browse live EVE-Scout wormhole connections with Posted age, TTL (Time To Live), ship size limits, jump distances, and one-click Dest.'
-  ],
-  'local-intel': [
-    'Copy your D-Scan (Ctrl+A then Ctrl+C) or Local Chat pilot list and paste into New Eden Lens.',
-    'D-Scan hulls are grouped by class (Capitals, Recon/Cyno, Logistics, Tackle, Frigates–Battleships, Mining, Haulers).',
-    'Local pilots read your in-game Character/Corp/Alliance standings via ESI; click a pilot name to open their public killboard profile or click Set to add a custom standing/note.'
-  ],
-  'intel-tracker': [
-    'Live Chatlog Intel watches your local EVE Chatlogs folder (select a custom folder anytime) in real time.',
-    'Create multiple alert trackers with custom channels, keywords, per-alert sounds, and range sources.',
-    'Turned-off trackers minimize into a stack below active trackers so you can re-enable them anytime.'
-  ],
-  'market-tracker': [
-    'Item Appraisal: Paste EVE hangar, cargo, or contract items (Ctrl+V) to appraise Buy, Sell, Split, and hauling m³ across major trade hubs.',
-    'Market & Investments: Inspect 60-day price history, daily trade velocity, and log personal buy/sell investments.',
-    'Active Orders & Contracts: Track buy/sell orders (red = undercut/overbid, green = top price) and Active/Contract History (requires esi-markets.read_character_orders.v1 & esi-contracts.read_character_contracts.v1).',
-    'LP Conversion: Compare ISK/LP offers across NPC corporations with active LP stores (optional esi-characters.read_loyalty.v1 for pilot balances).'
-  ],
-  killboard: [
-    'Live Killboard: Real-time zKillboard stream filtered by your Tracker Groups. Click the lookup icon on any ship, pilot, or system to jump straight to Killboard Lookup, or click a row to open on zKillboard.',
-    'Killboard Lookup: Lazy-search any Character, Corporation, Alliance, Ship, or System, filter All/Kills/Losses, open on zKillboard, or click Add to Tracker to watch that entity live.'
-  ],
-  'structure-timers': [
-    'Sync owned corporation structures via ESI to track low fuel (< 7 days) and vulnerability/reinforce timers.',
-    'Add manual war-target structures with Shield, Armor, Hull, or Anchoring timers and click Set Dest to route directly.'
-  ],
-  'ship-fitter': [
-    'Import an EFT fit, sync saved fittings from ESI, or build a fit from scratch using the circular EVE-style fitting ring.',
-    'Simulate active implants and switch skill calculation between Selected Pilot, All Level 0, or All Level 1–5.'
-  ],
-  'fleet-planner': [
-    'Create a fleet composition with name & description, then add saved ship fits with role labels (FC, DPS, Logi, Miner, Tackle, etc.).'
-  ],
-  'assets-browser': [
-    'Sync ESI assets for the Active Pilot or switch to All Characters for a complete searchable inventory.',
-    'View specific ship/container, NPC station, and Upwell structure locations with estimated ISK values and one-click Set Dest.'
-  ],
-  'pilot-analytics': [
-    'Character Tab: Select a pilot (or All Characters) to view wallet + asset net worth history, ISK/hr/24h/7d KPIs, Top Asset, Top Ship, Jump Clone stations, active implants, and live cooldowns.',
-    'Corporation & Alliance Tabs: Inspect your active character’s Corporation (logo, ticker, tax rate, CEO, home station, member count, and accessible corp wallets) and Alliance details.'
-  ],
-  mail: [
-    'Inbox & Multi-Pilot View: Read EVE Mail for the active character or switch to All Registered Characters. A red dot on the Mail icon alerts you whenever unread mails are waiting.',
-    'Compose, Reply & Manage: Send new EVE Mail to characters, corporations, alliances, or mailing lists, reply directly, toggle read/unread status, or delete messages.'
-  ],
-  'wormhole-mapper': [
-    'Auto-tracks your active character across J-space wormholes (including the K-space entry and exit portals).',
-    'Toggle Eveeye-style node details (Class, Effect, Statics, Sigs, Pilots), paste Cosmic Signatures, or click Clear Chain to start fresh.'
-  ],
-  'sp-farming': [
-    'Work In Progress: Will track multi-character 5.5M+ SP thresholds, Skill Extractor timers, and Omega/PLEX break-even profit.'
-  ],
-  'planetary-interaction': [
-    'Colonies & Timers: Sync active planetary colonies across one or all registered characters to monitor live extractor expiration countdowns, hourly extraction rates, Launchpad/Storage fill bars, and one-click Set Dest.',
-    'P1–P4 Profit Calculator: Compare live profit/day, customs office (POCO) import/export taxes, and margins across all P1–P4 schematics by trade hub, and click any commodity to inspect its full production chain.',
-    'Planet Guide: Reference all 8 EVE planet types, their raw P0 resources, and which P2 commodities can be produced on a single planet.'
-  ],
-  'mining-tracker': [
-    'Mining Ledger: Sync your character mining ledger via ESI (requires esi-industry.read_character_mining.v1) to view mined ores, compressed ore values, and reprocessed mineral values.',
-    'Yield & Fleet Split: Estimate real-time ISK/hour and m³/hour per barge or exhumer, compare raw vs compressed vs reprocessed yields, and calculate fleet payout splits.'
-  ],
-  'industry-calculator': [
-    'Crafting Calculator: Search any blueprint/product, configure ME/TE, Structure, Rig, Facility Tax, Market Hub, and Industry Implants (auto-detected from your pilot or simulated).',
-    'Route Optimizer: Switch between Cheapest, Fastest, or Custom per-item Craft/Buy and Mine/Buy switches (green highlights the active method), optionally deduct owned assets (Use Own Materials), and export Shopping (Multibuy), Gathering, Craft Queue, and Missing Blueprints.',
-    'Blueprint Browser & Active Jobs: Search owned BPOs/BPCs across all characters with Maxed (10/20) vs Can Improve indicators, Set Dest, Load in Calc, and live industry job countdown timers.'
-  ],
-  'lp-conversion': [
-    'Pick a popular NPC corporation or type in Search LP Store (fuzzy matching only shows NPC corporations with active LP stores).',
-    'Compare Instant Buy vs. Sell Order ISK/LP across trade hubs, including ISK fees and required trade-in item costs.',
-    'Requires optional scope esi-characters.read_loyalty.v1 to display your pilot LP balances (click Update Scopes in Accounts & Pilots).'
-  ],
-  'thera-turnur': [
-    'Browse live Thera and Turnur wormhole connections from EVE-Scout with Posted age, TTL (Time To Live), max ship size, and space class filters.',
-    'Set your origin system (or quick-pick Jita, Amarr, Dodixie, Rens, Hek) and sort by jump distance or TTL.',
-    'Click Dest to set your EVE Autopilot destination (requires esi-ui.write_waypoint.v1).'
-  ]
-};
 
 export function HelpModal({ onClose }: { onClose: () => void }) {
   const [activeTab, setActiveTab] = useState<'walkthroughs' | 'disclaimers'>('walkthroughs');
@@ -106,9 +16,19 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
   const [fbMessage, setFbMessage] = useState('');
   const [fbIncludeLogs, setFbIncludeLogs] = useState(true);
   const [fbSending, setFbSending] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<{
+    hasUpdate: boolean;
+    latestVersion: string | null;
+    downloadUrl: string;
+  } | null>(null);
+
+  useEffect(() => {
+    void checkLatestVersion().then(setUpdateInfo);
+  }, []);
 
   const selectedMod = MODULE_REGISTRY.find((m) => m.id === selectedId);
-  const steps = MODULE_TUTORIALS[selectedId] ?? [];
+  const helpEntry = MODULE_HELP[selectedId];
+  const steps = helpEntry?.steps ?? [];
 
   const handleOpenFeedback = (kind: 'bug' | 'feature') => {
     setFeedbackKind((prev) => (prev === kind ? null : kind));
@@ -193,6 +113,16 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {updateInfo?.hasUpdate && (
+              <button
+                type="button"
+                onClick={() => void window.eveLens.app.openExternal(updateInfo.downloadUrl)}
+                className="inline-flex items-center gap-1 border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30"
+              >
+                <Download className="h-3 w-3" />
+                Download New Version ({updateInfo.latestVersion})
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void window.eveLens.app.openExternal('https://new-eden-lens.com')}
@@ -355,7 +285,9 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
               <div className="space-y-3">
                 <div>
                   <div className="text-sm font-bold text-eve-text">{selectedMod?.name}</div>
-                  <p className="mt-1 text-xs text-eve-muted">{selectedMod?.description}</p>
+                  <p className="mt-1 text-xs text-eve-muted">
+                    {helpEntry?.summary ?? selectedMod?.description}
+                  </p>
                 </div>
 
                 <div className="border border-eve-border bg-eve-bg/60 p-3">

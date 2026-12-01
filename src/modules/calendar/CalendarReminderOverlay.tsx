@@ -24,14 +24,19 @@ export function CalendarReminderOverlay() {
         if (cfg.inAppPopupEnabled) {
           setShowNesPopup(true);
         }
-        if (cfg.desktopEnabled) {
-          void window.eveLens.app.notify(
-            'Weekly Free Skill Points (NES)',
-            'Your weekly free Skill Points are ready to claim in the New Eden Store!'
-          );
-        }
-        if (cfg.soundEnabled) {
-          playMailNotificationSound('crystal-note', 0.5);
+        const weekStamp = new Date().toISOString().slice(0, 10);
+        const alreadyPinged = localStorage.getItem('eveLens:nesDesktopNotifiedDate') === weekStamp;
+        if (!alreadyPinged) {
+          localStorage.setItem('eveLens:nesDesktopNotifiedDate', weekStamp);
+          if (cfg.desktopEnabled) {
+            void window.eveLens.app.notify(
+              'Weekly Free Skill Points (NES)',
+              'Your weekly free Skill Points are ready to claim in the New Eden Store!'
+            );
+          }
+          if (cfg.soundEnabled) {
+            playMailNotificationSound('crystal-note', 0.5);
+          }
         }
       }
 

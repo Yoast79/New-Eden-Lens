@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClipboardPaste, Clock, Cpu, GraduationCap, Search, Syringe } from 'lucide-react';
 import type { InvTypeRow } from '@shared/types/esi';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import type { ModuleProps } from '@shared/types/module';
 import type {
   CharacterAttributesDto,
@@ -18,6 +19,12 @@ import {
 } from './injectorMath';
 
 export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) setSelectedCharId(activeCharacterId);
+  }, [activeCharacterId, selectedCharId]);
+  const targetCharId = selectedCharId ?? activeCharacterId;
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<InvTypeRow[]>([]);
   const [eftText, setEftText] = useState('');
@@ -56,20 +63,20 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
 
   // Sync character SP & attributes when character changes
   useEffect(() => {
-    if (activeCharacterId === null) {
+    if (targetCharId === null) {
       setImplants([]);
       return;
     }
     void (async () => {
       const [skillsRes, attrRes] = await Promise.all([
-        window.eveLens.db.getCharacterSkills(activeCharacterId),
-        window.eveLens.skills.syncAttributesAndImplants(activeCharacterId).catch(() => null)
+        window.eveLens.db.getCharacterSkills(targetCharId),
+        window.eveLens.skills.syncAttributesAndImplants(targetCharId).catch(() => null)
       ]);
       if (skillsRes.totalSp > 0) setCurrentTotalSp(skillsRes.totalSp);
       if (attrRes?.attributes) setAttributes(attrRes.attributes);
       if (attrRes?.implants) setImplants(attrRes.implants);
     })();
-  }, [activeCharacterId]);
+  }, [targetCharId]);
 
   const analyzeEft = useCallback(
     async (raw: string) => {
@@ -90,7 +97,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
         setLoading(false);
       }
     },
-    [activeCharacterId]
+    [targetCharId]
   );
 
   useEffect(() => {
@@ -148,6 +155,17 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
               <GraduationCap className="h-4 w-4 text-eve-accent" />
               Target Ship, Skill, or EFT Fit
+              <select
+                value={targetCharId ?? ''}
+                onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
+                className="ml-2 border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] font-normal normal-case text-eve-text"
+              >
+                {characters.map((c) => (
+                  <option key={c.characterId} value={c.characterId}>
+                    {c.characterName}
+                  </option>
+                ))}
+              </select>
             </div>
             <button
               type="button"
@@ -170,7 +188,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 type="text"
                 value={searchQuery}
                 onChange={(e) => void handleSearch(e.target.value)}
-                placeholder="Search Ship, Module, or Skill in SDE..."
+                placeholder="Search Ship, Module or Skill"
                 className="w-full border border-eve-border bg-eve-bg py-1.5 pl-8 pr-3 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
               />
             </div>
@@ -209,7 +227,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
             rows={3}
             value={eftText}
             onChange={(e) => setEftText(e.target.value)}
-            placeholder="[Gila, Abyssal]&#10;Drone Damage Amplifier II&#10;..."
+            placeholder="Paste an EFT fit or module here"
             className="w-full resize-none border border-eve-border bg-eve-bg p-2 font-mono text-xs text-eve-text focus:border-eve-accent focus:outline-none"
           />
           <button

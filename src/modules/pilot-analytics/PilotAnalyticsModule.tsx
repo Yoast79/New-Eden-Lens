@@ -29,12 +29,13 @@ import {
 } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import type { CorpAllianceDetailDto, PilotAnalyticsDto } from '@shared/types/modules-data';
+import { AllPilotsOverviewTab } from './AllPilotsOverviewTab';
 import { EveIcon } from '@/core/components/EveIcon';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatIsk } from '@/core/utils/format';
 
-type CharInfoTab = 'character' | 'all' | 'corporation' | 'alliance';
+type CharInfoTab = 'character' | 'all' | 'overview' | 'corporation' | 'alliance';
 type Timeframe = '24h' | '7d' | '30d' | '90d' | 'all';
 
 interface MetricSpec {
@@ -101,8 +102,10 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
   }, [queryCharId, selectedCharId, activeCharacterId]);
 
   useEffect(() => {
-    void loadAnalytics();
-  }, [loadAnalytics]);
+    if (activeTab === 'corporation' || activeTab === 'alliance') {
+      if (!orgData) void loadAnalytics();
+    }
+  }, [activeTab, orgData, loadAnalytics]);
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -411,6 +414,7 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
             {[
               { id: 'character', label: 'Character', icon: User },
               { id: 'all', label: 'All Characters', icon: Users },
+              { id: 'overview', label: 'All Pilots Overview', icon: Users },
               { id: 'corporation', label: 'Corporation', icon: Building2 },
               { id: 'alliance', label: 'Alliance', icon: Globe }
             ].map((t) => {
@@ -475,6 +479,20 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
             />
           </div>
           <div className="num-mono text-[11px] text-eve-muted">{loadProgress}%</div>
+        </div>
+      ) : (activeTab === 'character' || activeTab === 'all') && !data ? (
+        <div className="photon-panel flex flex-1 flex-col items-center justify-center gap-3 p-10">
+          <div className="text-xs text-eve-muted">
+            Click Load Data to fetch wallet, asset, and activity statistics.
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadAnalytics()}
+            className="inline-flex items-center gap-2 border border-eve-accent/60 bg-eve-accent-muted px-4 py-2 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Load Data
+          </button>
         </div>
       ) : (
         <>
@@ -680,6 +698,8 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
           )}
         </>
       )}
+
+      {activeTab === 'overview' && <AllPilotsOverviewTab />}
 
       {activeTab === 'corporation' && (
         <div className="flex flex-col gap-3 text-xs">

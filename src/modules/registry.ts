@@ -11,6 +11,7 @@ import { skillPlannerModule } from './skill-planner';
 import { structureTimersModule } from './structure-timers';
 import { tacticalMapModule } from './tactical-map';
 import { miningTrackerModule } from './mining-tracker';
+import { farmingTrackerModule } from './farming-tracker';
 import { industryCalculatorModule } from './industry-calculator';
 import { mailModule } from './mail';
 import { planetaryInteractionModule } from './planetary-interaction';
@@ -24,7 +25,8 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = Object.freeze([
   killboardModule,            // 4. Killboard
   standingsModule,            // 5. Standings
   skillPlannerModule,         // 6. Skills & Training
-  marketTrackerModule,        // 7. Finance
+  marketTrackerModule,
+  farmingTrackerModule,        // 7. Finance
   pilotAnalyticsModule,       // 8. Statistics
   mailModule,                 // 9. Eve Mail
   calendarModule,             // 10. Calendar

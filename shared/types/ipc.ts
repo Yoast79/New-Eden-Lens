@@ -392,6 +392,10 @@ export interface ElectronBridgeApi {
     isRunning: () => Promise<boolean>;
     getLogDir: () => Promise<string>;
     selectLogDir: () => Promise<string | null>;
+    readGamelogStats: (
+      folder: string,
+      sinceMs: number
+    ) => Promise<{ maxDealt: number; maxTaken: number; kills: number; bountyIsk: number }>;
     setNotifyEnabled: (enabled: boolean) => Promise<void>;
     setMaxJumps: (jumps: number) => Promise<void>;
     setWatches: (watches: string[]) => Promise<void>;
@@ -464,6 +468,28 @@ export interface ElectronBridgeApi {
       addToBeginning?: boolean
     ) => Promise<void>;
     findRoute: (req: RouteFindRequest) => Promise<RouteResultDto>;
+    calculateRouteEta: (req: {
+      systemIds: number[];
+      alignTimeSec: number;
+      warpSpeedAuPerSec: number;
+      autopilot: boolean;
+    }) => Promise<{
+      totalSeconds: number;
+      totalAu: number;
+      jumpsCount: number;
+      usingGateDb: boolean;
+      legs: Array<{ systemId: number; distAu: number; legSeconds: number }>;
+    }>;
+    findCynoSystems: (req: { originSystemId: number; maxRangeLy: number }) => Promise<
+      Array<{
+        solarSystemId: number;
+        solarSystemName: string;
+        regionId: number;
+        regionName: string;
+        security: number;
+        distanceLy: number;
+      }>
+    >;
     resolveRouteShareCode: (input: {
       shareCode?: string;
       systemNames?: string[];

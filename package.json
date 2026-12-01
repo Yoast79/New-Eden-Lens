@@ -18,7 +18,8 @@
     "lucide-react": "^0.487.0",
     "recharts": "^2.15.2",
     "seek-bzip": "^1.0.6",
-    "sql.js": "^1.13.0"
+    "sql.js": "^1.13.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@electron-toolkit/preload": "^3.0.1",
@@ -27,6 +28,7 @@
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@types/sql.js": "^1.4.9",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.21",
     "electron": "^35.0.2",

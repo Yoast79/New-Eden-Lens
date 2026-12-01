@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import type {
   FleetMemberLocationDto,
   JumpGateRow,
@@ -939,6 +941,194 @@ export class NavigationService {
         };
       })
       .sort((a, b) => b.security - a.security || a.solarSystemName.localeCompare(b.solarSystemName));
+  }
+
+  private gateDbCache: Record<
+    string,
+    { distances?: Record<string, { from_system_id: number; to_system_id: number; distance_au: number }> }
+  > | null = null;
+
+  private loadGateDb(): Record<
+    string,
+    { distances?: Record<string, { from_system_id: number; to_system_id: number; distance_au: number }> }
+  > | null {
+    if (this.gateDbCache !== null) return this.gateDbCache;
+    const candidates = [
+      path.join(__dirname, '..', 'data', 'gate_distances.json'),
+      path.join(process.cwd(), 'electron', 'data', 'gate_distances.json')
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(p, 'utf8')) as {
+            systems?: Record<
+              string,
+              { distances?: Record<string, { from_system_id: number; to_system_id: number; distance_au: number }> }
+            >;
+          };
+          if (parsed.systems) {
+            this.gateDbCache = parsed.systems;
+            return this.gateDbCache;
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return null;
+  }
+
+  calculateRouteEta(req: {
+    systemIds: number[];
+    alignTimeSec: number;
+    warpSpeedAuPerSec: number;
+    autopilot: boolean;
+  }): {
+    totalSeconds: number;
+    totalAu: number;
+    jumpsCount: number;
+    usingGateDb: boolean;
+    legs: Array<{ systemId: number; distAu: number; legSeconds: number }>;
+  } {
+    const ids = req.systemIds ?? [];
+    if (ids.length < 2) {
+      return { totalSeconds: 0, totalAu: 0, jumpsCount: 0, usingGateDb: false, legs: [] };
+    }
+    const gateDb = this.loadGateDb();
+    const usingGateDb = gateDb !== null;
+    const warpSpeed = Math.max(0.5, req.warpSpeedAuPerSec || 3);
+    const align = Math.max(0.5, req.alignTimeSec || 5);
+    const gateTransitionSec = 8;
+    const warpSpoolSec = 1.5;
+    const manualInputDelaySec = req.autopilot ? 0 : 2.0;
+    const autopilotSlowboatSec = req.autopilot ? 45 : 0;
+
+    // EVE warp acceleration/deceleration rates
+    const kAccel = warpSpeed;
+    const kDecel = Math.min(warpSpeed / 3, 2.0);
+    const dAccel = warpSpeed / (2 * kAccel); // 0.5 AU
+    const dDecel = warpSpeed / (2 * kDecel);
+
+    let totalSeconds = 0;
+    let totalAu = 0;
+    const jumpsCount = ids.length - 1;
+    const legs: Array<{ systemId: number; distAu: number; legSeconds: number }> = [];
+
+    for (let i = 0; i < jumpsCount; i++) {
+      let distAu = 25;
+      if (i > 0 && gateDb) {
+        const sysEntry = gateDb[String(ids[i])];
+        if (sysEntry?.distances) {
+          const prevId = ids[i - 1];
+          const nextId = ids[i + 1];
+          const match = Object.values(sysEntry.distances).find(
+            (d) => d.from_system_id === prevId && d.to_system_id === nextId
+          );
+          if (match) distAu = Math.max(0.1, match.distance_au);
+        }
+      } else if (i === 0) {
+        distAu = 15;
+      }
+
+      totalAu += distAu;
+
+      let warpTime: number;
+      if (distAu <= dAccel + dDecel) {
+        // Short jump: never reaches full warp speed
+        const vPeak = Math.sqrt((2 * distAu * kAccel * kDecel) / (kAccel + kDecel));
+        warpTime = warpSpoolSec + vPeak / kAccel + vPeak / kDecel;
+      } else {
+        const cruiseDist = distAu - dAccel - dDecel;
+        warpTime = warpSpoolSec + warpSpeed / kAccel + cruiseDist / warpSpeed + warpSpeed / kDecel;
+      }
+
+      const legSeconds = Math.round(
+        align + warpTime + gateTransitionSec + manualInputDelaySec + autopilotSlowboatSec
+      );
+      totalSeconds += legSeconds;
+      legs.push({
+        systemId: ids[i + 1],
+        distAu: Number(distAu.toFixed(2)),
+        legSeconds
+      });
+    }
+
+    return {
+      totalSeconds: Math.round(totalSeconds),
+      totalAu: Number(totalAu.toFixed(2)),
+      jumpsCount,
+      usingGateDb,
+      legs
+    };
+  }
+
+  findCynoSystems(req: {
+    originSystemId: number;
+    maxRangeLy: number;
+  }): Array<{
+    solarSystemId: number;
+    solarSystemName: string;
+    regionId: number;
+    regionName: string;
+    security: number;
+    distanceLy: number;
+  }> {
+    const origin = this.db.get<{ x: number; y: number; z: number }>(
+      'SELECT x, y, z FROM sde_solar_systems WHERE solar_system_id = ?',
+      [req.originSystemId]
+    );
+    if (!origin) return [];
+
+    const LY_IN_METERS = 9_460_730_472_580_800;
+    const rows = this.db.all<{
+      solarSystemId: number;
+      solarSystemName: string;
+      regionId: number;
+      regionName: string | null;
+      security: number;
+      x: number;
+      y: number;
+      z: number;
+    }>(
+      `SELECT s.solar_system_id AS solarSystemId,
+              s.solar_system_name AS solarSystemName,
+              s.region_id AS regionId,
+              r.region_name AS regionName,
+              s.security AS security,
+              s.x AS x, s.y AS y, s.z AS z
+       FROM sde_solar_systems s
+       LEFT JOIN sde_regions r ON r.region_id = s.region_id
+       WHERE s.region_id < 11000000
+         AND s.region_id != 10000070
+         AND s.security < 0.45
+         AND s.solar_system_id != ?`,
+      [req.originSystemId]
+    );
+
+    const results: Array<{
+      solarSystemId: number;
+      solarSystemName: string;
+      regionId: number;
+      regionName: string;
+      security: number;
+      distanceLy: number;
+    }> = [];
+
+    for (const r of rows) {
+      const distLy = Math.hypot(r.x - origin.x, r.y - origin.y, r.z - origin.z) / LY_IN_METERS;
+      if (distLy <= req.maxRangeLy) {
+        results.push({
+          solarSystemId: r.solarSystemId,
+          solarSystemName: r.solarSystemName,
+          regionId: r.regionId,
+          regionName: r.regionName ?? `Region ${r.regionId}`,
+          security: r.security,
+          distanceLy: Number(distLy.toFixed(2))
+        });
+      }
+    }
+
+    return results.sort((a, b) => a.distanceLy - b.distanceLy);
   }
 }
 

@@ -227,6 +227,8 @@ const bridgeApi: ElectronBridgeApi = {
     isRunning: () => ipcRenderer.invoke('intelTracker:isRunning'),
     getLogDir: () => ipcRenderer.invoke('intelTracker:getLogDir'),
     selectLogDir: () => ipcRenderer.invoke('intelTracker:selectLogDir'),
+    readGamelogStats: (folder: string, sinceMs: number) =>
+      ipcRenderer.invoke('intelTracker:readGamelogStats', folder, sinceMs),
     setNotifyEnabled: (enabled) => ipcRenderer.invoke('intelTracker:setNotifyEnabled', enabled),
     setMaxJumps: (jumps) => ipcRenderer.invoke('intelTracker:setMaxJumps', jumps),
     setWatches: (watches) => ipcRenderer.invoke('intelTracker:setWatches', watches),
@@ -297,6 +299,8 @@ const bridgeApi: ElectronBridgeApi = {
         addToBeginning
       ),
     findRoute: (req) => ipcRenderer.invoke('nav:findRoute', req),
+    calculateRouteEta: (req) => ipcRenderer.invoke('nav:calculateRouteEta', req),
+    findCynoSystems: (req) => ipcRenderer.invoke('nav:findCynoSystems', req),
     resolveRouteShareCode: (input) => ipcRenderer.invoke('nav:resolveRouteShareCode', input),
     listJumpGates: () => ipcRenderer.invoke('nav:listJumpGates'),
     importJumpGatesText: (rawText) => ipcRenderer.invoke('nav:importJumpGatesText', rawText),

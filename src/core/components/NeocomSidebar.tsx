@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { checkLatestVersion } from '../utils/versionCheck';
 import {
   ChevronRight,
   Heart,
@@ -61,6 +62,11 @@ export function NeocomSidebar({
   const { settings, updateSettings } = useTheme();
   const [unreadMailCount, setUnreadMailCount] = useState(0);
   const [unreadCommCount, setUnreadCommCount] = useState(0);
+  const [hasAppUpdate, setHasAppUpdate] = useState(false);
+
+  useEffect(() => {
+    void checkLatestVersion().then((res) => setHasAppUpdate(res.hasUpdate));
+  }, []);
   const [notifSettings, setNotifSettings] = useState(() => loadMailNotificationSettings());
   const seenMailIdsRef = useRef<Set<string> | null>(null);
   const seenCommIdsRef = useRef<Set<string> | null>(null);
