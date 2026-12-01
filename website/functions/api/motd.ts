@@ -1,16 +1,17 @@
 import { jsonResponse, type Env } from './_shared';
 
 export const onRequestGet = async (context: { env: Env }): Promise<Response> => {
+  const headers = {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Cache-Control': 'no-store'
+  };
   if (!context.env.LENS_KV) {
-    return jsonResponse({ id: '', title: '', message: '' });
+    return new Response(JSON.stringify({ id: '', title: '', message: '' }), { headers });
   }
   const raw = await context.env.LENS_KV.get('motd:current');
   if (!raw) {
-    return jsonResponse({ id: '', title: '', message: '' });
+    return new Response(JSON.stringify({ id: '', title: '', message: '' }), { headers });
   }
-  try {
-    return jsonResponse(JSON.parse(raw));
-  } catch {
-    return jsonResponse({ id: '', title: '', message: '' });
-  }
+  return new Response(raw, { headers });
 };
