@@ -145,8 +145,10 @@ export const MODULE_HELP: Record<string, ModuleHelpEntry> = {
       'Import, build, and simulate EVE ship fittings with accurate DPS, tank, capacitor, speed, and fitting stats.',
     steps: [
       'Import or Sync Fits: Paste any EFT text fit from your clipboard, or sync your saved fittings straight from EVE.',
-      'Build & Adjust: Use the EVE-style fitting wheel to swap high, mid, low, rig, and subsystem modules, change ammo/charges, and toggle modules between Active, Overheated, and Offline.',
-      'Skill & Implant Simulation: Test how the fit performs using your active pilot skills, or simulate All Level 0 through All Level 5 skills and plugged-in implants.'
+      'Hardware Browser & Hull Restrictions: Browse the EVE-accurate Hardware tree (Top Category -> Module Group -> Size Tier -> Meta Tier), filter by slot or Hull Restrictions, and use the bottom Cargo Search bar to fuzzy-search boosters, implants, and deployables.',
+      'Drag, Drop & Swap: Drag modules between slots to move or swap them without shifting other slots, drag modules or items to Cargo, and drop ammo onto a slot or the ship wheel to load charges.',
+      'Active vs Passive States: Click a module or use its hover Power button to turn it On, Overheated, or Off. Turned-off active modules keep their CPU/PG load, while turned-off passive modules remove their bonuses so you can compare stats.',
+      'Drones & Simulation: Adjust drone quantities with the up/down buttons (capped by drone bandwidth), and test your fit using your active pilot skills or All Level 0–5 with implants.'
     ]
   },
   'fleet-planner': {
@@ -174,9 +176,9 @@ export const MODULE_HELP: Record<string, ModuleHelpEntry> = {
     summary:
       'Track your Ratting, Mission, Incursion, and Abyssal Deadspace sessions with live ISK/hour, loot appraisal, and Hours to 500 PLEX.',
     steps: [
-      'Pick a Mode: Choose Ratting & Missions, Abyssal Deadspace, or Incursions at the top.',
+      'Pick a Mode: Choose Ratting, Missions, Abyssals, or Incursions from the dropdown (in the main view or overlay) before starting.',
       'Start & Name Your Session: Click Start Session, give it a name and optional note, and add bounties or deduct filament costs.',
-      'Loot Box: Copy your cargo contents from EVE (Ctrl+C), paste them into the Loot Box, and click Add to Totals to include the Jita value in your ISK/hour.',
+      'Loot Box & Top 5 Items: Copy your cargo contents from EVE (Ctrl+C), paste them into the Loot Box, and click Add to Totals to include the Jita value in your ISK/hour. Clicking any saved run shows its Top 5 Loot Items.',
       'Hours to 500 PLEX & History: Watch your live Hours to 500 PLEX estimate, income progression chart, and click Stop & Save to keep the session in your history.'
     ]
   },

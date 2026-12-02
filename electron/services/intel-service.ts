@@ -31,6 +31,14 @@ const TACKLE_GROUPS = new Set([
   'Heavy Interdiction Cruiser'
 ]);
 
+function chunkArray<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) {
+    out.push(arr.slice(i, i + size));
+  }
+  return out;
+}
+
 const COMMAND_GROUPS = new Set(['Command Ship', 'Command Destroyer', 'Flag Cruiser']);
 const T3_GROUPS = new Set(['Strategic Cruiser', 'Tactical Destroyer']);
 const BATTLESHIP_GROUPS = new Set(['Battleship', 'Marauder']);
@@ -62,6 +70,77 @@ function classifyThreatTag(groupName: string, categoryId: number | null): DScanG
 }
 
 export class IntelService {
+  private zkbCharCache = new Map<
+    number,
+    {
+      fetchedAt: number;
+      stats: { dangerRatio?: number; shipsDestroyed?: number; shipsLost?: number; soloKills?: number };
+    }
+  >();
+  private zkbTrickleQueue: number[] = [];
+  private zkbTrickleTimer: ReturnType<typeof setInterval> | null = null;
+  private onPilotStatsUpdatedCb:
+    | ((payload: { characterId: number; dangerRatio: number | null; shipsDestroyed: number | null }) => void)
+    | null = null;
+
+  setOnPilotStatsUpdated(
+    cb: (payload: { characterId: number; dangerRatio: number | null; shipsDestroyed: number | null }) => void
+  ): void {
+    this.onPilotStatsUpdatedCb = cb;
+  }
+
+  private async fetchZkbCharStats(cid: number): Promise<{
+    dangerRatio?: number;
+    shipsDestroyed?: number;
+    shipsLost?: number;
+    soloKills?: number;
+  } | null> {
+    try {
+      const res = await fetch(`https://zkillboard.com/api/stats/characterID/${cid}/`, {
+        headers: { 'User-Agent': 'NewEdenLens/0.1.0', Accept: 'application/json' }
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        dangerRatio?: number;
+        shipsDestroyed?: number;
+        shipsLost?: number;
+        soloKills?: number;
+      };
+      this.zkbCharCache.set(cid, { fetchedAt: Date.now(), stats: json });
+      return json;
+    } catch {
+      return null;
+    }
+  }
+
+  private enqueueZkbTrickle(ids: number[]): void {
+    const existing = new Set(this.zkbTrickleQueue);
+    for (const id of ids) {
+      if (!existing.has(id)) {
+        this.zkbTrickleQueue.push(id);
+        existing.add(id);
+      }
+    }
+    if (this.zkbTrickleTimer || this.zkbTrickleQueue.length === 0) return;
+    this.zkbTrickleTimer = setInterval(async () => {
+      const nextId = this.zkbTrickleQueue.shift();
+      if (nextId === undefined) {
+        if (this.zkbTrickleTimer) {
+          clearInterval(this.zkbTrickleTimer);
+          this.zkbTrickleTimer = null;
+        }
+        return;
+      }
+      const stats = await this.fetchZkbCharStats(nextId);
+      if (stats && this.onPilotStatsUpdatedCb) {
+        this.onPilotStatsUpdatedCb({
+          characterId: nextId,
+          dangerRatio: typeof stats.dangerRatio === 'number' ? stats.dangerRatio : null,
+          shipsDestroyed: typeof stats.shipsDestroyed === 'number' ? stats.shipsDestroyed : null
+        });
+      }
+    }, 600);
+  }
   private esiStandingsCache = new Map<
     number,
     { map: Map<number, { standing: number; source: string }>; fetchedAt: number }
@@ -166,36 +245,45 @@ export class IntelService {
     pilotNames: string[],
     activeCharacterId: number | null = null
   ): Promise<LocalPilotIntelDto[]> {
-    const uniqueNames = Array.from(new Set(pilotNames.map((n) => n.trim()).filter(Boolean))).slice(0, 80);
+    const uniqueNames = Array.from(new Set(pilotNames.map((n) => n.trim()).filter(Boolean)));
     if (uniqueNames.length === 0) return [];
 
-    // 1. Resolve character IDs via ESI POST /universe/ids
-    const idsRes = await this.esiClient
-      .request<{ characters?: Array<{ id: number; name: string }> }>('/universe/ids', {
-        method: 'POST',
-        body: uniqueNames
-      })
-      .catch(() => ({ characters: [] as Array<{ id: number; name: string }> }));
+    // 1. Resolve character IDs via ESI POST /universe/ids (chunked in batches of 200)
+    const idChars: Array<{ id: number; name: string }> = [];
+    for (const batch of chunkArray(uniqueNames, 200)) {
+      const idsRes = await this.esiClient
+        .request<{ characters?: Array<{ id: number; name: string }> }>('/universe/ids', {
+          method: 'POST',
+          body: batch
+        })
+        .catch(() => ({ characters: [] as Array<{ id: number; name: string }> }));
+      if (idsRes.characters) idChars.push(...idsRes.characters);
+    }
 
     const charIdByName = new Map(
-      (idsRes.characters ?? []).map((c) => [c.name.toLowerCase(), { id: c.id, name: c.name }])
+      idChars.map((c) => [c.name.toLowerCase(), { id: c.id, name: c.name }])
     );
 
     const charIds = Array.from(charIdByName.values()).map((c) => c.id);
 
-    // 2. Bulk fetch affiliations (/characters/affiliation)
-    const affiliations =
-      charIds.length > 0
-        ? await this.esiClient
-            .request<
-              Array<{
-                character_id: number;
-                corporation_id: number;
-                alliance_id?: number;
-              }>
-            >('/characters/affiliation', { method: 'POST', body: charIds })
-            .catch(() => [])
-        : [];
+    // 2. Bulk fetch affiliations (/characters/affiliation) in batches of 200
+    const affiliations: Array<{
+      character_id: number;
+      corporation_id: number;
+      alliance_id?: number;
+    }> = [];
+    for (const batch of chunkArray(charIds, 200)) {
+      const res = await this.esiClient
+        .request<
+          Array<{
+            character_id: number;
+            corporation_id: number;
+            alliance_id?: number;
+          }>
+        >('/characters/affiliation', { method: 'POST', body: batch })
+        .catch(() => []);
+      affiliations.push(...res);
+    }
 
     const affById = new Map(affiliations.map((a) => [a.character_id, a]));
 
@@ -354,31 +442,34 @@ export class IntelService {
     const manualRows = this.listManualStandings();
     const manualByName = new Map(manualRows.map((m) => [m.targetName.trim().toLowerCase(), m]));
 
-    // 5. Check zKillboard public stats for up to 15 pilots to flag cyno/hunter/high-danger pilots
+    // 5. Check zKillboard public stats (cache + immediate 15 + background trickle)
     const zkbStatsMap = new Map<
       number,
       { dangerRatio?: number; shipsDestroyed?: number; shipsLost?: number; soloKills?: number }
     >();
-    const zkbTargets = charIds.slice(0, 15);
+    const nowMs = Date.now();
+    const uncachedIds: number[] = [];
+    for (const cid of charIds) {
+      const cached = this.zkbCharCache.get(cid);
+      if (cached && nowMs - cached.fetchedAt < 6 * 60 * 60 * 1000) {
+        zkbStatsMap.set(cid, cached.stats);
+      } else {
+        uncachedIds.push(cid);
+      }
+    }
+
+    const zkbTargets = uncachedIds.slice(0, 15);
     await Promise.all(
       zkbTargets.map(async (cid) => {
-        try {
-          const res = await fetch(`https://zkillboard.com/api/stats/characterID/${cid}/`, {
-            headers: { 'User-Agent': 'NewEdenLens/0.1.0', Accept: 'application/json' }
-          });
-          if (!res.ok) return;
-          const json = (await res.json()) as {
-            dangerRatio?: number;
-            shipsDestroyed?: number;
-            shipsLost?: number;
-            soloKills?: number;
-          };
-          zkbStatsMap.set(cid, json);
-        } catch {
-          // zKillboard optional
-        }
+        const stats = await this.fetchZkbCharStats(cid);
+        if (stats) zkbStatsMap.set(cid, stats);
       })
     );
+
+    const trickleTargets = uncachedIds.slice(15);
+    if (trickleTargets.length > 0) {
+      this.enqueueZkbTrickle(trickleTargets);
+    }
 
     const results: LocalPilotIntelDto[] = uniqueNames.map((rawName) => {
       const matched = charIdByName.get(rawName.toLowerCase());
@@ -452,7 +543,26 @@ export class IntelService {
       };
     });
 
-    return results.sort((a, b) => (b.dangerRatio ?? -1) - (a.dangerRatio ?? -1));
+    const getTier = (s: number | null): number => {
+      if (s !== null && s <= -10) return 0; // 1. standing -10
+      if (s !== null && s <= -5) return 1;  // 2. standing -5 (or <= -5)
+      if (s !== null && s < 0) return 2;    // 3. standing < 0
+      if (s === null || s === 0) return 3;  // 4. neutral -> Danger Level
+      return 4;                             // 5. standing > 0
+    };
+
+    return results.sort((a, b) => {
+      const ta = getTier(a.standing);
+      const tb = getTier(b.standing);
+      if (ta !== tb) return ta - tb;
+      if (ta <= 2 && a.standing !== b.standing) {
+        return (a.standing ?? 0) - (b.standing ?? 0);
+      }
+      if (ta === 4 && a.standing !== b.standing) {
+        return (a.standing ?? 0) - (b.standing ?? 0);
+      }
+      return (b.dangerRatio ?? -1) - (a.dangerRatio ?? -1);
+    });
   }
 
   listManualStandings(): ManualStandingRow[] {

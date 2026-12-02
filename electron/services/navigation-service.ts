@@ -943,6 +943,77 @@ export class NavigationService {
       .sort((a, b) => b.security - a.security || a.solarSystemName.localeCompare(b.solarSystemName));
   }
 
+  async scanStationsWithinJumps(
+    originSystemId: number,
+    maxJumps: number
+  ): Promise<StationServiceInfoDto[]> {
+    const jumps = Math.max(0, Math.min(20, Math.floor(maxJumps)));
+    const stargates = this.db.all<{ fromId: number; toId: number }>(
+      'SELECT from_solar_system_id AS fromId, to_solar_system_id AS toId FROM sde_stargates'
+    );
+    const adj = new Map<number, number[]>();
+    for (const g of stargates) {
+      let list = adj.get(g.fromId);
+      if (!list) {
+        list = [];
+        adj.set(g.fromId, list);
+      }
+      list.push(g.toId);
+    }
+
+    const dist = new Map<number, number>();
+    dist.set(originSystemId, 0);
+    const queue: number[] = [originSystemId];
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++]!;
+      const d = dist.get(cur)!;
+      if (d >= jumps) continue;
+      for (const next of adj.get(cur) ?? []) {
+        if (!dist.has(next)) {
+          dist.set(next, d + 1);
+          queue.push(next);
+        }
+      }
+    }
+
+    const sysRows = this.db.all<{
+      solar_system_id: number;
+      solar_system_name: string;
+      region_id: number;
+      region_name: string | null;
+      security: number;
+    }>(
+      `SELECT s.solar_system_id, s.solar_system_name, s.region_id, r.region_name, s.security
+       FROM sde_solar_systems s
+       LEFT JOIN sde_regions r ON r.region_id = s.region_id`
+    );
+    const sysMap = new Map(sysRows.map((s) => [s.solar_system_id, s]));
+
+    return STATIC_NPC_STATIONS.filter((st) => dist.has(st.solarSystemId))
+      .map((st) => {
+        const sys = sysMap.get(st.solarSystemId);
+        return {
+          id: st.id,
+          kind: 'station' as const,
+          name: st.name,
+          solarSystemId: st.solarSystemId,
+          solarSystemName: sys?.solar_system_name ?? `System ${st.solarSystemId}`,
+          regionId: st.regionId,
+          regionName: sys?.region_name ?? `Region ${st.regionId}`,
+          security: sys?.security ?? 0,
+          services: st.services,
+          ownerName: st.ownerName
+        };
+      })
+      .sort(
+        (a, b) =>
+          (dist.get(a.solarSystemId) ?? 99) - (dist.get(b.solarSystemId) ?? 99) ||
+          b.security - a.security ||
+          a.solarSystemName.localeCompare(b.solarSystemName)
+      );
+  }
+
   private gateDbCache: Record<
     string,
     { distances?: Record<string, { from_system_id: number; to_system_id: number; distance_au: number }> }
@@ -1129,6 +1200,187 @@ export class NavigationService {
     }
 
     return results.sort((a, b) => a.distanceLy - b.distanceLy);
+  }
+
+  findCynoRoute(req: {
+    originSystemId: number;
+    destinationSystemId: number;
+    maxRangeLy: number;
+  }): {
+    ok: boolean;
+    error?: string;
+    note?: string;
+    hops: Array<{
+      solarSystemId: number;
+      solarSystemName: string;
+      regionId: number;
+      regionName: string;
+      security: number;
+      distanceLy: number;
+    }>;
+  } {
+    if (req.originSystemId === req.destinationSystemId) {
+      return { ok: false, error: 'Origin and destination are the same system.', hops: [] };
+    }
+
+    const LY_IN_METERS = 9_460_730_472_580_800;
+    const maxDistM = req.maxRangeLy * LY_IN_METERS;
+    const maxDistMSq = maxDistM * maxDistM;
+
+    const all = this.db.all<{
+      solarSystemId: number;
+      solarSystemName: string;
+      regionId: number;
+      regionName: string | null;
+      security: number;
+      x: number;
+      y: number;
+      z: number;
+    }>(
+      `SELECT s.solar_system_id AS solarSystemId,
+              s.solar_system_name AS solarSystemName,
+              s.region_id AS regionId,
+              r.region_name AS regionName,
+              s.security AS security,
+              s.x AS x, s.y AS y, s.z AS z
+       FROM sde_solar_systems s
+       LEFT JOIN sde_regions r ON r.region_id = s.region_id
+       WHERE s.region_id < 11000000
+         AND s.region_id != 10000070
+         AND (s.security < 0.45 OR s.solar_system_id = ?)`,
+      [req.originSystemId]
+    );
+
+    const byId = new Map(all.map((s) => [s.solarSystemId, s]));
+    const origin = byId.get(req.originSystemId);
+    if (!origin) {
+      return { ok: false, error: 'Origin system not found in K-space.', hops: [] };
+    }
+
+    let dest = byId.get(req.destinationSystemId);
+    let highsecDest: {
+      solarSystemId: number;
+      solarSystemName: string;
+      regionId: number;
+      x: number;
+      y: number;
+      z: number;
+    } | null = null;
+
+    if (!dest) {
+      const destRow = this.db.get<{
+        solarSystemId: number;
+        solarSystemName: string;
+        regionId: number;
+        x: number;
+        y: number;
+        z: number;
+      }>(
+        `SELECT solar_system_id AS solarSystemId,
+                solar_system_name AS solarSystemName,
+                region_id AS regionId,
+                x AS x, y AS y, z AS z
+         FROM sde_solar_systems
+         WHERE solar_system_id = ?`,
+        [req.destinationSystemId]
+      );
+      if (!destRow || destRow.regionId >= 11000000 || destRow.regionId === 10000070) {
+        return {
+          ok: false,
+          error: 'Destination is in Pochven or J-space (cynos cannot be lit there).',
+          hops: []
+        };
+      }
+      highsecDest = destRow;
+    }
+
+    const parent = new Map<number, number | null>();
+    parent.set(origin.solarSystemId, null);
+    const queue: number[] = [origin.solarSystemId];
+    let head = 0;
+    let found = false;
+
+    while (head < queue.length) {
+      const currId = queue[head++]!;
+      if (dest && currId === dest.solarSystemId) {
+        found = true;
+        break;
+      }
+      const curr = byId.get(currId)!;
+      for (const next of all) {
+        if (parent.has(next.solarSystemId)) continue;
+        const dx = next.x - curr.x;
+        const dy = next.y - curr.y;
+        const dz = next.z - curr.z;
+        if (dx * dx + dy * dy + dz * dz <= maxDistMSq) {
+          parent.set(next.solarSystemId, currId);
+          queue.push(next.solarSystemId);
+        }
+      }
+    }
+
+    let note: string | undefined;
+    if (highsecDest) {
+      let bestId: number | null = null;
+      let bestDistSq = Infinity;
+      for (const id of queue) {
+        if (id === origin.solarSystemId) continue;
+        const sys = byId.get(id)!;
+        if (sys.security >= 0.45) continue;
+        const dx = sys.x - highsecDest.x;
+        const dy = sys.y - highsecDest.y;
+        const dz = sys.z - highsecDest.z;
+        const dSq = dx * dx + dy * dy + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestId = id;
+        }
+      }
+      if (bestId !== null) {
+        dest = byId.get(bestId)!;
+        found = true;
+        const distToHighsecLy = (Math.sqrt(bestDistSq) / LY_IN_METERS).toFixed(2);
+        note = `${highsecDest.solarSystemName} is high-sec; routing to nearest cyno-able system ${dest.solarSystemName} (${distToHighsecLy} LY away).`;
+      }
+    }
+
+    if (!found || !dest) {
+      return {
+        ok: false,
+        error: `No non-highsec cyno chain found within ${req.maxRangeLy.toFixed(1)} LY per jump.`,
+        hops: []
+      };
+    }
+
+    const chainIds: number[] = [];
+    let cur: number | null = dest.solarSystemId;
+    while (cur !== null) {
+      chainIds.push(cur);
+      cur = parent.get(cur) ?? null;
+    }
+    chainIds.reverse();
+
+    const hops = chainIds.map((id, idx) => {
+      const sys = byId.get(id)!;
+      let distanceLy = 0;
+      if (idx > 0) {
+        const prev = byId.get(chainIds[idx - 1]!)!;
+        const dx = sys.x - prev.x;
+        const dy = sys.y - prev.y;
+        const dz = sys.z - prev.z;
+        distanceLy = Number((Math.sqrt(dx * dx + dy * dy + dz * dz) / LY_IN_METERS).toFixed(2));
+      }
+      return {
+        solarSystemId: sys.solarSystemId,
+        solarSystemName: sys.solarSystemName,
+        regionId: sys.regionId,
+        regionName: sys.regionName ?? `Region ${sys.regionId}`,
+        security: sys.security,
+        distanceLy
+      };
+    });
+
+    return { ok: true, note, hops };
   }
 }
 

@@ -80,6 +80,24 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
   >([]);
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [destQuery, setDestQuery] = useState<string>('');
+  const [destSystem, setDestSystem] = useState<SolarSystemRow | null>(null);
+  const [destHits, setDestHits] = useState<SolarSystemRow[]>([]);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
+  const [routeNote, setRouteNote] = useState<string | null>(null);
+  const [routeHops, setRouteHops] = useState<
+    Array<{
+      solarSystemId: number;
+      solarSystemName: string;
+      regionId: number;
+      regionName: string;
+      security: number;
+      distanceLy: number;
+    }>
+  >([]);
+  const [routeModalOpen, setRouteModalOpen] = useState(false);
+  const [copiedType, setCopiedType] = useState<'chat' | 'list' | null>(null);
 
   const ship = useMemo(
     () => JUMP_SHIPS.find((s) => s.name === shipName) ?? JUMP_SHIPS[0],
@@ -299,6 +317,82 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
             )}
           </div>
 
+          {/* Destination System (Multi-hop Cyno Route) */}
+          <div className="relative space-y-1">
+            <span className="text-[10px] uppercase tracking-wider text-eve-muted">
+              Destination (Cyno Route)
+            </span>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                placeholder="Target system..."
+                value={destQuery}
+                onChange={async (e) => {
+                  const q = e.target.value;
+                  setDestQuery(q);
+                  setRouteError(null);
+                  if (!q.trim()) setDestSystem(null);
+                  setDestHits(q.length >= 2 ? await window.eveLens.sde.searchSystems(q, 8) : []);
+                }}
+                className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!originSystem || !destSystem || routeLoading}
+                onClick={async () => {
+                  if (!originSystem || !destSystem) return;
+                  setRouteLoading(true);
+                  setRouteError(null);
+                  try {
+                    const res = await window.eveLens.nav.findCynoRoute({
+                      originSystemId: originSystem.solarSystemId,
+                      destinationSystemId: destSystem.solarSystemId,
+                      maxRangeLy
+                    });
+                    if (!res.ok) {
+                      setRouteError(res.error ?? 'No cyno route found.');
+                    } else {
+                      setRouteHops(res.hops);
+                      setRouteNote(res.note ?? null);
+                      setRouteModalOpen(true);
+                      setCopiedType(null);
+                    }
+                  } finally {
+                    setRouteLoading(false);
+                  }
+                }}
+                className="shrink-0 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1.5 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
+              >
+                {routeLoading ? '...' : 'Find Route'}
+              </button>
+            </div>
+            {routeError && (
+              <p className="text-[10px] text-eve-danger">{routeError}</p>
+            )}
+            {destHits.length > 0 && (
+              <div className="photon-panel absolute left-0 right-0 top-full z-30 max-h-40 overflow-y-auto shadow-xl">
+                {destHits.map((s) => (
+                  <button
+                    key={s.solarSystemId}
+                    type="button"
+                    onClick={() => {
+                      setDestSystem(s);
+                      setDestQuery(s.solarSystemName);
+                      setDestHits([]);
+                      setRouteError(null);
+                    }}
+                    className="flex w-full items-center justify-between px-2.5 py-1 text-left text-xs hover:bg-eve-accent-muted"
+                  >
+                    <span>{s.solarSystemName}</span>
+                    <span className={`num-mono ${getSecurityColorClass(s.security)}`}>
+                      {s.security.toFixed(1)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Ship Selector */}
           <label className="space-y-1">
             <span className="text-[10px] uppercase tracking-wider text-eve-muted">Jump Ship</span>
@@ -390,14 +484,17 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
           {statusMsg && <span className="text-[11px] text-eve-accent">{statusMsg}</span>}
         </div>
         <div className="text-[11px] text-eve-muted">
-          Note: The jump range circle overlay is only available on the 2.5D map. Clicking a system below jumps to its region on the map.
+          Note: The jump range circle overlay is only available on the 2.5D and 3D map. Clicking a system below jumps to its region on the map.
         </div>
       </div>
 
       {/* Systems Within Range Table */}
       <div className="photon-panel flex min-h-0 flex-1 flex-col">
         <div className="photon-header flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wider">
-          <span>Jumpable Systems Within {maxRangeLy} LY</span>
+          <span>
+            Jumpable Systems Within {maxRangeLy} LY
+            {originSystem ? ` from ${originSystem.solarSystemName}` : ''}
+          </span>
           {loading && <span className="text-[11px] text-eve-accent">Scanning...</span>}
         </div>
         <div className="flex-1 overflow-auto">
@@ -455,6 +552,125 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
           </table>
         </div>
       </div>
+
+      {routeModalOpen && routeHops.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="photon-panel flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden border border-eve-border shadow-2xl">
+            <div className="flex items-center justify-between border-b border-eve-border px-4 py-3">
+              <div>
+                <h3 className="text-sm font-semibold text-eve-text">
+                  Cyno Route: {routeHops[0]?.solarSystemName} →{' '}
+                  {routeHops[routeHops.length - 1]?.solarSystemName}
+                </h3>
+                <p className="text-[11px] text-eve-muted">
+                  {ship.name} ({maxRangeLy.toFixed(1)} LY max) • {routeHops.length - 1} jump
+                  {routeHops.length - 1 === 1 ? '' : 's'} •{' '}
+                  {routeHops.reduce((acc, h) => acc + h.distanceLy, 0).toFixed(2)} LY total •{' '}
+                  {routeHops
+                    .reduce((acc, h) => acc + (h.distanceLy > 0 ? Math.ceil(h.distanceLy * fuelPerLy) : 0), 0)
+                    .toLocaleString()}{' '}
+                  isotopes
+                </p>
+                {routeNote && (
+                  <p className="mt-1 text-[11px] text-amber-300">{routeNote}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setRouteModalOpen(false)}
+                className="border border-eve-border px-2 py-1 text-xs text-eve-muted hover:text-eve-text"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-eve-border text-[10px] uppercase tracking-wider text-eve-muted">
+                  <tr>
+                    <th className="px-2 py-1.5">#</th>
+                    <th className="px-2 py-1.5">System</th>
+                    <th className="px-2 py-1.5">Sec</th>
+                    <th className="px-2 py-1.5">Region</th>
+                    <th className="px-2 py-1.5 text-right">Leg LY</th>
+                    <th className="px-2 py-1.5 text-right">Fuel</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-eve-border/40">
+                  {routeHops.map((h, idx) => (
+                    <tr key={h.solarSystemId} className="hover:bg-eve-surface-hover">
+                      <td className="num-mono px-2 py-1.5 text-eve-muted">
+                        {idx === 0 ? 'Start' : `Cyno ${idx}`}
+                      </td>
+                      <td className="px-2 py-1.5 font-medium text-eve-text">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigateToMapSystem(h.solarSystemId, undefined, true);
+                            setRouteModalOpen(false);
+                          }}
+                          className="text-left hover:text-eve-accent hover:underline"
+                        >
+                          {h.solarSystemName}
+                        </button>
+                      </td>
+                      <td className={`num-mono px-2 py-1.5 font-semibold ${getSecurityColorClass(h.security)}`}>
+                        {h.security.toFixed(1)}
+                      </td>
+                      <td className="px-2 py-1.5 text-eve-muted">{h.regionName}</td>
+                      <td className="num-mono px-2 py-1.5 text-right text-eve-accent">
+                        {idx === 0 ? '—' : `${h.distanceLy.toFixed(2)} LY`}
+                      </td>
+                      <td className="num-mono px-2 py-1.5 text-right text-amber-300">
+                        {idx === 0 ? '—' : Math.ceil(h.distanceLy * fuelPerLy).toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-eve-border px-4 py-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const cynoSystems = routeHops.slice(1).map((h) => h.solarSystemName).join('\n');
+                  void navigator.clipboard.writeText(cynoSystems);
+                  setCopiedType('list');
+                }}
+                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs font-medium text-eve-text hover:border-eve-accent"
+              >
+                {copiedType === 'list' ? 'Copied System List!' : 'Copy System List'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const totalLy = routeHops.reduce((acc, h) => acc + h.distanceLy, 0).toFixed(2);
+                  const totalFuel = routeHops
+                    .reduce((acc, h) => acc + (h.distanceLy > 0 ? Math.ceil(h.distanceLy * fuelPerLy) : 0), 0)
+                    .toLocaleString();
+                  const lines = [
+                    `Cyno Route (${ship.name}, ${maxRangeLy.toFixed(1)} LY max): <url=showinfo:5//${routeHops[0]?.solarSystemId}>${routeHops[0]?.solarSystemName}</url> -> <url=showinfo:5//${routeHops[routeHops.length - 1]?.solarSystemId}>${routeHops[routeHops.length - 1]?.solarSystemName}</url>`,
+                    `Jumps: ${routeHops.length - 1} | Total: ${totalLy} LY | Fuel: ${totalFuel} isotopes`,
+                    ...routeHops.slice(1).map(
+                      (h, i) =>
+                        `${i + 1}. <url=showinfo:5//${h.solarSystemId}>${h.solarSystemName}</url> [${h.security.toFixed(1)}] - ${h.distanceLy.toFixed(2)} LY`
+                    )
+                  ];
+                  void navigator.clipboard.writeText(lines.join('\n'));
+                  setCopiedType('chat');
+                }}
+                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+              >
+                {copiedType === 'chat' ? 'Copied in-game chatlinks!' : 'Copy in-game chatlinks'}
+              </button>
+            </div>
+            <p className="border-t border-eve-border/50 bg-eve-bg/50 px-4 py-2 text-[10px] text-eve-muted">
+              Tip: Paste into an in-game EVE Notepad first to drag clickable system links into chat or Fleet MOTD (or paste directly into Fleet MOTD).
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

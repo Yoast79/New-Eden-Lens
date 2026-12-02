@@ -38,7 +38,13 @@ export class IntelTrackerService {
 
   getDefaultLogDir(): string {
     const custom = this.appRepo.getSettings().intelTrackerLogDir;
-    if (custom && fs.existsSync(custom)) return custom;
+    if (custom && fs.existsSync(custom)) {
+      const chatlogsSub = path.join(custom, 'Chatlogs');
+      if (fs.existsSync(chatlogsSub) && fs.statSync(chatlogsSub).isDirectory()) {
+        return chatlogsSub;
+      }
+      return custom;
+    }
     return path.join(os.homedir(), 'Documents', 'EVE', 'logs', 'Chatlogs');
   }
 

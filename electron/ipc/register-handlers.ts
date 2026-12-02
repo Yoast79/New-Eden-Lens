@@ -794,6 +794,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('nav:scanRegionStations', (_e, regionId: number, characterId?: number | null) =>
     deps.navigationService.scanRegionStations(regionId, characterId ?? null)
   );
+  ipcMain.handle('nav:scanStationsWithinJumps', (_e, originSystemId: number, maxJumps: number) =>
+    deps.navigationService.scanStationsWithinJumps(originSystemId, maxJumps)
+  );
   ipcMain.handle('nav:getMapData', (_e, regionId: number | null) =>
     deps.navigationService.getMapData(regionId)
   );
@@ -850,6 +853,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       deps.navigationService.findCynoSystems(req)
   );
   ipcMain.handle(
+    'nav:findCynoRoute',
+    (_e, req: { originSystemId: number; destinationSystemId: number; maxRangeLy: number }) =>
+      deps.navigationService.findCynoRoute(req)
+  );
+  ipcMain.handle(
     'nav:resolveRouteShareCode',
     (
       _e,
@@ -877,6 +885,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('intel:analyzeDScan', (_e, entries: ParsedDScanEntry[]) =>
     deps.intelService.analyzeDScan(entries)
   );
+  deps.intelService.setOnPilotStatsUpdated((payload) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('intel:pilotStatsUpdated', payload);
+      }
+    }
+  });
   ipcMain.handle(
     'intel:analyzeLocalPilots',
     (_e, pilotNames: string[], activeCharacterId?: number | null) =>

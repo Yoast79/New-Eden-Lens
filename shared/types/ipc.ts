@@ -265,6 +265,8 @@ export interface ElectronBridgeApi {
         groupName: string;
         eveCategory: string;
         subCategory: string;
+        sizeTier: string | null;
+        metaTier: string;
         slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'charge';
         categoryId: number;
         marketGroupId: number | null;
@@ -452,6 +454,7 @@ export interface ElectronBridgeApi {
     }>;
     getSystemStations: (solarSystemId: number, characterId?: number | null) => Promise<StationServiceInfoDto[]>;
     scanRegionStations: (regionId: number, characterId?: number | null) => Promise<StationServiceInfoDto[]>;
+    scanStationsWithinJumps: (originSystemId: number, maxJumps: number) => Promise<StationServiceInfoDto[]>;
     getMapData: (regionId: number | null) => Promise<MapDataDto>;
     syncSystemActivity: () => Promise<{ updatedSystems: number; syncedAt: number }>;
     saveSystemNote: (input: {
@@ -490,6 +493,23 @@ export interface ElectronBridgeApi {
         distanceLy: number;
       }>
     >;
+    findCynoRoute: (req: {
+      originSystemId: number;
+      destinationSystemId: number;
+      maxRangeLy: number;
+    }) => Promise<{
+      ok: boolean;
+      error?: string;
+      note?: string;
+      hops: Array<{
+        solarSystemId: number;
+        solarSystemName: string;
+        regionId: number;
+        regionName: string;
+        security: number;
+        distanceLy: number;
+      }>;
+    }>;
     resolveRouteShareCode: (input: {
       shareCode?: string;
       systemNames?: string[];
@@ -515,6 +535,13 @@ export interface ElectronBridgeApi {
       pilotNames: string[],
       activeCharacterId?: number | null
     ) => Promise<LocalPilotIntelDto[]>;
+    onPilotStatsUpdated: (
+      cb: (payload: {
+        characterId: number;
+        dangerRatio: number | null;
+        shipsDestroyed: number | null;
+      }) => void
+    ) => () => void;
     listManualStandings: () => Promise<ManualStandingRow[]>;
     upsertManualStanding: (input: {
       targetName: string;

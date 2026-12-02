@@ -333,6 +333,7 @@ export interface FittingSlotItem {
   typeId: number;
   typeName: string;
   slot: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'cargo';
+  slotIndex?: number;
   quantity: number;
   offline?: boolean;
   inactive?: boolean;

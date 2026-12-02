@@ -1,5 +1,5 @@
 #define MyAppName "New Eden Lens"
-#define MyAppVersion "0.6.5"
+#define MyAppVersion "0.8.0"
 #define MyAppPublisher "New Eden Lens"
 #define MyAppURL "https://new-eden-lens.com"
 #define MyAppExeName "New Eden Lens.exe"
@@ -52,22 +52,4 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-
-[Code]
-procedure InitializeWizard();
-begin
-  // Deep-space theme matching new-eden-lens.com (#04070E bg, #0B1220 panel, #38BDF8 sky accent, #E2E8F0 text)
-  WizardForm.Color := $0E0704;
-  WizardForm.InnerPage.Color := $20120B;
-  WizardForm.MainPanel.Color := $120B07;
-  WizardForm.WelcomePage.Color := $0E0704;
-  WizardForm.FinishedPage.Color := $0E0704;
-
-  WizardForm.WelcomeLabel1.Font.Color := $F8BD38;
-  WizardForm.WelcomeLabel2.Font.Color := $F0E8E2;
-  WizardForm.PageNameLabel.Font.Color := $F8BD38;
-  WizardForm.PageDescriptionLabel.Font.Color := $B8A394;
-  WizardForm.FinishedHeadingLabel.Font.Color := $F8BD38;
-  WizardForm.FinishedLabel.Font.Color := $F0E8E2;
-end;
 

@@ -189,6 +189,7 @@ function createWindow(appRepo: AppRepository): void {
       nodeIntegration: false
     }
   });
+  Menu.setApplicationMenu(null);
   mainWindow.setIcon(appIcon);
 
   if (bounds.maximized && !settings.fullScreen) {

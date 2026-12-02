@@ -43,7 +43,7 @@ const THREAT_BADGE_STYLES: Record<DScanGroupSummary['threatTag'], string> = {
 };
 
 type DScanSort = 'priority' | 'count' | 'name';
-type LocalSortField = 'name' | 'corporationName' | 'allianceName' | 'standing' | 'dangerRatio' | 'shipsDestroyed';
+type LocalSortField = 'default' | 'name' | 'corporationName' | 'allianceName' | 'standing' | 'dangerRatio' | 'shipsDestroyed';
 
 export function LocalIntelModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
   const [rawText, setRawText] = useState('');
@@ -56,7 +56,19 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
   // Sorting state
   const [dscanSort, setDscanSort] = useState<DScanSort>('priority');
   const [dscanDir, setDscanDir] = useState<SortDirection>('desc');
-  const [localSort, setLocalSort] = useState<LocalSortField>('dangerRatio');
+  const [localSort, setLocalSort] = useState<LocalSortField>('default');
+
+  useEffect(() => {
+    return window.eveLens.intel.onPilotStatsUpdated((u) => {
+      setLocalPilots((prev) =>
+        prev.map((p) =>
+          p.characterId === u.characterId
+            ? { ...p, dangerRatio: u.dangerRatio, shipsDestroyed: u.shipsDestroyed }
+            : p
+        )
+      );
+    });
+  }, []);
   const [localDir, setLocalDir] = useState<SortDirection>('desc');
 
   // Click-pilot standing popup state
@@ -159,6 +171,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
   }, [dscanGroups, dscanSort, dscanDir]);
 
   const sortedLocal = useMemo(() => {
+    if (localSort === 'default') return localPilots;
     const copy = [...localPilots];
     const mult = localDir === 'asc' ? 1 : -1;
     copy.sort((a, b) => {

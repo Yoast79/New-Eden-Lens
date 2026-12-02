@@ -42,6 +42,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
   const [serviceFilter, setServiceFilter] = useState('all');
   const [textFilter, setTextFilter] = useState('');
   const [destMsg, setDestMsg] = useState<string | null>(null);
+  const [maxJumps, setMaxJumps] = useState<number>(5);
 
   useEffect(() => {
     void window.eveLens.nav.listRegions().then(setRegions);
@@ -66,6 +67,29 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
     setLoading(true);
     try {
       const data = await window.eveLens.nav.getSystemStations(sys.solarSystemId, activeCharacterId);
+      setStations(data);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadWithinJumps = async () => {
+    if (!activeCharacterId) {
+      setDestMsg('Select an active pilot first to scan from your current location.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const loc = await window.eveLens.esi.request<{ solar_system_id?: number }>(
+        `/characters/${activeCharacterId}/location/`,
+        { characterId: activeCharacterId }
+      );
+      const currentSysId = loc?.solar_system_id;
+      if (!currentSysId) {
+        setDestMsg('Current pilot location is unavailable.');
+        return;
+      }
+      const data = await window.eveLens.nav.scanStationsWithinJumps(currentSysId, maxJumps);
       setStations(data);
     } finally {
       setLoading(false);
@@ -129,15 +153,40 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadRegion(selectedRegionId)}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Scan Region Stations
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void loadWithinJumps()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              Within {maxJumps} Jumps from current location
+            </button>
+            <select
+              value={maxJumps}
+              onChange={(e) => setMaxJumps(Number(e.target.value))}
+              aria-label="Max jumps from current location"
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200"
+            >
+              {[1, 2, 3, 5, 8, 10, 15, 20].map((j) => (
+                <option key={j} value={j}>
+                  {j} {j === 1 ? 'jump' : 'jumps'}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadRegion(selectedRegionId)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Scan Region Stations
+          </button>
+        </div>
       </div>
 
       {/* Controls */}
@@ -293,7 +342,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
                   <td className="px-3 py-2 text-right">
                     <button
                       type="button"
-                      onClick={() => void handleSetDest(st.solarSystemId, st.solarSystemName)}
+                      onClick={() => void handleSetDest(st.id, st.name)}
                       className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-sky-600 hover:text-white"
                     >
                       <Navigation className="h-3 w-3" />

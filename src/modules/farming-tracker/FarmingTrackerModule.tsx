@@ -26,6 +26,7 @@ interface FarmingSession {
   shipsKilled: number;
   totalJumps?: number;
   history: IncomePoint[];
+  topLootItems?: Array<{ typeId?: number; name: string; quantity: number; totalIsk: number }>;
 }
 
 const STORAGE_KEY = 'eveLens:farmingSessions';
@@ -76,6 +77,12 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
 
   const [lootPaste, setLootPaste] = useState('');
   const [lootPreviewIsk, setLootPreviewIsk] = useState<number | null>(null);
+  const [lootPreviewItems, setLootPreviewItems] = useState<
+    Array<{ typeId?: number; name: string; quantity: number; totalIsk: number }>
+  >([]);
+  const [lootItems, setLootItems] = useState<
+    Array<{ typeId?: number; name: string; quantity: number; totalIsk: number }>
+  >([]);
   const [lootAppraising, setLootAppraising] = useState(false);
 
   const [plexPrice, setPlexPrice] = useState<number>(5_500_000);
@@ -174,16 +181,35 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
   useEffect(() => {
     const onAddRun = () => setRunsCount((r) => r + 1);
     const onSubRun = () => setRunsCount((r) => Math.max(0, r - 1));
+    const onStartSession = () => handleStart();
+    const onSetMode = (e: Event) => {
+      const m = (e as CustomEvent<'ratting' | 'missions' | 'abyssal' | 'incursions'>).detail;
+      if (m) setMode(m);
+    };
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'eveLens:farmingAddRunNonce') setRunsCount((r) => r + 1);
       if (e.key === 'eveLens:farmingSubRunNonce') setRunsCount((r) => Math.max(0, r - 1));
+      if (e.key === 'eveLens:farmingStartNonce') handleStart();
+      if (e.key === 'eveLens:farmingSetModeNonce') {
+        const m = localStorage.getItem('eveLens:farmingSetMode') as
+          | 'ratting'
+          | 'missions'
+          | 'abyssal'
+          | 'incursions'
+          | null;
+        if (m) setMode(m);
+      }
     };
     window.addEventListener('nel:farming-add-run', onAddRun);
     window.addEventListener('nel:farming-sub-run', onSubRun);
+    window.addEventListener('nel:farming-start-session', onStartSession);
+    window.addEventListener('nel:farming-set-mode', onSetMode);
     window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('nel:farming-add-run', onAddRun);
       window.removeEventListener('nel:farming-sub-run', onSubRun);
+      window.removeEventListener('nel:farming-start-session', onStartSession);
+      window.removeEventListener('nel:farming-set-mode', onSetMode);
       window.removeEventListener('storage', onStorage);
     };
   }, []);
@@ -226,6 +252,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       .filter(Boolean);
     if (lines.length === 0) {
       setLootPreviewIsk(null);
+      setLootPreviewItems([]);
       return;
     }
     setLootAppraising(true);
@@ -243,14 +270,29 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       const typeIds = Object.values(sdeMap).map((t) => t.typeId);
       const quotes = typeIds.length > 0 ? await window.eveLens.market.getQuotesForTypes(JITA_REGION_ID, typeIds) : {};
       let total = 0;
+      const itemMap = new Map<string, { typeId?: number; name: string; quantity: number; totalIsk: number }>();
       for (const p of parsed) {
         const t = sdeMap[p.name.toLowerCase()] ?? Object.values(sdeMap).find((x) => x.typeName.toLowerCase() === p.name.toLowerCase());
-        if (!t) continue;
-        const q = quotes[t.typeId];
+        const q = t ? quotes[t.typeId] : undefined;
         const unit = q?.buyMax || q?.sellMin || 0;
-        total += unit * p.qty;
+        const lineIsk = unit * p.qty;
+        total += lineIsk;
+        const key = (t?.typeName ?? p.name).toLowerCase();
+        const existing = itemMap.get(key);
+        if (existing) {
+          existing.quantity += p.qty;
+          existing.totalIsk += lineIsk;
+        } else {
+          itemMap.set(key, {
+            typeId: t?.typeId,
+            name: t?.typeName ?? p.name,
+            quantity: p.qty,
+            totalIsk: lineIsk
+          });
+        }
       }
       setLootPreviewIsk(total);
+      setLootPreviewItems(Array.from(itemMap.values()));
     } finally {
       setLootAppraising(false);
     }
@@ -262,6 +304,8 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
     setElapsedSec(1);
     setEsiBountyIsk(0);
     setLootIsk(0);
+    setLootItems([]);
+    setLootPreviewItems([]);
     setFilamentCostIsk(0);
     setRunsCount(0);
     setHighestHitDealt(0);
@@ -293,7 +337,8 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       highestHitReceived,
       shipsKilled,
       totalJumps,
-      history: finalHistory
+      history: finalHistory,
+      topLootItems: [...lootItems].sort((a, b) => b.totalIsk - a.totalIsk).slice(0, 5)
     };
     setSessions((prev) => [saved, ...prev]);
     setRunning(false);
@@ -547,9 +592,26 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                 if (!lootPreviewIsk) return;
                 const nextLoot = lootIsk + lootPreviewIsk;
                 setLootIsk(nextLoot);
+                if (lootPreviewItems.length > 0) {
+                  setLootItems((prev) => {
+                    const map = new Map(prev.map((it) => [it.name.toLowerCase(), { ...it }]));
+                    for (const it of lootPreviewItems) {
+                      const k = it.name.toLowerCase();
+                      const ex = map.get(k);
+                      if (ex) {
+                        ex.quantity += it.quantity;
+                        ex.totalIsk += it.totalIsk;
+                      } else {
+                        map.set(k, { ...it });
+                      }
+                    }
+                    return Array.from(map.values());
+                  });
+                }
                 setRunsCount((r) => r + 1);
                 setLootPaste('');
                 setLootPreviewIsk(null);
+                setLootPreviewItems([]);
                 addHistoryPoint(esiBountyIsk + nextLoot - (mode === 'abyssal' ? filamentCostIsk : 0));
               }}
               className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent disabled:opacity-40"
@@ -829,6 +891,23 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                 <div className="text-[10px] text-eve-muted">Loot ISK</div>
               </div>
             </div>
+            {viewingSession.topLootItems && viewingSession.topLootItems.length > 0 && (
+              <div className="border border-eve-border bg-eve-bg p-2 text-xs">
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+                  Top 5 Loot Items
+                </div>
+                <div className="space-y-1">
+                  {viewingSession.topLootItems.map((it, idx) => (
+                    <div key={`${it.name}-${idx}`} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate text-eve-text">
+                        {idx + 1}. {it.name} <span className="text-eve-muted">x{it.quantity}</span>
+                      </span>
+                      <span className="num-mono shrink-0 text-sky-300">{formatIsk(it.totalIsk)} ISK</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-4 gap-2 text-center text-xs">
               <div className="border border-eve-border bg-eve-bg p-2">
                 <div className="num-mono font-bold text-emerald-300">{viewingSession.highestHitDealt}</div>

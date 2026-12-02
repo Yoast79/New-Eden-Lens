@@ -1,5 +1,6 @@
 import { Clock, Swords, Timer } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { renderHighlightedIntelMessage } from '../../utils/intelHighlight';
 import {
   BellRing,
   ClipboardPaste,
@@ -327,6 +328,18 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
   const [mode, setMode] = useState<'dscan' | 'local'>('dscan');
   const [dscanGroups, setDscanGroups] = useState<DScanGroupSummary[]>([]);
   const [localPilots, setLocalPilots] = useState<LocalPilotIntelDto[]>([]);
+
+  useEffect(() => {
+    return window.eveLens.intel.onPilotStatsUpdated((u) => {
+      setLocalPilots((prev) =>
+        prev.map((p) =>
+          p.characterId === u.characterId
+            ? { ...p, dangerRatio: u.dangerRatio, shipsDestroyed: u.shipsDestroyed }
+            : p
+        )
+      );
+    });
+  }, []);
   const [loading, setLoading] = useState(false);
   const [zkillTarget, setZkillTarget] = useState<LocalPilotIntelDto | null>(null);
   const [zkillDontShow, setZkillDontShow] = useState(false);
@@ -759,8 +772,10 @@ function CompactChatlog() {
               }`}
             >
               <div className="flex items-center justify-between gap-1 text-[10px]">
-                <span className="truncate font-semibold text-eve-accent">
-                  {ev.systemName ? `${ev.systemName}${ev.jumpsAway !== null ? ` (${ev.jumpsAway}j)` : ''}` : ev.channel}
+                <span className={`truncate font-semibold ${ev.systemName ? 'text-yellow-300' : 'text-eve-accent'}`}>
+                  {ev.systemName
+                    ? `${ev.systemName}${ev.jumpsAway !== null ? ` (${ev.jumpsAway} ${ev.jumpsAway === 1 ? 'jump' : 'jumps'})` : ''}`
+                    : ev.channel}
                 </span>
                 <div className="flex shrink-0 items-center gap-1">
                   <span className="num-mono text-eve-muted">
@@ -776,9 +791,9 @@ function CompactChatlog() {
                   </button>
                 </div>
               </div>
-              <div className="truncate text-eve-text">
+              <div className="break-words whitespace-normal text-eve-text">
                 <span className="text-eve-muted">{ev.sender}: </span>
-                {ev.message}
+                {renderHighlightedIntelMessage(ev.message, ev.systemName, ev.jumpsAway, ev.matchedWatches)}
               </div>
             </div>
           ))
@@ -975,9 +990,36 @@ function CompactFarming() {
   return (
     <div className="space-y-2 p-2.5 text-xs">
       <div className="flex items-center justify-between border border-eve-border bg-eve-panel px-2.5 py-1.5">
-        <span className="text-[10px] font-semibold uppercase text-eve-accent">
-          {modeLabel}
-        </span>
+        <select
+          value={live.mode ?? 'ratting'}
+          disabled={live.running}
+          onChange={(e) => {
+            const nextMode = e.target.value as 'ratting' | 'missions' | 'abyssal' | 'incursions';
+            setLive((prev) => ({ ...prev, mode: nextMode }));
+            localStorage.setItem('eveLens:farmingSetMode', nextMode);
+            localStorage.setItem('eveLens:farmingSetModeNonce', String(Date.now()));
+            window.dispatchEvent(new CustomEvent('nel:farming-set-mode', { detail: nextMode }));
+          }}
+          className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] font-semibold uppercase text-eve-accent outline-none disabled:opacity-60"
+        >
+          <option value="ratting">Ratting</option>
+          <option value="missions">Missions</option>
+          <option value="abyssal">Abyssal Deadspace</option>
+          <option value="incursions">Incursions</option>
+        </select>
+        {!live.running && (
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.setItem('eveLens:farmingStartNonce', String(Date.now()));
+              window.dispatchEvent(new Event('nel:farming-start-session'));
+            }}
+            className="inline-flex items-center gap-1 border border-emerald-500/60 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+          >
+            <Play className="h-2.5 w-2.5" />
+            Start Session
+          </button>
+        )}
         <span className="num-mono font-bold text-eve-text">{dur}</span>
       </div>
       <div className="grid grid-cols-4 gap-1.5 text-center">

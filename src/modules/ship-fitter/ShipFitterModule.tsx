@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -33,7 +33,7 @@ import { EveIcon } from '@/core/components/EveIcon';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 import { formatIsk } from '@/core/utils/format';
 
-type TopBrowserTab = 'hulls' | 'modules' | 'charges';
+type TopBrowserTab = 'hulls' | 'modules' | 'charges' | 'cargo';
 type SlotFilterTab = 'all' | 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone';
 type SlotKind = 'high' | 'mid' | 'low' | 'rig' | 'subsystem';
 
@@ -44,6 +44,8 @@ interface BrowseModuleItem {
   groupName: string;
   eveCategory: string;
   subCategory: string;
+  sizeTier?: string | null;
+  metaTier?: string;
   slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'charge';
   categoryId: number;
   marketGroupId: number | null;
@@ -319,7 +321,10 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const [slotFilter, setSlotFilter] = useState<SlotFilterTab>('all');
   const [hullRestricted, setHullRestricted] = useState(true);
   const [browserQuery, setBrowserQuery] = useState('');
+  const [cargoSearchQuery, setCargoSearchQuery] = useState('');
+  const [cargoSearchHits, setCargoSearchHits] = useState<Array<{ typeId: number; typeName: string; groupName?: string }>>([]);
   const [browserItems, setBrowserItems] = useState<BrowseModuleItem[]>([]);
+  const [hardwareRootOpen, setHardwareRootOpen] = useState(true);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [expandedSubs, setExpandedSubs] = useState<Set<string>>(new Set());
   const [highlightedTypeId, setHighlightedTypeId] = useState<number | null>(null);
@@ -349,67 +354,212 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   }, [shipTypeId, items, activeCharacterId, skillMode, simImplants, priceRegionId]);
 
   useEffect(() => {
-    void recalc();
+    const t = setTimeout(() => {
+      void recalc();
+    }, 150);
+    return () => clearTimeout(t);
   }, [recalc]);
 
-  const fittedTypeIds = useMemo(
-    () => items.filter((i) => i.slot !== 'cargo' && i.slot !== 'drone').map((i) => i.typeId),
-    [items]
+  const chargeFilterKey = useMemo(
+    () =>
+      topTab === 'charges' && hullRestricted
+        ? items
+            .filter((i) => i.slot !== 'cargo' && i.slot !== 'drone')
+            .map((i) => i.typeId)
+            .join(',')
+        : '',
+    [topTab, hullRestricted, items]
   );
 
+  const setDragOverSlotSafe = useCallback((id: string | null) => {
+    setDragOverSlot((prev) => (prev === id ? prev : id));
+  }, []);
+
+  const handleSlotDragLeave = useCallback((e: React.DragEvent) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && e.currentTarget.contains(next)) return;
+    setDragOverSlot((prev) => (prev === null ? prev : null));
+  }, []);
+
+  // Expand all tree ancestors (category, module group, optional size, meta tier) for items
+  const expandTreePathsForItems = useCallback((matches: BrowseModuleItem[]) => {
+    if (matches.length === 0) return;
+    const cats = new Set<string>();
+    const subs = new Set<string>();
+    for (const m of matches) {
+      const cat = m.eveCategory || 'Special Equipment';
+      const sub = m.subCategory || m.groupName;
+      const meta = m.metaTier || 'Tech I';
+      const subKey = `${cat}::${sub}`;
+      cats.add(cat);
+      subs.add(subKey);
+      if (m.sizeTier) {
+        const sizeKey = `${subKey}::${m.sizeTier}`;
+        subs.add(sizeKey);
+        subs.add(`${sizeKey}::${meta}`);
+      } else {
+        subs.add(`${subKey}::${meta}`);
+      }
+    }
+    setHardwareRootOpen(true);
+    setExpandedGroups((prev) => new Set([...prev, ...cats]));
+    setExpandedSubs((prev) => new Set([...prev, ...subs]));
+  }, []);
+
   useEffect(() => {
-    if (topTab === 'hulls') return;
+    if (topTab === 'hulls' || topTab === 'cargo') return;
     let cancelled = false;
     const queryTab = topTab === 'charges' ? 'charge' : slotFilter;
+    const fittedIds = chargeFilterKey ? chargeFilterKey.split(',').map(Number) : undefined;
     void window.eveLens.fitting
-      .browseModules(queryTab, browserQuery, shipTypeId, hullRestricted, fittedTypeIds)
+      .browseModules(queryTab, browserQuery, shipTypeId, hullRestricted, fittedIds)
       .then((list) => {
         if (cancelled) return;
         setBrowserItems(list);
         if (browserQuery.trim().length >= 2) {
-          setExpandedGroups(new Set(list.map((i) => i.eveCategory)));
-          setExpandedSubs(new Set(list.map((i) => `${i.eveCategory}::${i.subCategory}`)));
+          expandTreePathsForItems(list);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [topTab, slotFilter, browserQuery, shipTypeId, hullRestricted, fittedTypeIds]);
+  }, [topTab, slotFilter, browserQuery, shipTypeId, hullRestricted, chargeFilterKey, expandTreePathsForItems]);
 
   // Expand & scroll to highlighted module when "Find in Browser" is clicked
   useEffect(() => {
     if (!highlightedTypeId) return;
     const match = browserItems.find((i) => i.typeId === highlightedTypeId);
     if (!match) return;
-    setExpandedGroups((prev) => new Set([...prev, match.eveCategory]));
-    setExpandedSubs((prev) => new Set([...prev, `${match.eveCategory}::${match.subCategory}`]));
+    expandTreePathsForItems([match]);
     requestAnimationFrame(() => {
       highlightRowRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
-  }, [highlightedTypeId, browserItems]);
+  }, [highlightedTypeId, browserItems, expandTreePathsForItems]);
 
-  // 2-level tree: Category -> Subcategory -> Items
+  // 4-level tree under Hardware: Top Category -> Module Group -> (Optional Size Tier) -> Meta Tier -> Leaf Items
   const groupedBrowser = useMemo(() => {
+    const SIZE_ORDER = [
+      'Micro',
+      '1MN',
+      '5MN',
+      'Small',
+      'Light',
+      '10MN',
+      '50MN',
+      '100mm',
+      '200mm',
+      'Medium',
+      '100MN',
+      '500MN',
+      '400mm',
+      '800mm',
+      'Large',
+      'Heavy',
+      '1600mm',
+      'X-Large',
+      'Extra Large',
+      '10000MN',
+      '50000MN',
+      '25000mm',
+      'Capital',
+      'Sentry',
+      'Support'
+    ];
+    const META_ORDER = [
+      'Tech I',
+      'Tech II',
+      'Storyline',
+      'Faction',
+      'Deadspace',
+      'Officer',
+      'Tech III',
+      'Abyssal'
+    ];
+
     const catMap = new Map<string, Map<string, BrowseModuleItem[]>>();
     for (const it of browserItems) {
-      const cat = it.eveCategory || it.groupName;
-      const sub = it.subCategory || it.groupName;
+      const cat = it.eveCategory || 'Special Equipment';
+      const subName = it.subCategory || it.groupName;
       let subMap = catMap.get(cat);
       if (!subMap) {
         subMap = new Map();
         catMap.set(cat, subMap);
       }
-      const arr = subMap.get(sub) ?? [];
+      const arr = subMap.get(subName) ?? [];
       arr.push(it);
-      subMap.set(sub, arr);
+      subMap.set(subName, arr);
     }
+
+    const buildMetaNodes = (list: BrowseModuleItem[]) => {
+      const metaMap = new Map<string, BrowseModuleItem[]>();
+      for (const it of list) {
+        const m = it.metaTier && META_ORDER.includes(it.metaTier) ? it.metaTier : 'Tech I';
+        const arr = metaMap.get(m) ?? [];
+        arr.push(it);
+        metaMap.set(m, arr);
+      }
+      return Array.from(metaMap.entries())
+        .sort((a, b) => {
+          const ia = META_ORDER.indexOf(a[0]);
+          const ib = META_ORDER.indexOf(b[0]);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        })
+        .map(([meta, items]) => ({
+          meta,
+          items: [...items].sort((a, b) => a.typeName.localeCompare(b.typeName))
+        }));
+    };
+
     return Array.from(catMap.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([cat, subMap]) => ({
-        cat,
-        totalCount: Array.from(subMap.values()).reduce((s, a) => s + a.length, 0),
-        subs: Array.from(subMap.entries()).sort((a, b) => a[0].localeCompare(b[0]))
-      }));
+      .sort((a, b) => {
+        if (a[0] === 'Structure Equipment' && b[0] !== 'Structure Equipment') return 1;
+        if (b[0] === 'Structure Equipment' && a[0] !== 'Structure Equipment') return -1;
+        return a[0].localeCompare(b[0]);
+      })
+      .map(([cat, subMap]) => {
+        const subs = Array.from(subMap.entries())
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .map(([subName, subItems]) => {
+            const hasSizes = subItems.some((it) => Boolean(it.sizeTier));
+            if (!hasSizes) {
+              return {
+                subName,
+                totalCount: subItems.length,
+                sizeNodes: null,
+                metaNodes: buildMetaNodes(subItems)
+              };
+            }
+            const sizeMap = new Map<string, BrowseModuleItem[]>();
+            for (const it of subItems) {
+              const sz = it.sizeTier ?? 'Other';
+              const arr = sizeMap.get(sz) ?? [];
+              arr.push(it);
+              sizeMap.set(sz, arr);
+            }
+            const sizeNodes = Array.from(sizeMap.entries())
+              .sort((a, b) => {
+                const ia = SIZE_ORDER.indexOf(a[0]);
+                const ib = SIZE_ORDER.indexOf(b[0]);
+                return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0]);
+              })
+              .map(([size, sItems]) => ({
+                size,
+                totalCount: sItems.length,
+                metaNodes: buildMetaNodes(sItems)
+              }));
+            return {
+              subName,
+              totalCount: subItems.length,
+              sizeNodes,
+              metaNodes: null
+            };
+          });
+        return {
+          cat,
+          totalCount: subs.reduce((s, g) => s + g.totalCount, 0),
+          subs
+        };
+      });
   }, [browserItems]);
 
   const executeImportEft = useCallback(async (raw: string) => {
@@ -548,10 +698,71 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     setStatusMsg(`Saved "${fitName}" [${saveLabel}] to local SQLite.`);
   };
 
+  const resolveSlotEntries = useCallback(
+    (sourceItems: FittingSlotItem[], slot: FittingSlotItem['slot'], maxSlots: number) => {
+      const result: Array<{ item: FittingSlotItem; globalIdx: number } | undefined> = [];
+      const overflow: Array<{ item: FittingSlotItem; globalIdx: number }> = [];
+      const unindexed: Array<{ item: FittingSlotItem; globalIdx: number }> = [];
+      sourceItems.forEach((item, globalIdx) => {
+        if (item.slot !== slot) return;
+        if (item.slotIndex !== undefined && item.slotIndex >= 0 && !result[item.slotIndex]) {
+          result[item.slotIndex] = { item, globalIdx };
+        } else {
+          unindexed.push({ item, globalIdx });
+        }
+      });
+      let cursor = 0;
+      for (const entry of unindexed) {
+        while (result[cursor]) cursor++;
+        if (cursor < Math.max(maxSlots, 8)) {
+          result[cursor] = entry;
+          cursor++;
+        } else {
+          overflow.push(entry);
+        }
+      }
+      for (const entry of overflow) {
+        result.push(entry);
+      }
+      return result;
+    },
+    []
+  );
+
+  const highCount = stats?.highSlots ?? 4;
+  const midCount = stats?.midSlots ?? 4;
+  const lowCount = stats?.lowSlots ?? 4;
+  const rigCount = stats?.rigSlots ?? 3;
+  const subsystemCount = stats?.subsystemSlots ?? 0;
+
+  const highEntries = useMemo(() => resolveSlotEntries(items, 'high', highCount), [items, highCount, resolveSlotEntries]);
+  const midEntries = useMemo(() => resolveSlotEntries(items, 'mid', midCount), [items, midCount, resolveSlotEntries]);
+  const lowEntries = useMemo(() => resolveSlotEntries(items, 'low', lowCount), [items, lowCount, resolveSlotEntries]);
+  const rigEntries = useMemo(() => resolveSlotEntries(items, 'rig', rigCount), [items, rigCount, resolveSlotEntries]);
+  const subEntries = useMemo(() => resolveSlotEntries(items, 'subsystem', subsystemCount), [items, subsystemCount, resolveSlotEntries]);
+
+  const getEntriesForSlot = useCallback(
+    (sourceItems: FittingSlotItem[], slot: FittingSlotItem['slot']) => {
+      const cap =
+        slot === 'high'
+          ? highCount
+          : slot === 'mid'
+            ? midCount
+            : slot === 'low'
+              ? lowCount
+              : slot === 'rig'
+                ? rigCount
+                : subsystemCount;
+      return resolveSlotEntries(sourceItems, slot, cap);
+    },
+    [highCount, midCount, lowCount, rigCount, subsystemCount, resolveSlotEntries]
+  );
+
   const fitItemToSlot = (
     mod: { typeId: number; typeName: string },
     targetSlot: FittingSlotItem['slot'],
-    replaceIndex?: number
+    replaceIndex?: number,
+    cargoQty = 1
   ) => {
     const maxMap: Record<'high' | 'mid' | 'low' | 'rig', number> = {
       high: stats?.highSlots ?? 4,
@@ -561,12 +772,11 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     };
 
     if (targetSlot === 'drone' || targetSlot === 'cargo') {
+      const addQty = targetSlot === 'drone' ? 1 : Math.max(1, cargoQty);
       setItems((prev) => {
         const existing = prev.find((i) => i.slot === targetSlot && i.typeId === mod.typeId);
         if (existing) {
-          return prev.map((i) =>
-            i === existing ? { ...i, quantity: i.quantity + (targetSlot === 'drone' ? 1 : 100) } : i
-          );
+          return prev.map((i) => (i === existing ? { ...i, quantity: i.quantity + addQty } : i));
         }
         return [
           ...prev,
@@ -574,7 +784,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             typeId: mod.typeId,
             typeName: mod.typeName,
             slot: targetSlot,
-            quantity: targetSlot === 'drone' ? 1 : 100,
+            quantity: addQty,
             activeCount: targetSlot === 'drone' ? 0 : undefined
           }
         ];
@@ -582,29 +792,46 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
       return;
     }
 
-    const currentInSlot = items.filter((i) => i.slot === targetSlot);
+    const entries = getEntriesForSlot(items, targetSlot);
     const maxForSlot = targetSlot in maxMap ? maxMap[targetSlot as keyof typeof maxMap] : 8;
 
-    if (replaceIndex !== undefined && currentInSlot[replaceIndex]) {
-      const targetItem = currentInSlot[replaceIndex];
+    if (replaceIndex !== undefined && entries[replaceIndex]) {
+      const targetItem = entries[replaceIndex]!.item;
       setItems((prev) =>
         prev.map((i) =>
           i === targetItem
-            ? { ...i, typeId: mod.typeId, typeName: mod.typeName, chargeTypeId: undefined, chargeName: undefined }
+            ? {
+                ...i,
+                typeId: mod.typeId,
+                typeName: mod.typeName,
+                slotIndex: replaceIndex,
+                chargeTypeId: undefined,
+                chargeName: undefined
+              }
             : i
         )
       );
       return;
     }
 
-    if (currentInSlot.length >= maxForSlot) {
+    let assignIndex = replaceIndex;
+    if (assignIndex === undefined) {
+      for (let idx = 0; idx < maxForSlot; idx++) {
+        if (!entries[idx]) {
+          assignIndex = idx;
+          break;
+        }
+      }
+    }
+
+    if (assignIndex === undefined || assignIndex >= maxForSlot) {
       setStatusMsg(`No free ${targetSlot.toUpperCase()} slots remaining (${maxForSlot}/${maxForSlot}).`);
       return;
     }
 
     setItems((prev) => [
       ...prev,
-      { typeId: mod.typeId, typeName: mod.typeName, slot: targetSlot, quantity: 1 }
+      { typeId: mod.typeId, typeName: mod.typeName, slot: targetSlot, slotIndex: assignIndex, quantity: 1 }
     ]);
   };
 
@@ -614,8 +841,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     indexInSlot?: number
   ) => {
     if (indexInSlot === undefined) return;
-    const currentInSlot = items.filter((i) => i.slot === targetSlot);
-    const targetItem = currentInSlot[indexInSlot];
+    const targetItem = getEntriesForSlot(items, targetSlot)[indexInSlot]?.item;
     if (!targetItem) {
       setStatusMsg('Fit a module in that slot before loading ammo/charges.');
       return;
@@ -660,10 +886,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     setChargePickerTarget({ slot, indexInSlot, moduleItem: mod, charges });
   };
 
-  // Turning off a module puts it in online/inactive state (still uses CPU/PG, just not cycling)
+  // Turning off an active module keeps it online (uses CPU/PG); turning off a passive module offlines it (removes passive stats)
   const toggleSlotOffline = (slot: FittingSlotItem['slot'], indexInSlot: number) => {
-    const currentInSlot = items.filter((i) => i.slot === slot);
-    const targetItem = currentInSlot[indexInSlot];
+    const targetItem = getEntriesForSlot(items, slot)[indexInSlot]?.item;
     if (!targetItem) return;
     setItems((prev) =>
       prev.map((i) =>
@@ -675,8 +900,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   };
 
   const toggleSlotOverheat = (slot: FittingSlotItem['slot'], indexInSlot: number) => {
-    const currentInSlot = items.filter((i) => i.slot === slot);
-    const targetItem = currentInSlot[indexInSlot];
+    const targetItem = getEntriesForSlot(items, slot)[indexInSlot]?.item;
     if (!targetItem) return;
     setItems((prev) =>
       prev.map((i) =>
@@ -685,15 +909,14 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     );
   };
 
-  // Cycle module state on click: active -> overheated -> inactive (online) -> active
+  // Cycle module state on click: active -> overheated -> inactive -> active
   const cycleSlotState = (
     slot: FittingSlotItem['slot'],
     indexInSlot: number,
     maxState?: 'offline' | 'online' | 'active' | 'overload'
   ) => {
     if (slot === 'rig') return;
-    const currentInSlot = items.filter((i) => i.slot === slot);
-    const targetItem = currentInSlot[indexInSlot];
+    const targetItem = getEntriesForSlot(items, slot)[indexInSlot]?.item;
     if (!targetItem) return;
     const canOverload = maxState === 'overload';
     setItems((prev) =>
@@ -718,13 +941,28 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   };
 
   const removeSlotItem = (slot: FittingSlotItem['slot'], indexInSlot: number) => {
-    let seen = -1;
+    if (slot === 'drone' || slot === 'cargo') {
+      let seen = -1;
+      setItems((prev) =>
+        prev.filter((i) => {
+          if (i.slot !== slot) return true;
+          seen += 1;
+          return seen !== indexInSlot;
+        })
+      );
+      return;
+    }
+    const entries = getEntriesForSlot(items, slot);
+    const targetItem = entries[indexInSlot]?.item;
+    if (!targetItem) return;
+    const indexByItem = new Map<FittingSlotItem, number>();
+    entries.forEach((e, idx) => {
+      if (e && e.item !== targetItem) indexByItem.set(e.item, idx);
+    });
     setItems((prev) =>
-      prev.filter((i) => {
-        if (i.slot !== slot) return true;
-        seen += 1;
-        return seen !== indexInSlot;
-      })
+      prev
+        .filter((i) => i !== targetItem)
+        .map((i) => (i.slot === slot && i.slotIndex === undefined ? { ...i, slotIndex: indexByItem.get(i) } : i))
     );
   };
 
@@ -755,19 +993,79 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
   const handleSlotDrop = (e: React.DragEvent, targetSlot: FittingSlotItem['slot'], indexInSlot?: number) => {
     e.preventDefault();
-    setDragOverSlot(null);
+    e.stopPropagation();
+    setDragOverSlotSafe(null);
     try {
       const raw = e.dataTransfer.getData('application/json');
       if (!raw) return;
       const payload = JSON.parse(raw) as {
         typeId: number;
         typeName: string;
-        slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'charge';
+        slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'charge' | 'cargo';
+        fromSlot?: FittingSlotItem['slot'];
+        fromIndex?: number;
       };
+
+      // Move or swap within the same slot rack (preserving every other module's slotIndex)
+      if (
+        payload.fromSlot &&
+        payload.fromSlot === targetSlot &&
+        payload.fromIndex !== undefined &&
+        indexInSlot !== undefined
+      ) {
+        if (payload.fromIndex === indexInSlot) return;
+        const entries = getEntriesForSlot(items, targetSlot);
+        const sourceItem = entries[payload.fromIndex]?.item;
+        if (!sourceItem) return;
+        const destItem = entries[indexInSlot]?.item;
+        const indexByItem = new Map<FittingSlotItem, number>();
+        entries.forEach((entry, idx) => {
+          if (entry) indexByItem.set(entry.item, idx);
+        });
+        setItems((prev) =>
+          prev.map((it) => {
+            if (it === sourceItem) return { ...it, slotIndex: indexInSlot };
+            if (destItem && it === destItem) return { ...it, slotIndex: payload.fromIndex };
+            if (it.slot === targetSlot && it.slotIndex === undefined) {
+              return { ...it, slotIndex: indexByItem.get(it) };
+            }
+            return it;
+          })
+        );
+        return;
+      }
+
+      // Dragging an already-fitted module into Cargo moves it into Cargo (qty 1)
+      if (payload.fromSlot && payload.fromIndex !== undefined && targetSlot === 'cargo') {
+        const sourceItem = getEntriesForSlot(items, payload.fromSlot)[payload.fromIndex]?.item;
+        if (sourceItem) {
+          setItems((prev) => {
+            const withoutSource = prev.filter((it) => it !== sourceItem);
+            const existing = withoutSource.find((it) => it.slot === 'cargo' && it.typeId === sourceItem.typeId);
+            if (existing) {
+              return withoutSource.map((it) => (it === existing ? { ...it, quantity: it.quantity + 1 } : it));
+            }
+            return [
+              ...withoutSource,
+              { typeId: sourceItem.typeId, typeName: sourceItem.typeName, slot: 'cargo', quantity: 1 }
+            ];
+          });
+        }
+        return;
+      }
+
+      if (payload.slotKind === 'cargo') {
+        if (targetSlot === 'cargo') {
+          fitItemToSlot({ typeId: payload.typeId, typeName: payload.typeName }, 'cargo', undefined, 1);
+        } else {
+          setStatusMsg('Boosters, implants, and cargo items belong in Cargo.');
+        }
+        return;
+      }
 
       if (payload.slotKind === 'charge') {
         if (targetSlot === 'cargo') {
-          fitItemToSlot({ typeId: payload.typeId, typeName: payload.typeName }, 'cargo');
+          fitItemToSlot({ typeId: payload.typeId, typeName: payload.typeName }, 'cargo', undefined, 100);
         } else if (targetSlot === 'high' || targetSlot === 'mid' || targetSlot === 'low') {
           loadChargeIntoSlot({ typeId: payload.typeId, typeName: payload.typeName }, targetSlot, indexInSlot);
         } else {
@@ -794,7 +1092,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         return;
       }
 
-      fitItemToSlot({ typeId: payload.typeId, typeName: payload.typeName }, targetSlot, indexInSlot);
+      fitItemToSlot({ typeId: payload.typeId, typeName: payload.typeName }, targetSlot, indexInSlot, 1);
     } catch {
       // ignore invalid drag data
     }
@@ -806,12 +1104,19 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     try {
       const raw = e.dataTransfer.getData('application/json');
       if (!raw) return;
-      const payload = JSON.parse(raw) as { typeId: number; typeName: string; slotKind: string };
-      if (payload.slotKind !== 'charge') {
-        setStatusMsg('Drop ammo/charges here to load all compatible modules.');
+      const payload = JSON.parse(raw) as {
+        typeId: number;
+        typeName: string;
+        slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'charge';
+        fromSlot?: FittingSlotItem['slot'];
+        fromIndex?: number;
+      };
+
+      if (payload.slotKind === 'charge') {
+        void loadChargeIntoRack({ typeId: payload.typeId, typeName: payload.typeName });
         return;
       }
-      void loadChargeIntoRack({ typeId: payload.typeId, typeName: payload.typeName });
+      fitItemToSlot({ typeId: payload.typeId, typeName: payload.typeName }, payload.slotKind);
     } catch {
       // ignore
     }
@@ -825,18 +1130,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     setStatusMsg('Copied Skill Plan to clipboard (ready to paste in EVE Skill Plans).');
   };
 
-  const highCount = stats?.highSlots ?? 4;
-  const midCount = stats?.midSlots ?? 4;
-  const lowCount = stats?.lowSlots ?? 4;
-  const rigCount = stats?.rigSlots ?? 3;
-  const subsystemCount = stats?.subsystemSlots ?? 0;
-
-  const indexedItems = items.map((item, globalIdx) => ({ item, globalIdx }));
-  const highEntries = indexedItems.filter((x) => x.item.slot === 'high');
-  const midEntries = indexedItems.filter((x) => x.item.slot === 'mid');
-  const lowEntries = indexedItems.filter((x) => x.item.slot === 'low');
-  const rigEntries = indexedItems.filter((x) => x.item.slot === 'rig');
-  const subEntries = indexedItems.filter((x) => x.item.slot === 'subsystem');
+  const indexedItems = useMemo(() => items.map((item, globalIdx) => ({ item, globalIdx })), [items]);
   const droneEntries = indexedItems.filter((x) => x.item.slot === 'drone');
   const cargoItems = items.filter((i) => i.slot === 'cargo');
 
@@ -1048,7 +1342,8 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
               [
                 ['hulls', 'Hulls & Fits'],
                 ['modules', 'Modules'],
-                ['charges', 'Charges']
+                ['charges', 'Charges'],
+                ['cargo', 'Cargo']
               ] as Array<[TopBrowserTab, string]>
             ).map(([tId, label]) => (
               <button
@@ -1066,7 +1361,65 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             ))}
           </div>
 
-          {topTab === 'hulls' ? (
+          {topTab === 'cargo' ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 text-xs">
+              <input
+                type="text"
+                value={cargoSearchQuery}
+                onChange={async (e) => {
+                  const q = e.target.value;
+                  setCargoSearchQuery(q);
+                  if (q.trim().length < 2) {
+                    setCargoSearchHits([]);
+                    return;
+                  }
+                  const hits = await window.eveLens.sde.searchTypes(q.trim(), 25);
+                  setCargoSearchHits(
+                    hits.map((h) => ({ typeId: h.typeId, typeName: h.typeName }))
+                  );
+                }}
+                placeholder="Search drugs, implants, refits, any item..."
+                className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+              />
+              <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+                {cargoSearchHits.length === 0 ? (
+                  <p className="py-4 text-center text-[11px] text-eve-muted">
+                    Type at least 2 characters to search any EVE item (drugs, implants, deployables, refits) to add to Cargo.
+                  </p>
+                ) : (
+                  cargoSearchHits.map((it) => (
+                    <div
+                      key={it.typeId}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData(
+                          'application/json',
+                          JSON.stringify({
+                            typeId: it.typeId,
+                            typeName: it.typeName,
+                            slotKind: 'charge'
+                          })
+                        );
+                      }}
+                      className="flex cursor-grab items-center justify-between gap-2 border border-eve-border/60 bg-eve-bg/60 px-2 py-1 hover:border-eve-accent active:cursor-grabbing"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <EveIcon path={`types/${it.typeId}/icon?size=32`} size={18} alt={it.typeName} />
+                        <span className="truncate text-[11px] text-eve-text">{it.typeName}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => fitItemToSlot({ typeId: it.typeId, typeName: it.typeName }, 'cargo')}
+                        className="shrink-0 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                      >
+                        + Cargo
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : topTab === 'hulls' ? (
             <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 text-xs">
               <div className="grid grid-cols-2 gap-1 text-[11px] font-semibold">
                 <button
@@ -1257,7 +1610,27 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 {groupedBrowser.length === 0 ? (
                   <div className="p-4 text-center text-[11px] text-eve-muted">No matching items found.</div>
                 ) : (
-                  groupedBrowser.map(({ cat, totalCount, subs }) => {
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setHardwareRootOpen((v) => !v)}
+                      className="mb-1 flex w-full items-center justify-between border border-eve-border/70 bg-eve-panel px-2 py-1 text-left text-[11px] font-bold uppercase tracking-wider text-eve-text hover:bg-eve-elevated"
+                    >
+                      <span className="inline-flex items-center gap-1 truncate">
+                        {hardwareRootOpen ? (
+                          <ChevronDown className="h-3 w-3 shrink-0 text-eve-accent" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3 shrink-0 text-eve-muted" />
+                        )}
+                        <span className="truncate">Hardware</span>
+                      </span>
+                      <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.2 num-mono text-[10px] text-eve-accent">
+                        {groupedBrowser.reduce((s, c) => s + c.totalCount, 0)}
+                      </span>
+                    </button>
+                    {hardwareRootOpen && (
+                      <div className="pl-1.5">
+                        {groupedBrowser.map(({ cat, totalCount, subs }) => {
                     const isOpen = expandedGroups.has(cat);
                     return (
                       <div key={cat} className="mb-1">
@@ -1288,21 +1661,107 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
                         {isOpen && (
                           <div className="border-x border-b border-eve-border/40 bg-eve-bg/40 pl-2">
-                            {subs.map(([subName, subItems]) => {
+                            {subs.map(({ subName, totalCount: subCount, sizeNodes, metaNodes }) => {
                               const subKey = `${cat}::${subName}`;
                               const isSubOpen = expandedSubs.has(subKey);
+                              const toggleKey = (key: string) =>
+                                setExpandedSubs((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(key)) next.delete(key);
+                                  else next.add(key);
+                                  return next;
+                                });
+
+                              const renderMetaList = (
+                                nodes: Array<{ meta: string; items: BrowseModuleItem[] }>,
+                                parentKey: string
+                              ) =>
+                                nodes.map(({ meta, items: metaItems }) => {
+                                  const metaKey = `${parentKey}::${meta}`;
+                                  const isMetaOpen = expandedSubs.has(metaKey);
+                                  return (
+                                    <div key={metaKey} className="border-b border-eve-border/15 last:border-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleKey(metaKey)}
+                                        className="flex w-full items-center justify-between px-1.5 py-0.5 text-left text-[10px] text-eve-muted hover:bg-eve-elevated/50 hover:text-eve-text"
+                                      >
+                                        <span className="inline-flex items-center gap-1 truncate">
+                                          {isMetaOpen ? (
+                                            <ChevronDown className="h-2.5 w-2.5 shrink-0 text-eve-accent" />
+                                          ) : (
+                                            <ChevronRight className="h-2.5 w-2.5 shrink-0 text-eve-muted" />
+                                          )}
+                                          <span className="truncate">{meta}</span>
+                                        </span>
+                                        <span className="num-mono text-[10px] text-eve-muted">{metaItems.length}</span>
+                                      </button>
+                                      {isMetaOpen && (
+                                        <div className="divide-y divide-eve-border/25 bg-eve-bg/60 pl-2">
+                                          {metaItems.map((m) => {
+                                            const isHi = highlightedTypeId === m.typeId;
+                                            return (
+                                              <div
+                                                key={m.typeId}
+                                                ref={isHi ? highlightRowRef : null}
+                                                draggable
+                                                onDragStart={(e) => {
+                                                  e.dataTransfer.setData(
+                                                    'application/json',
+                                                    JSON.stringify({
+                                                      typeId: m.typeId,
+                                                      typeName: m.typeName,
+                                                      slotKind: m.slotKind
+                                                    })
+                                                  );
+                                                }}
+                                                onDoubleClick={() =>
+                                                  fitItemToSlot(
+                                                    { typeId: m.typeId, typeName: m.typeName },
+                                                    m.slotKind === 'charge' ? 'cargo' : m.slotKind
+                                                  )
+                                                }
+                                                title={
+                                                  m.slotKind === 'charge'
+                                                    ? 'Drag onto ship to load charges, or + to add to Cargo'
+                                                    : 'Drag to slot or double-click to fit'
+                                                }
+                                                className={`flex cursor-grab items-center justify-between gap-1.5 px-2 py-1 active:cursor-grabbing ${
+                                                  isHi
+                                                    ? 'border-l-4 border-l-amber-300 bg-sky-500/40 font-semibold text-white ring-1 ring-inset ring-sky-300'
+                                                    : 'hover:bg-eve-accent-muted/30'
+                                                }`}
+                                              >
+                                                <div className="flex min-w-0 items-center gap-2">
+                                                  <EveIcon path={`types/${m.typeId}/icon?size=64`} size={26} alt={m.typeName} />
+                                                  <span className="truncate text-xs text-eve-text">{m.typeName}</span>
+                                                </div>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    fitItemToSlot(
+                                                      { typeId: m.typeId, typeName: m.typeName },
+                                                      m.slotKind === 'charge' ? 'cargo' : m.slotKind
+                                                    )
+                                                  }
+                                                  className="shrink-0 px-1 text-[10px] text-eve-accent hover:underline"
+                                                >
+                                                  +
+                                                </button>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                });
+
                               return (
                                 <div key={subKey} className="border-b border-eve-border/20 last:border-0">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setExpandedSubs((prev) => {
-                                        const next = new Set(prev);
-                                        if (next.has(subKey)) next.delete(subKey);
-                                        else next.add(subKey);
-                                        return next;
-                                      });
-                                    }}
+                                    onClick={() => toggleKey(subKey)}
                                     className="flex w-full items-center justify-between px-1.5 py-1 text-left text-[11px] text-slate-300 hover:bg-eve-elevated/60"
                                   >
                                     <span className="inline-flex items-center gap-1 truncate">
@@ -1313,64 +1772,39 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                                       )}
                                       <span className="truncate">{subName}</span>
                                     </span>
-                                    <span className="num-mono text-[10px] text-eve-muted">{subItems.length}</span>
+                                    <span className="num-mono text-[10px] text-eve-muted">{subCount}</span>
                                   </button>
 
                                   {isSubOpen && (
-                                    <div className="divide-y divide-eve-border/25 bg-eve-bg/60 pl-2">
-                                      {subItems.map((m) => {
-                                        const isHi = highlightedTypeId === m.typeId;
-                                        return (
-                                          <div
-                                            key={m.typeId}
-                                            ref={isHi ? highlightRowRef : null}
-                                            draggable
-                                            onDragStart={(e) => {
-                                              e.dataTransfer.setData(
-                                                'application/json',
-                                                JSON.stringify({
-                                                  typeId: m.typeId,
-                                                  typeName: m.typeName,
-                                                  slotKind: m.slotKind
-                                                })
-                                              );
-                                            }}
-                                            onDoubleClick={() =>
-                                              fitItemToSlot(
-                                                { typeId: m.typeId, typeName: m.typeName },
-                                                m.slotKind === 'charge' ? 'cargo' : m.slotKind
-                                              )
-                                            }
-                                            title={
-                                              m.slotKind === 'charge'
-                                                ? 'Drag onto a module or Load Rack circle, or + to add to Cargo'
-                                                : 'Drag to slot or double-click to fit'
-                                            }
-                                            className={`flex cursor-grab items-center justify-between gap-1.5 px-2 py-1 active:cursor-grabbing ${
-                                              isHi
-                                                ? 'border-l-4 border-l-amber-300 bg-sky-500/40 font-semibold text-white ring-1 ring-inset ring-sky-300'
-                                                : 'hover:bg-eve-accent-muted/30'
-                                            }`}
-                                          >
-                                            <div className="flex min-w-0 items-center gap-2">
-                                              <EveIcon path={`types/${m.typeId}/icon?size=64`} size={26} alt={m.typeName} />
-                                              <span className="truncate text-xs text-eve-text">{m.typeName}</span>
-                                            </div>
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                fitItemToSlot(
-                                                  { typeId: m.typeId, typeName: m.typeName },
-                                                  m.slotKind === 'charge' ? 'cargo' : m.slotKind
-                                                )
-                                              }
-                                              className="shrink-0 px-1 text-[10px] text-eve-accent hover:underline"
-                                            >
-                                              +
-                                            </button>
-                                          </div>
-                                        );
-                                      })}
+                                    <div className="bg-eve-bg/50 pl-2">
+                                      {sizeNodes
+                                        ? sizeNodes.map(({ size, totalCount: sizeCount, metaNodes: sMeta }) => {
+                                            const sizeKey = `${subKey}::${size}`;
+                                            const isSizeOpen = expandedSubs.has(sizeKey);
+                                            return (
+                                              <div key={sizeKey} className="border-b border-eve-border/15 last:border-0">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => toggleKey(sizeKey)}
+                                                  className="flex w-full items-center justify-between px-1.5 py-0.5 text-left text-[10.5px] text-slate-300 hover:bg-eve-elevated/50"
+                                                >
+                                                  <span className="inline-flex items-center gap-1 truncate">
+                                                    {isSizeOpen ? (
+                                                      <ChevronDown className="h-2.5 w-2.5 shrink-0 text-eve-accent" />
+                                                    ) : (
+                                                      <ChevronRight className="h-2.5 w-2.5 shrink-0 text-eve-muted" />
+                                                    )}
+                                                    <span className="truncate">{size}</span>
+                                                  </span>
+                                                  <span className="num-mono text-[10px] text-eve-muted">{sizeCount}</span>
+                                                </button>
+                                                {isSizeOpen && <div className="pl-2">{renderMetaList(sMeta, sizeKey)}</div>}
+                                              </div>
+                                            );
+                                          })
+                                        : metaNodes
+                                          ? renderMetaList(metaNodes, subKey)
+                                          : null}
                                     </div>
                                   )}
                                 </div>
@@ -1380,7 +1814,80 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                         )}
                       </div>
                     );
-                  })
+                  })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Special Fuzzy Search Bar for All Other Items (Boosters, Implants, Refits -> Cargo) */}
+              <div className="border-t border-eve-border bg-eve-panel/80 p-1.5 text-xs">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2 top-1.5 h-3 w-3 text-eve-accent" />
+                  <input
+                    type="text"
+                    value={cargoSearchQuery}
+                    onChange={async (e) => {
+                      const q = e.target.value;
+                      setCargoSearchQuery(q);
+                      if (q.trim().length < 2) {
+                        setCargoSearchHits([]);
+                        return;
+                      }
+                      const hits = await window.eveLens.sde.searchTypes(q.trim(), 25);
+                      setCargoSearchHits(hits.map((h) => ({ typeId: h.typeId, typeName: h.typeName })));
+                    }}
+                    placeholder="Cargo search: boosters, implants, deployables..."
+                    className="w-full border border-eve-border bg-eve-bg py-1 pl-6 pr-6 text-[11px] text-eve-text outline-none focus:border-eve-accent"
+                  />
+                  {cargoSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCargoSearchQuery('');
+                        setCargoSearchHits([]);
+                      }}
+                      className="absolute right-1.5 top-1.5 text-eve-muted hover:text-eve-text"
+                      title="Clear search"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+                {cargoSearchHits.length > 0 && (
+                  <div className="mt-1 max-h-36 space-y-0.5 overflow-y-auto border border-eve-border/70 bg-eve-bg p-1">
+                    {cargoSearchHits.map((it) => (
+                      <div
+                        key={it.typeId}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(
+                            'application/json',
+                            JSON.stringify({
+                              typeId: it.typeId,
+                              typeName: it.typeName,
+                              slotKind: 'cargo'
+                            })
+                          );
+                        }}
+                        className="flex cursor-grab items-center justify-between gap-1.5 px-1.5 py-0.5 hover:bg-eve-accent-muted/30 active:cursor-grabbing"
+                      >
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <EveIcon path={`types/${it.typeId}/icon?size=32`} size={16} alt={it.typeName} />
+                          <span className="truncate text-[11px] text-eve-text">{it.typeName}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => fitItemToSlot({ typeId: it.typeId, typeName: it.typeName }, 'cargo', undefined, 1)}
+                          className="shrink-0 px-1 text-[10px] font-semibold text-eve-accent hover:underline"
+                          title="Add to Cargo"
+                        >
+                          + Cargo
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             </>
@@ -1450,7 +1957,11 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
           )}
 
           {/* 464x464 Responsive Wheel (Larger & Easier to Read) */}
-          <div className="relative flex min-h-0 w-full flex-1 items-center justify-center py-0.5">
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={handleRackAmmoDrop}
+            className="relative flex min-h-0 w-full flex-1 items-center justify-center py-0.5"
+          >
             <div className="relative aspect-square h-full max-h-[680px] max-w-[680px]">
               <svg viewBox={`${VB_MIN} ${VB_MIN} ${VB_SIZE} ${VB_SIZE}`} className="h-full w-full select-none">
                 <defs>
@@ -1499,31 +2010,12 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 </div>
               </div>
 
-              {/* Small Circular Rack-Ammo Drop Target (top-right) */}
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverSlot('rack-ammo');
-                }}
-                onDragLeave={() => setDragOverSlot(null)}
-                onDrop={handleRackAmmoDrop}
-                onClick={() => setTopTab('charges')}
-                title="Drop Ammo/Charge here to load the entire weapon rack"
-                className={`absolute right-1 top-1 flex h-12 w-12 cursor-pointer flex-col items-center justify-center rounded-full border text-center text-[9px] font-semibold leading-tight transition-all ${
-                  dragOverSlot === 'rack-ammo'
-                    ? 'scale-110 border-eve-accent bg-eve-accent-muted text-eve-accent'
-                    : 'border-eve-border-strong bg-eve-bg/90 text-eve-muted hover:border-eve-accent hover:text-eve-accent'
-                }`}
-              >
-                <span>Load</span>
-                <span>Rack</span>
-              </div>
-
               {HIGH_ANGLES.map((deg, idx) => (
                 <TrapezoidSlot
                   key={`high-${idx}`}
                   angleDeg={deg}
                   slotType="high"
+                  slotIndex={idx}
                   available={idx < highCount}
                   item={highEntries[idx]?.item}
                   detail={highEntries[idx] ? stats?.moduleDetails[highEntries[idx].globalIdx] : undefined}
@@ -1531,9 +2023,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   onDragOver={(e) => {
                     if (idx >= highCount) return;
                     e.preventDefault();
-                    setDragOverSlot(`high-${idx}`);
+                    setDragOverSlotSafe(`high-${idx}`);
                   }}
-                  onDragLeave={() => setDragOverSlot(null)}
+                  onDragLeave={handleSlotDragLeave}
                   onDrop={(e) => idx < highCount && handleSlotDrop(e, 'high', idx)}
                   onCycleState={() =>
                     cycleSlotState('high', idx, highEntries[idx] ? stats?.moduleDetails[highEntries[idx].globalIdx]?.maxState : undefined)
@@ -1555,6 +2047,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   key={`mid-${idx}`}
                   angleDeg={deg}
                   slotType="mid"
+                  slotIndex={idx}
                   available={idx < midCount}
                   item={midEntries[idx]?.item}
                   detail={midEntries[idx] ? stats?.moduleDetails[midEntries[idx].globalIdx] : undefined}
@@ -1562,9 +2055,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   onDragOver={(e) => {
                     if (idx >= midCount) return;
                     e.preventDefault();
-                    setDragOverSlot(`mid-${idx}`);
+                    setDragOverSlotSafe(`mid-${idx}`);
                   }}
-                  onDragLeave={() => setDragOverSlot(null)}
+                  onDragLeave={handleSlotDragLeave}
                   onDrop={(e) => idx < midCount && handleSlotDrop(e, 'mid', idx)}
                   onCycleState={() =>
                     cycleSlotState('mid', idx, midEntries[idx] ? stats?.moduleDetails[midEntries[idx].globalIdx]?.maxState : undefined)
@@ -1586,6 +2079,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   key={`low-${idx}`}
                   angleDeg={deg}
                   slotType="low"
+                  slotIndex={idx}
                   available={idx < lowCount}
                   item={lowEntries[idx]?.item}
                   detail={lowEntries[idx] ? stats?.moduleDetails[lowEntries[idx].globalIdx] : undefined}
@@ -1593,9 +2087,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   onDragOver={(e) => {
                     if (idx >= lowCount) return;
                     e.preventDefault();
-                    setDragOverSlot(`low-${idx}`);
+                    setDragOverSlotSafe(`low-${idx}`);
                   }}
-                  onDragLeave={() => setDragOverSlot(null)}
+                  onDragLeave={handleSlotDragLeave}
                   onDrop={(e) => idx < lowCount && handleSlotDrop(e, 'low', idx)}
                   onCycleState={() =>
                     cycleSlotState('low', idx, lowEntries[idx] ? stats?.moduleDetails[lowEntries[idx].globalIdx]?.maxState : undefined)
@@ -1617,6 +2111,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   key={`rig-${idx}`}
                   angleDeg={deg}
                   slotType="rig"
+                  slotIndex={idx}
                   available={idx < rigCount}
                   item={rigEntries[idx]?.item}
                   detail={rigEntries[idx] ? stats?.moduleDetails[rigEntries[idx].globalIdx] : undefined}
@@ -1624,9 +2119,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   onDragOver={(e) => {
                     if (idx >= rigCount) return;
                     e.preventDefault();
-                    setDragOverSlot(`rig-${idx}`);
+                    setDragOverSlotSafe(`rig-${idx}`);
                   }}
-                  onDragLeave={() => setDragOverSlot(null)}
+                  onDragLeave={handleSlotDragLeave}
                   onDrop={(e) => idx < rigCount && handleSlotDrop(e, 'rig', idx)}
                   onCycleState={() => undefined}
                   onRemove={() => removeSlotItem('rig', idx)}
@@ -1646,6 +2141,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   key={`sub-${idx}`}
                   angleDeg={deg}
                   slotType="subsystem"
+                  slotIndex={idx}
                   available={idx < subsystemCount}
                   item={subEntries[idx]?.item}
                   detail={subEntries[idx] ? stats?.moduleDetails[subEntries[idx].globalIdx] : undefined}
@@ -1653,9 +2149,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   onDragOver={(e) => {
                     if (idx >= subsystemCount) return;
                     e.preventDefault();
-                    setDragOverSlot(`subsystem-${idx}`);
+                    setDragOverSlotSafe(`subsystem-${idx}`);
                   }}
-                  onDragLeave={() => setDragOverSlot(null)}
+                  onDragLeave={handleSlotDragLeave}
                   onDrop={(e) => idx < subsystemCount && handleSlotDrop(e, 'subsystem', idx)}
                   onCycleState={() => undefined}
                   onRemove={() => removeSlotItem('subsystem', idx)}
@@ -1688,9 +2184,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             <div
               onDragOver={(e) => {
                 e.preventDefault();
-                setDragOverSlot('drone');
+                setDragOverSlotSafe('drone');
               }}
-              onDragLeave={() => setDragOverSlot(null)}
+              onDragLeave={handleSlotDragLeave}
               onDrop={(e) => handleSlotDrop(e, 'drone')}
               className={`border p-2 ${
                 dragOverSlot === 'drone' ? 'border-eve-accent bg-eve-accent-muted/20' : 'border-eve-border bg-eve-bg/80'
@@ -1737,7 +2233,48 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   return (
                     <div key={`${d.typeId}-${idx}`} className="flex items-center justify-between gap-2 border-b border-eve-border/30 pb-1 last:border-0">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="num-mono text-[10px] text-eve-muted">{d.quantity}x</span>
+                        <div className="flex flex-col items-center leading-none">
+                          <button
+                            type="button"
+                            disabled={bwMax > 0 && perDroneBw > 0 && (d.quantity + 1) * perDroneBw > bwMax}
+                            onClick={() =>
+                              setItems((prev) =>
+                                prev.map((it) =>
+                                  it === d ? { ...it, quantity: it.quantity + 1 } : it
+                                )
+                              )
+                            }
+                            title="Increase drone count"
+                            className="text-[9px] text-eve-muted hover:text-eve-accent disabled:opacity-30"
+                          >
+                            ▲
+                          </button>
+                          <span className="num-mono text-[10px] text-eve-muted">{d.quantity}x</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (d.quantity <= 1) {
+                                removeSlotItem('drone', idx);
+                              } else {
+                                setItems((prev) =>
+                                  prev.map((it) =>
+                                    it === d
+                                      ? {
+                                          ...it,
+                                          quantity: it.quantity - 1,
+                                          activeCount: Math.min(it.activeCount ?? 0, it.quantity - 1)
+                                        }
+                                      : it
+                                  )
+                                );
+                              }
+                            }}
+                            title="Decrease drone count"
+                            className="text-[9px] text-eve-muted hover:text-eve-accent"
+                          >
+                            ▼
+                          </button>
+                        </div>
                         <EveIcon path={`types/${d.typeId}/icon?size=64`} size={22} alt={d.typeName} />
                         <div className="min-w-0">
                           <div className="truncate text-[11px] font-semibold text-eve-text">{d.typeName}</div>
@@ -1779,9 +2316,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             <div
               onDragOver={(e) => {
                 e.preventDefault();
-                setDragOverSlot('cargo');
+                setDragOverSlotSafe('cargo');
               }}
-              onDragLeave={() => setDragOverSlot(null)}
+              onDragLeave={handleSlotDragLeave}
               onDrop={(e) => handleSlotDrop(e, 'cargo')}
               className={`border p-2 ${
                 dragOverSlot === 'cargo' ? 'border-eve-accent bg-eve-accent-muted/20' : 'border-eve-border bg-eve-bg/80'
@@ -1818,9 +2355,20 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                     className="inline-flex cursor-grab items-center gap-1 border border-eve-border bg-eve-panel px-1.5 py-0.5 text-[10px] hover:border-eve-accent active:cursor-grabbing"
                   >
                     <EveIcon path={`types/${c.typeId}/icon?size=32`} size={16} alt={c.typeName} />
-                    <span>
-                      {c.typeName} x{c.quantity}
-                    </span>
+                    <span className="truncate">{c.typeName}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={c.quantity}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        const q = Math.max(1, Number(e.target.value) || 1);
+                        setItems((prev) =>
+                          prev.map((it) => (it === c ? { ...it, quantity: q } : it))
+                        );
+                      }}
+                      className="num-mono w-12 border border-eve-border bg-eve-bg px-1 py-0 text-right text-[10px] text-eve-text outline-none focus:border-eve-accent"
+                    />
                     <button type="button" onClick={() => removeSlotItem('cargo', idx)}>
                       <X className="h-2.5 w-2.5 text-eve-muted hover:text-eve-danger" />
                     </button>
@@ -2310,16 +2858,6 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                     <EveIcon path={`types/${ch.typeId}/icon?size=64`} size={22} alt={ch.typeName} />
                     <span className="truncate text-eve-text">{ch.typeName}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void loadChargeIntoRack({ typeId: ch.typeId, typeName: ch.typeName });
-                      setChargePickerTarget(null);
-                    }}
-                    className="shrink-0 border border-eve-border px-1.5 py-0.5 text-[10px] text-eve-accent hover:border-eve-accent"
-                  >
-                    Load Rack
-                  </button>
                 </div>
               ))}
             </div>
@@ -2486,9 +3024,10 @@ function SlotGlyph({ slotType }: { slotType: SlotKind }) {
   return null;
 }
 
-function TrapezoidSlot({
+const TrapezoidSlot = memo(function TrapezoidSlot({
   angleDeg,
   slotType,
+  slotIndex,
   available,
   item,
   detail,
@@ -2506,12 +3045,13 @@ function TrapezoidSlot({
 }: {
   angleDeg: number;
   slotType: SlotKind;
+  slotIndex?: number;
   available: boolean;
   item?: FittingSlotItem;
   detail?: FittingModuleDetail;
   isDragOver: boolean;
   onDragOver: (e: React.DragEvent) => void;
-  onDragLeave: () => void;
+  onDragLeave: (e: React.DragEvent) => void;
   onDrop: (e: React.DragEvent) => void;
   onCycleState: () => void;
   onRemove: () => void;
@@ -2611,11 +3151,11 @@ function TrapezoidSlot({
         e.preventDefault();
         onOpenChargePicker();
       }}
-      className={`group absolute h-[10.4%] w-[9.8%] hover:z-30 ${
+      className={`group absolute h-[10.8%] w-[10.2%] hover:z-30 ${
         available || overflow ? '' : 'pointer-events-none opacity-45'
       }`}
     >
-      <svg viewBox="0 0 46 48" className="h-full w-full overflow-visible">
+      <svg viewBox="0 0 46 48" className="pointer-events-none h-full w-full overflow-visible">
         <polygon
           points="5,4 41,4 37,44 9,44"
           fill={frameFill}
@@ -2633,18 +3173,32 @@ function TrapezoidSlot({
           <div
             onClick={canOffline ? onCycleState : undefined}
             title={tooltipLines.join('\n')}
-            className={`relative flex h-full w-full items-center justify-center ${
-              canOffline ? 'cursor-pointer' : ''
+            draggable={Boolean(item)}
+            onDragStart={(e) => {
+              if (!item) return;
+              e.dataTransfer.setData(
+                'application/json',
+                JSON.stringify({
+                  typeId: item.typeId,
+                  typeName: item.typeName,
+                  slotKind: slotType,
+                  fromSlot: slotType,
+                  fromIndex: slotIndex
+                })
+              );
+            }}
+            className={`relative flex h-full w-full items-center justify-center rounded-full ${
+              canOffline ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
             }`}
           >
             <EveIcon
               path={`types/${item.typeId}/icon?size=64`}
               size={40}
               alt={item.typeName}
-              className={`!h-[76%] !w-[76%] ${item.offline ? 'opacity-35 grayscale' : item.inactive ? 'opacity-65' : ''}`}
+              className={`pointer-events-none !h-[76%] !w-[76%] ${item.offline ? 'opacity-35 grayscale' : item.inactive ? 'opacity-65' : ''}`}
             />
             {item.chargeTypeId && (
-              <div className="absolute bottom-[6%] right-[6%] h-[38%] w-[38%] rounded-full border border-sky-400/80 bg-eve-bg p-[1px]">
+              <div className="pointer-events-none absolute bottom-[6%] right-[6%] h-[38%] w-[38%] rounded-full border border-sky-400/80 bg-eve-bg p-[1px]">
                 <EveIcon
                   path={`types/${item.chargeTypeId}/icon?size=32`}
                   size={16}
@@ -2657,8 +3211,9 @@ function TrapezoidSlot({
             {/* Hover Action Bar */}
             <div
               onClick={(e) => e.stopPropagation()}
-              className="absolute -top-6 left-1/2 z-40 hidden -translate-x-1/2 items-center gap-1 rounded border border-eve-border-strong bg-[#0b131e]/95 px-1.5 py-1 shadow-xl group-hover:flex"
+              className="absolute -top-7 left-1/2 z-40 hidden -translate-x-1/2 pb-1.5 group-hover:flex"
             >
+              <div className="flex items-center gap-1 rounded border border-eve-border-strong bg-[#0b131e]/95 px-1.5 py-1 shadow-xl">
               {canOffline && (
                 <button
                   type="button"
@@ -2699,6 +3254,7 @@ function TrapezoidSlot({
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
+              </div>
             </div>
           </div>
         ) : (
@@ -2707,7 +3263,7 @@ function TrapezoidSlot({
               type="button"
               onClick={onClickEmpty}
               title={`Empty ${slotType.toUpperCase()} slot - drag module here or click to filter`}
-              className="flex h-full w-full items-center justify-center"
+              className="flex h-full w-full items-center justify-center rounded-full"
             >
               <SlotGlyph slotType={slotType} />
             </button>
@@ -2716,7 +3272,7 @@ function TrapezoidSlot({
       </div>
     </div>
   );
-}
+});
 
 function ResistRow({ label, resists, ehp }: { label: string; resists: [number, number, number, number]; ehp: number }) {
   const colors = ['bg-sky-500', 'bg-red-500', 'bg-slate-400', 'bg-amber-500'];

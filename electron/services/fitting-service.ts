@@ -20,6 +20,7 @@ import type {
 import type { LocalDatabase } from '../db/connection';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
 import type { EsiClient } from './esi-client';
+import { classifySdeHardwareItem, getSdeMarketIndex } from './sde-hardware-tree';
 
 let dogmaInitialized = false;
 let dogmaInitFailed = false;
@@ -32,16 +33,32 @@ function resolveAssetPath(candidates: string[]): string | null {
   return null;
 }
 
+function resolveDogmaSdePath(): string | null {
+  const appPath = app.getAppPath();
+  let resolvedSde = '';
+  try {
+    resolvedSde = require.resolve('@eveshipfit/sde/dist/sde.dat');
+  } catch {
+    // fallback to path candidates
+  }
+  const userSdePath = path.join(app.getPath('userData'), 'dogma-sde.dat');
+  return resolveAssetPath([
+    userSdePath,
+    resolvedSde,
+    path.join(appPath, 'node_modules/@eveshipfit/sde/dist/sde.dat'),
+    path.join(process.cwd(), 'node_modules/@eveshipfit/sde/dist/sde.dat'),
+    path.join(__dirname, '../../node_modules/@eveshipfit/sde/dist/sde.dat')
+  ]);
+}
+
 function ensureDogmaEngineLoaded(): boolean {
   if (dogmaInitialized) return true;
   if (dogmaInitFailed) return false;
   try {
     const appPath = app.getAppPath();
     let resolvedWasm = '';
-    let resolvedSde = '';
     try {
       resolvedWasm = require.resolve('@eveshipfit/dogma-engine/esf_dogma_engine_bg.wasm');
-      resolvedSde = require.resolve('@eveshipfit/sde/dist/sde.dat');
     } catch {
       // fallback to path candidates
     }
@@ -52,13 +69,7 @@ function ensureDogmaEngineLoaded(): boolean {
       path.join(__dirname, '../../node_modules/@eveshipfit/dogma-engine/esf_dogma_engine_bg.wasm')
     ]);
     const userSdePath = path.join(app.getPath('userData'), 'dogma-sde.dat');
-    const sdePath = resolveAssetPath([
-      userSdePath,
-      resolvedSde,
-      path.join(appPath, 'node_modules/@eveshipfit/sde/dist/sde.dat'),
-      path.join(process.cwd(), 'node_modules/@eveshipfit/sde/dist/sde.dat'),
-      path.join(__dirname, '../../node_modules/@eveshipfit/sde/dist/sde.dat')
-    ]);
+    const sdePath = resolveDogmaSdePath();
 
     if (!wasmPath || !sdePath) {
       console.error('[FittingService] Missing dogma-engine assets:', { wasmPath, sdePath, appPath });
@@ -108,156 +119,6 @@ async function checkDogmaSdeUpdate(userSdePath: string): Promise<void> {
   }
 }
 
-function mapRigSubCategory(groupName: string): string {
-  const g = groupName.toLowerCase();
-  if (g.startsWith('structure ')) return 'Structure Rigs';
-  if (g.includes('armor')) return 'Armor Rigs';
-  if (g.includes('navigation')) return 'Astronautic Rigs';
-  if (g.includes('drone')) return 'Drone Rigs';
-  if (g.includes('electronic')) return 'Electronics Superiority Rigs';
-  if (g.includes('energy weapon')) return 'Energy Weapon Rigs';
-  if (g.includes('core')) return 'Engineering Rigs';
-  if (g.includes('hybrid')) return 'Hybrid Weapon Rigs';
-  if (g.includes('launcher')) return 'Missile Launcher Rigs';
-  if (g.includes('projectile')) return 'Projectile Weapon Rigs';
-  if (g.includes('resource')) return 'Resource Processing Rigs';
-  if (g.includes('scanning')) return 'Scanning Rigs';
-  if (g.includes('shield')) return 'Shield Rigs';
-  if (g.includes('synchronizer')) return 'Synchronizer Rigs';
-  if (g.includes('targeting')) return 'Targeting Rigs';
-  return groupName;
-}
-
-function mapDroneSubCategory(groupName: string): string {
-  const g = groupName.toLowerCase();
-  if (g.includes('combat drone')) return 'Combat Drones';
-  if (g.includes('hybrid')) return 'Hybrid Drones';
-  if (g.includes('neutralizer') || g.includes('webifying')) return 'Combat Utility Drones';
-  if (g.includes('electronic warfare')) return 'Electronic Warfare Drones';
-  if (g.includes('logistic')) return 'Logistic Drones';
-  if (g.includes('mining')) return 'Mining Drones';
-  if (g.includes('salvage')) return 'Salvage Drones';
-  return groupName;
-}
-
-function mapMetaTier(metaGroupId: number | null, techLevel: number | null, metaLevel: number | null): string {
-  if (metaGroupId === 2 || techLevel === 2) return 'Tech II';
-  if (metaGroupId === 3) return 'Storyline';
-  if (metaGroupId === 4) return 'Faction';
-  if (metaGroupId === 5) return 'Officer';
-  if (metaGroupId === 6) return 'Deadspace';
-  if (metaGroupId === 14) return 'Tech III';
-  if (metaGroupId === 15) return 'Abyssal';
-  if (metaLevel !== null && metaLevel > 0 && metaLevel < 5) return 'Meta';
-  return 'Tech I';
-}
-
-function mapGroupToEveCategory(
-  groupName: string,
-  slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'charge'
-): string {
-  if (slotKind === 'rig') return 'Rigs';
-  if (slotKind === 'subsystem') return 'Subsystems';
-  if (slotKind === 'drone') return 'Drones';
-  if (slotKind === 'charge') return groupName;
-  const g = groupName.toLowerCase();
-  if (g.includes('smart bomb') || g.includes('smartbomb')) return 'Smartbombs';
-  if (g.includes('compressor')) return 'Compressors';
-  if (g.includes('drone')) return 'Drone Upgrades';
-  if (
-    g.includes('command') ||
-    g.includes('remote') ||
-    g.includes('gang') ||
-    g.includes('tractor beam')
-  ) {
-    return 'Fleet Assistance Modules';
-  }
-  if (
-    g.includes('turret') ||
-    g.includes('launcher') ||
-    g.includes('weapon upgrade') ||
-    g.includes('gyrostabilizer') ||
-    g.includes('heat sink') ||
-    g.includes('magnetic field') ||
-    g.includes('ballistic control') ||
-    g.includes('tracking') ||
-    g.includes('guidance') ||
-    g.includes('vorton') ||
-    g.includes('entropic')
-  ) {
-    return 'Turrets & Launchers';
-  }
-  if (g.includes('shield')) return 'Shield';
-  if (
-    g.includes('armor') ||
-    g.includes('hull') ||
-    g.includes('damage control') ||
-    g.includes('layered') ||
-    g.includes('energetic') ||
-    g.includes('reinforced bulkhead')
-  ) {
-    return 'Hull & Armor';
-  }
-  if (
-    g.includes('propulsion') ||
-    g.includes('afterburner') ||
-    g.includes('microwarp') ||
-    g.includes('micro jump') ||
-    g.includes('inertia') ||
-    g.includes('overdrive') ||
-    g.includes('nanofiber') ||
-    g.includes('warp core')
-  ) {
-    return 'Propulsion';
-  }
-  if (
-    g.includes('warp') ||
-    g.includes('stasis') ||
-    g.includes('ecm') ||
-    g.includes('dampener') ||
-    g.includes('disruptor') ||
-    g.includes('neutralizer') ||
-    g.includes('nosferatu') ||
-    g.includes('target painter') ||
-    g.includes('burst jammer') ||
-    g.includes('interdiction')
-  ) {
-    return 'Electronic Warfare';
-  }
-  if (
-    g.includes('scan') ||
-    g.includes('probe') ||
-    g.includes('analyzer') ||
-    g.includes('cargo scanner') ||
-    g.includes('ship scanner')
-  ) {
-    return 'Scanning Equipment';
-  }
-  if (g.includes('mining') || g.includes('harvester') || g.includes('salvager') || g.includes('ice')) {
-    return 'Harvest Equipment';
-  }
-  if (
-    g.includes('sensor') ||
-    g.includes('cpu') ||
-    g.includes('co-processor') ||
-    g.includes('signal') ||
-    g.includes('automated targeting')
-  ) {
-    return 'Electronics and Sensor Upgrades';
-  }
-  if (
-    g.includes('capacitor') ||
-    g.includes('power') ||
-    g.includes('reactor') ||
-    g.includes('aux') ||
-    g.includes('cloak') ||
-    g.includes('cyno')
-  ) {
-    return 'Engineering Equipment';
-  }
-  return 'Engineering Equipment';
-}
-
 function applyStackingMultiplier(bonuses: number[]): number {
   if (bonuses.length === 0) return 1;
   // EVE stacking penalty: sort by largest magnitude first, factor = exp(-(i / 2.67)^2)
@@ -285,6 +146,14 @@ function applyStackingResonance(baseResonance: number, mults: number[]): number 
 
 export class FittingService {
   private cachedSkillIds: number[] | null = null;
+  private cachedActiveModuleTypes: Set<number> | null = null;
+  private cachedRestrictionIndex: {
+    canFitByType: Map<number, { groups: Set<number>; types: Set<number> }>;
+    rigSizeByType: Map<number, number>;
+    droneBwUsedByType: Map<number, number>;
+    turretHardpointTypes: Set<number>;
+    launcherHardpointTypes: Set<number>;
+  } | null = null;
   private readonly livePriceCache = new Map<string, { price: number; fetchedAt: number }>();
 
   constructor(
@@ -292,6 +161,75 @@ export class FittingService {
     private readonly characterRepo: CharacterRepository,
     private readonly esiClient: EsiClient
   ) {}
+
+  private isModuleActiveCapable(typeId: number): boolean {
+    if (!this.cachedActiveModuleTypes) {
+      const rows = this.db.all<{ type_id: number }>(
+        `SELECT DISTINCT e.type_id
+         FROM sde_type_dogma_effects e
+         JOIN sde_dogma_effects d ON d.effect_id = e.effect_id
+         WHERE d.effect_category IN (1, 2, 3) AND e.effect_id != 16`
+      );
+      this.cachedActiveModuleTypes = new Set(rows.map((r) => r.type_id));
+    }
+    return this.cachedActiveModuleTypes.has(typeId);
+  }
+
+  private getRestrictionIndex() {
+    if (this.cachedRestrictionIndex) return this.cachedRestrictionIndex;
+
+    const groupAttrs = new Set([
+      1298, 1299, 1300, 1301, 1872, 1879, 1880, 1881, 2065, 2396,
+      2476, 2477, 2478, 2479, 2480, 2481, 2482, 2483, 2484, 2485
+    ]);
+    const typeAttrs = new Set([
+      1302, 1303, 1304, 1305, 1380, 1944, 2103, 2463, 2486, 2487, 2488, 2758, 5948
+    ]);
+    const allAttrIds = [...groupAttrs, ...typeAttrs, 1547, 1272];
+
+    const canFitByType = new Map<number, { groups: Set<number>; types: Set<number> }>();
+    const rigSizeByType = new Map<number, number>();
+    const droneBwUsedByType = new Map<number, number>();
+
+    const attrRows = this.db.all<{ type_id: number; attribute_id: number; value: number }>(
+      `SELECT type_id, attribute_id, value FROM sde_type_dogma_attributes WHERE attribute_id IN (${allAttrIds.join(',')})`
+    );
+    for (const r of attrRows) {
+      if (r.attribute_id === 1547) {
+        rigSizeByType.set(r.type_id, Math.round(r.value));
+      } else if (r.attribute_id === 1272) {
+        droneBwUsedByType.set(r.type_id, r.value);
+      } else {
+        let entry = canFitByType.get(r.type_id);
+        if (!entry) {
+          entry = { groups: new Set<number>(), types: new Set<number>() };
+          canFitByType.set(r.type_id, entry);
+        }
+        const rounded = Math.round(r.value);
+        if (groupAttrs.has(r.attribute_id)) entry.groups.add(rounded);
+        else entry.types.add(rounded);
+      }
+    }
+
+    const effRows = this.db.all<{ type_id: number; effect_id: number }>(
+      'SELECT type_id, effect_id FROM sde_type_dogma_effects WHERE effect_id IN (40, 42)'
+    );
+    const turretHardpointTypes = new Set<number>();
+    const launcherHardpointTypes = new Set<number>();
+    for (const r of effRows) {
+      if (r.effect_id === 42) turretHardpointTypes.add(r.type_id);
+      else if (r.effect_id === 40) launcherHardpointTypes.add(r.type_id);
+    }
+
+    this.cachedRestrictionIndex = {
+      canFitByType,
+      rigSizeByType,
+      droneBwUsedByType,
+      turretHardpointTypes,
+      launcherHardpointTypes
+    };
+    return this.cachedRestrictionIndex;
+  }
 
   private getAllSkillIds(): number[] {
     if (this.cachedSkillIds) return this.cachedSkillIds;
@@ -324,6 +262,8 @@ export class FittingService {
     const fitItems: FitItem[] = [];
     const itemKinds: Array<FittingSlotItem['slot'] | 'implant'> = [];
     const sourceItemIndices: number[] = [];
+
+    const skippedPassiveDetails: Array<{ srcIdx: number; typeId: number }> = [];
 
     items.forEach((it, srcIdx) => {
       if (it.slot === 'drone') {
@@ -364,11 +304,22 @@ export class FittingService {
         slot = { type: 'cargo' };
       }
 
+      if (it.inactive && !this.isModuleActiveCapable(it.typeId)) {
+        skippedPassiveDetails.push({ srcIdx, typeId: it.typeId });
+        return;
+      }
+
       fitItems.push({
         type_id: it.typeId,
         slot,
         quantity: it.slot === 'cargo' ? Math.max(1, it.quantity) : 1,
-        state: it.offline ? 'offline' : it.overheated ? 'overload' : it.inactive ? 'online' : 'active',
+        state: it.offline
+          ? 'offline'
+          : it.inactive
+            ? 'online'
+            : it.overheated
+              ? 'overload'
+              : 'active',
         charge: it.chargeTypeId ? { type_id: it.chargeTypeId } : undefined
       });
       itemKinds.push(it.slot);
@@ -430,6 +381,20 @@ export class FittingService {
       cycleSec: 0,
       maxState: 'offline'
     }));
+
+    for (const { srcIdx, typeId } of skippedPassiveDetails) {
+      const dm = this.getDogmaMap(typeId);
+      moduleDetails[srcIdx] = {
+        cpu: Number((dm.get(50) ?? 0).toFixed(1)),
+        pg: Number((dm.get(30) ?? 0).toFixed(1)),
+        dps: 0,
+        optimalKm: 0,
+        falloffKm: 0,
+        capPerSec: 0,
+        cycleSec: 0,
+        maxState: 'online'
+      };
+    }
 
     res.items.forEach((ir, idx) => {
       const kind = itemKinds[idx];
@@ -1316,176 +1281,240 @@ export class FittingService {
     groupName: string;
     eveCategory: string;
     subCategory: string;
+    sizeTier: string | null;
+    metaTier: string;
     slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'charge';
     categoryId: number;
     marketGroupId: number | null;
   }> {
     const trimmed = query.trim();
-    const params: Array<string | number> = [];
-    let sql = '';
+    const sdeIndex = getSdeMarketIndex(resolveDogmaSdePath());
     const metaSelect = `,
       (SELECT value FROM sde_type_dogma_attributes da WHERE da.type_id = t.type_id AND da.attribute_id = 1692 LIMIT 1) AS meta_group_id,
       (SELECT value FROM sde_type_dogma_attributes da WHERE da.type_id = t.type_id AND da.attribute_id = 422 LIMIT 1) AS tech_level,
       (SELECT value FROM sde_type_dogma_attributes da WHERE da.type_id = t.type_id AND da.attribute_id = 633 LIMIT 1) AS meta_level`;
 
-    if (tab === 'drone' || tab === 'charge') {
-      const catId = tab === 'drone' ? 18 : 8;
-      sql = `SELECT t.type_id, t.group_id, t.type_name, COALESCE(g.group_name, 'Other') AS group_name,
-                    COALESCE(g.category_id, ${catId}) AS category_id, t.market_group_id,
-                    0 AS effect_id${metaSelect}
-             FROM sde_inv_types t
-             LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
-             WHERE t.published = 1 AND g.category_id = ?`;
-      params.push(catId);
+    type RawRow = {
+      type_id: number;
+      group_id: number;
+      type_name: string;
+      group_name: string;
+      category_id: number;
+      market_group_id: number | null;
+      volume: number | null;
+      effect_id: number;
+      meta_group_id: number | null;
+      tech_level: number | null;
+      meta_level: number | null;
+    };
 
-      // Filter charges to match chargeGroup1..5 + chargeSize of modules fitted on the current ship
-      if (tab === 'charge' && hullRestricted && fittedTypeIds && fittedTypeIds.length > 0) {
-        const compatClauses: string[] = [];
-        for (const modId of Array.from(new Set(fittedTypeIds))) {
-          const md = this.getDogmaMap(modId);
-          const groups = [604, 605, 606, 609, 610]
-            .map((a) => md.get(a))
-            .filter((v): v is number => v !== undefined && v > 0)
-            .map((v) => Math.round(v));
-          if (groups.length === 0) continue;
-          const size = md.get(128);
-          const grpList = groups.map(() => '?').join(',');
-          if (size !== undefined && size > 0) {
-            compatClauses.push(
-              `(t.group_id IN (${grpList}) AND EXISTS (SELECT 1 FROM sde_type_dogma_attributes da WHERE da.type_id = t.type_id AND da.attribute_id = 128 AND da.value = ?))`
+    const shipCtx =
+      hullRestricted && shipTypeId
+        ? (() => {
+            const shipRow = this.db.get<{ group_id: number; type_name: string }>(
+              'SELECT group_id, type_name FROM sde_inv_types WHERE type_id = ?',
+              [shipTypeId]
             );
-            params.push(...groups, size);
+            const shipDogma = this.getDogmaMap(shipTypeId);
+            const maxSubs = shipDogma.get(1367) ?? 0;
+            const allowedDroneGroups = new Set<number>();
+            const ad1 = shipDogma.get(1782);
+            const ad2 = shipDogma.get(1783);
+            if (ad1 && ad1 > 0) allowedDroneGroups.add(Math.round(ad1));
+            if (ad2 && ad2 > 0) allowedDroneGroups.add(Math.round(ad2));
+            return {
+              shipTypeId,
+              shipGroupId: shipRow?.group_id ?? 0,
+              isT3C: maxSubs > 0,
+              hiSlots: shipDogma.get(14) ?? 0,
+              medSlots: shipDogma.get(13) ?? 0,
+              lowSlots: shipDogma.get(12) ?? 0,
+              rigSlots: shipDogma.get(1137) ?? shipDogma.get(1154) ?? 0,
+              turretHardpoints: shipDogma.get(102) ?? 0,
+              launcherHardpoints: shipDogma.get(101) ?? 0,
+              shipRigSize: Math.round(shipDogma.get(1547) ?? 0),
+              isCapitalSize: (shipDogma.get(1785) ?? 0) > 0,
+              droneCapacity: shipDogma.get(283) ?? 0,
+              droneBandwidth: shipDogma.get(1271) ?? 0,
+              fighterLightSlots: shipDogma.get(2217) ?? 0,
+              fighterSupportSlots: shipDogma.get(2218) ?? 0,
+              fighterHeavySlots: shipDogma.get(2219) ?? 0,
+              allowedDroneGroups
+            };
+          })()
+        : null;
+
+    const rIdx = shipCtx ? this.getRestrictionIndex() : null;
+    const rows: Array<RawRow & { slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'charge' }> = [];
+
+    if (tab === 'charge') {
+      const params: Array<string | number> = [];
+      let sql = `SELECT t.type_id, t.group_id, t.type_name, COALESCE(g.group_name, 'Other') AS group_name,
+                        COALESCE(g.category_id, 8) AS category_id, t.market_group_id, t.volume,
+                        0 AS effect_id${metaSelect}
+                 FROM sde_inv_types t
+                 LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
+                 WHERE t.published = 1 AND g.category_id = 8`;
+
+      if (hullRestricted) {
+        sql += " AND COALESCE(g.group_name, '') NOT LIKE 'Structure %'";
+        if (fittedTypeIds && fittedTypeIds.length > 0) {
+          const compatClauses: string[] = [];
+          for (const modId of Array.from(new Set(fittedTypeIds))) {
+            const md = this.getDogmaMap(modId);
+            const groups = [604, 605, 606, 609, 610]
+              .map((a) => md.get(a))
+              .filter((v): v is number => v !== undefined && v > 0)
+              .map((v) => Math.round(v));
+            if (groups.length === 0) continue;
+            const size = md.get(128);
+            const grpList = groups.map(() => '?').join(',');
+            if (size !== undefined && size > 0) {
+              compatClauses.push(
+                `(t.group_id IN (${grpList}) AND EXISTS (SELECT 1 FROM sde_type_dogma_attributes da WHERE da.type_id = t.type_id AND da.attribute_id = 128 AND da.value = ?))`
+              );
+              params.push(...groups, size);
+            } else {
+              compatClauses.push(`t.group_id IN (${grpList})`);
+              params.push(...groups);
+            }
+          }
+          if (compatClauses.length > 0) {
+            sql += ` AND (${compatClauses.join(' OR ')})`;
           } else {
-            compatClauses.push(`t.group_id IN (${grpList})`);
-            params.push(...groups);
+            return [];
           }
         }
-        if (compatClauses.length > 0) {
-          sql += ` AND (${compatClauses.join(' OR ')})`;
-        } else {
-          return [];
-        }
       }
-    } else if (tab === 'all') {
-      sql = `SELECT t.type_id, t.group_id, t.type_name, COALESCE(g.group_name, 'Other') AS group_name,
-                    COALESCE(g.category_id, 7) AS category_id, t.market_group_id,
-                    e.effect_id AS effect_id${metaSelect}
-             FROM sde_inv_types t
-             INNER JOIN sde_type_dogma_effects e ON e.type_id = t.type_id AND e.effect_id IN (11, 12, 13, 2663, 3772)
-             LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
-             WHERE t.published = 1`;
-      if (hullRestricted && shipTypeId) {
-        const shipDogma = this.getDogmaMap(shipTypeId);
-        const shipRigSize = shipDogma.get(1547);
-        const maxSubs = shipDogma.get(1367) ?? 0;
-        const shipNameRow = this.db.get<{ type_name: string }>(
-          'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
-          [shipTypeId]
-        );
-        if (shipRigSize) {
-          sql += ` AND (e.effect_id != 2663 OR EXISTS (
-            SELECT 1 FROM sde_type_dogma_attributes da
-            WHERE da.type_id = t.type_id AND da.attribute_id = 1547 AND da.value = ?
-          ))`;
-          params.push(shipRigSize);
-        }
-        if (maxSubs <= 0) {
-          sql += ' AND e.effect_id != 3772';
-        } else if (shipNameRow?.type_name) {
-          sql += ' AND (e.effect_id != 3772 OR t.type_name LIKE ?)';
-          params.push(`${shipNameRow.type_name} %`);
-        }
+      if (trimmed) {
+        sql += ' AND t.type_name LIKE ?';
+        params.push(`%${trimmed}%`);
+      }
+      sql += ' ORDER BY g.group_name ASC, t.type_name ASC';
+      for (const r of this.db.all<RawRow>(sql, params)) {
+        rows.push({ ...r, slotKind: 'charge' });
       }
     } else {
-      const effectId =
-        tab === 'high' ? 12 : tab === 'mid' ? 13 : tab === 'low' ? 11 : tab === 'subsystem' ? 3772 : 2663;
-      sql = `SELECT t.type_id, t.group_id, t.type_name, COALESCE(g.group_name, 'Other') AS group_name,
-                    COALESCE(g.category_id, 7) AS category_id, t.market_group_id,
-                    e.effect_id AS effect_id${metaSelect}
-             FROM sde_inv_types t
-             INNER JOIN sde_type_dogma_effects e ON e.type_id = t.type_id AND e.effect_id = ?
-             LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
-             WHERE t.published = 1`;
-      params.push(effectId);
-
-      if (hullRestricted && tab === 'rig' && shipTypeId) {
-        const shipRigSize = this.getDogmaMap(shipTypeId).get(1547);
-        if (shipRigSize) {
-          sql += ` AND EXISTS (
-            SELECT 1 FROM sde_type_dogma_attributes da
-            WHERE da.type_id = t.type_id AND da.attribute_id = 1547 AND da.value = ?
-          )`;
-          params.push(shipRigSize);
+      if (tab !== 'drone') {
+        const params: Array<string | number> = [];
+        const effectClause =
+          tab === 'all'
+            ? 'e.effect_id IN (11, 12, 13, 2663, 3772)'
+            : `e.effect_id = ${
+                tab === 'high' ? 12 : tab === 'mid' ? 13 : tab === 'low' ? 11 : tab === 'subsystem' ? 3772 : 2663
+              }`;
+        let sql = `SELECT t.type_id, t.group_id, t.type_name, COALESCE(g.group_name, 'Other') AS group_name,
+                          COALESCE(g.category_id, 7) AS category_id, t.market_group_id, t.volume,
+                          e.effect_id AS effect_id${metaSelect}
+                   FROM sde_inv_types t
+                   INNER JOIN sde_type_dogma_effects e ON e.type_id = t.type_id AND ${effectClause}
+                   LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
+                   WHERE t.published = 1`;
+        if (shipCtx) {
+          sql += ' AND COALESCE(g.category_id, 7) != 66';
         }
-        sql += " AND COALESCE(g.group_name, '') NOT LIKE 'Structure %'";
-      }
-      if (hullRestricted && tab === 'subsystem' && shipTypeId) {
-        const shipNameRow = this.db.get<{ type_name: string }>(
-          'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
-          [shipTypeId]
-        );
-        if (shipNameRow?.type_name) {
+        if (trimmed) {
           sql += ' AND t.type_name LIKE ?';
-          params.push(`${shipNameRow.type_name} %`);
+          params.push(`%${trimmed}%`);
+        }
+        sql += ' ORDER BY g.group_name ASC, t.type_name ASC';
+
+        for (const r of this.db.all<RawRow>(sql, params)) {
+          if (shipCtx && rIdx) {
+            if (!shipCtx.isT3C) {
+              if (r.effect_id === 12 && shipCtx.hiSlots <= 0) continue;
+              if (r.effect_id === 13 && shipCtx.medSlots <= 0) continue;
+              if (r.effect_id === 11 && shipCtx.lowSlots <= 0) continue;
+              if (rIdx.turretHardpointTypes.has(r.type_id) && shipCtx.turretHardpoints <= 0) continue;
+              if (rIdx.launcherHardpointTypes.has(r.type_id) && shipCtx.launcherHardpoints <= 0) continue;
+            }
+            if (r.effect_id === 2663) {
+              if (shipCtx.rigSlots <= 0) continue;
+              if (shipCtx.shipRigSize > 0 && rIdx.rigSizeByType.get(r.type_id) !== shipCtx.shipRigSize) continue;
+            }
+            if (r.effect_id === 3772 && !shipCtx.isT3C) continue;
+            if (!shipCtx.isCapitalSize && (r.volume ?? 0) >= 4000) continue;
+            const canFit = rIdx.canFitByType.get(r.type_id);
+            if (canFit && !canFit.groups.has(shipCtx.shipGroupId) && !canFit.types.has(shipCtx.shipTypeId)) {
+              continue;
+            }
+          }
+          const slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' =
+            r.effect_id === 12
+              ? 'high'
+              : r.effect_id === 13
+                ? 'mid'
+                : r.effect_id === 11
+                  ? 'low'
+                  : r.effect_id === 3772
+                    ? 'subsystem'
+                    : 'rig';
+          rows.push({ ...r, slotKind });
+        }
+      }
+
+      if (tab === 'drone' || tab === 'all') {
+        const params: Array<string | number> = [];
+        let sql = `SELECT t.type_id, t.group_id, t.type_name, COALESCE(g.group_name, 'Other') AS group_name,
+                          COALESCE(g.category_id, 18) AS category_id, t.market_group_id, t.volume,
+                          0 AS effect_id${metaSelect}
+                   FROM sde_inv_types t
+                   LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
+                   WHERE t.published = 1 AND g.category_id IN (18, 87)`;
+        if (shipCtx) {
+          sql += ' AND t.group_id NOT IN (4777, 4778, 4779)';
+        }
+        if (trimmed) {
+          sql += ' AND t.type_name LIKE ?';
+          params.push(`%${trimmed}%`);
+        }
+        sql += ' ORDER BY g.group_name ASC, t.type_name ASC';
+
+        for (const r of this.db.all<RawRow>(sql, params)) {
+          if (shipCtx && rIdx) {
+            if (r.category_id === 87) {
+              if (r.group_id === 1652 && shipCtx.fighterLightSlots <= 0) continue;
+              if (r.group_id === 1537 && shipCtx.fighterSupportSlots <= 0) continue;
+              if (r.group_id === 1653 && shipCtx.fighterHeavySlots <= 0) continue;
+              if (![1652, 1537, 1653].includes(r.group_id)) continue;
+            } else {
+              if (shipCtx.droneCapacity <= 0 || shipCtx.droneBandwidth <= 0) continue;
+              if ((r.volume ?? 0) > shipCtx.droneCapacity) continue;
+              if ((rIdx.droneBwUsedByType.get(r.type_id) ?? 0) > shipCtx.droneBandwidth) continue;
+              if (shipCtx.allowedDroneGroups.size > 0 && !shipCtx.allowedDroneGroups.has(r.group_id)) continue;
+            }
+          }
+          rows.push({ ...r, slotKind: 'drone' });
         }
       }
     }
 
-    if (trimmed) {
-      sql += ' AND t.type_name LIKE ?';
-      params.push(`%${trimmed}%`);
-    }
-
-    sql += ' ORDER BY g.group_name ASC, t.type_name ASC LIMIT 3000';
-
-    return this.db
-      .all<{
-        type_id: number;
-        group_id: number;
-        type_name: string;
-        group_name: string;
-        category_id: number;
-        market_group_id: number | null;
-        effect_id: number;
-        meta_group_id: number | null;
-        tech_level: number | null;
-        meta_level: number | null;
-      }>(sql, params)
-      .map((r) => {
-        const slotKind: 'high' | 'mid' | 'low' | 'rig' | 'subsystem' | 'drone' | 'charge' =
-          tab === 'drone'
-            ? 'drone'
-            : tab === 'charge'
-              ? 'charge'
-              : r.effect_id === 12
-                ? 'high'
-                : r.effect_id === 13
-                  ? 'mid'
-                  : r.effect_id === 11
-                    ? 'low'
-                    : r.effect_id === 3772
-                      ? 'subsystem'
-                      : 'rig';
-        const subCategory =
-          slotKind === 'rig'
-            ? mapRigSubCategory(r.group_name)
-            : slotKind === 'drone'
-              ? mapDroneSubCategory(r.group_name)
-              : slotKind === 'subsystem' || slotKind === 'charge'
-                ? r.group_name
-                : `${r.group_name} · ${mapMetaTier(r.meta_group_id, r.tech_level, r.meta_level)}`;
-        return {
-          typeId: r.type_id,
-          groupId: r.group_id,
-          typeName: r.type_name,
-          groupName: r.group_name,
-          eveCategory: mapGroupToEveCategory(r.group_name, slotKind),
-          subCategory,
-          slotKind,
-          categoryId: r.category_id,
-          marketGroupId: r.market_group_id
-        };
+    return rows.map((r) => {
+      const classified = classifySdeHardwareItem(sdeIndex, {
+        typeId: r.type_id,
+        typeName: r.type_name,
+        groupName: r.group_name,
+        categoryId: r.category_id,
+        dbMarketGroupId: r.market_group_id,
+        dbMetaGroupId: r.meta_group_id,
+        techLevel: r.tech_level,
+        metaLevel: r.meta_level,
+        slotKind: r.slotKind
       });
+      return {
+        typeId: r.type_id,
+        groupId: r.group_id,
+        typeName: r.type_name,
+        groupName: r.group_name,
+        eveCategory: classified.eveCategory,
+        subCategory: classified.subCategory,
+        sizeTier: classified.sizeTier,
+        metaTier: classified.metaTier,
+        slotKind: r.slotKind,
+        categoryId: r.category_id,
+        marketGroupId: r.market_group_id
+      };
+    });
   }
 
   listFittings(characterId: number | null): SavedFittingRow[] {

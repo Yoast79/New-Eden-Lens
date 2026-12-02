@@ -287,6 +287,8 @@ const bridgeApi: ElectronBridgeApi = {
       ipcRenderer.invoke('nav:getSystemStations', solarSystemId, characterId),
     scanRegionStations: (regionId: number, characterId?: number | null) =>
       ipcRenderer.invoke('nav:scanRegionStations', regionId, characterId),
+    scanStationsWithinJumps: (originSystemId: number, maxJumps: number) =>
+      ipcRenderer.invoke('nav:scanStationsWithinJumps', originSystemId, maxJumps),
     getMapData: (regionId: number | null) => ipcRenderer.invoke('nav:getMapData', regionId),
     syncSystemActivity: () => ipcRenderer.invoke('nav:syncSystemActivity'),
     saveSystemNote: (input) => ipcRenderer.invoke('nav:saveSystemNote', input),
@@ -301,6 +303,7 @@ const bridgeApi: ElectronBridgeApi = {
     findRoute: (req) => ipcRenderer.invoke('nav:findRoute', req),
     calculateRouteEta: (req) => ipcRenderer.invoke('nav:calculateRouteEta', req),
     findCynoSystems: (req) => ipcRenderer.invoke('nav:findCynoSystems', req),
+    findCynoRoute: (req) => ipcRenderer.invoke('nav:findCynoRoute', req),
     resolveRouteShareCode: (input) => ipcRenderer.invoke('nav:resolveRouteShareCode', input),
     listJumpGates: () => ipcRenderer.invoke('nav:listJumpGates'),
     importJumpGatesText: (rawText) => ipcRenderer.invoke('nav:importJumpGatesText', rawText),
@@ -315,6 +318,14 @@ const bridgeApi: ElectronBridgeApi = {
     analyzeDScan: (entries) => ipcRenderer.invoke('intel:analyzeDScan', entries),
     analyzeLocalPilots: (pilotNames, activeCharacterId) =>
       ipcRenderer.invoke('intel:analyzeLocalPilots', pilotNames, activeCharacterId),
+    onPilotStatsUpdated: (cb) => {
+      const listener = (
+        _e: Electron.IpcRendererEvent,
+        payload: { characterId: number; dangerRatio: number | null; shipsDestroyed: number | null }
+      ) => cb(payload);
+      ipcRenderer.on('intel:pilotStatsUpdated', listener);
+      return () => ipcRenderer.removeListener('intel:pilotStatsUpdated', listener);
+    },
     listManualStandings: () => ipcRenderer.invoke('intel:listManualStandings'),
     upsertManualStanding: (input) => ipcRenderer.invoke('intel:upsertManualStanding', input),
     deleteManualStanding: (id) => ipcRenderer.invoke('intel:deleteManualStanding', id)

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { renderHighlightedIntelMessage } from '../../utils/intelHighlight';
 import {
   BellRing,
   Edit3,
@@ -59,6 +60,12 @@ function normalizeSetup(s: IntelTrackerSetupDto): IntelTrackerSetupDto {
   };
 }
 
+const COMMON_TRIGGER_WORDS = [
+  'wartarget', 'wt', 'nv', 'cyno', 'blops', 'gank', 'gankers', 'gatecamp',
+  'camp', 'bubble', 'bubbles', 'dictor', 'hictor', 'titan', 'super', 'cap',
+  'caps', 'hotdrop', 'covert', 'bridging', 'spike', 'neutral', 'neut', 'red', 'hostile'
+];
+
 export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const [logDir, setLogDir] = useState('');
@@ -67,6 +74,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newWatchText, setNewWatchText] = useState('');
   const [newWatchSound, setNewWatchSound] = useState<AlertSoundId>('ping');
+  const [showCommonTriggers, setShowCommonTriggers] = useState(false);
 
   const [systemSearch, setSystemSearch] = useState('');
   const [systemHits, setSystemHits] = useState<Array<{ solarSystemId: number; solarSystemName: string }>>([]);
@@ -181,9 +189,11 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
 
   const handleAddTracker = () => {
     const draft = createDefaultSetup(setups.length + 1);
+    draft.name = '';
     setSystemSearch('');
     setSystemHits([]);
     setNewWatchText('');
+    setShowCommonTriggers(false);
     setIsCreatingNew(true);
     setModalDraft(draft);
   };
@@ -202,10 +212,23 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
 
   const handleSaveModal = () => {
     if (!modalDraft) return;
+    let finalName = modalDraft.name.trim();
+    if (!finalName) {
+      let maxNum = 0;
+      for (const s of setups) {
+        const m = /^Alert Tracker\s+(\d+)$/i.exec(s.name.trim());
+        if (m) {
+          const n = Number(m[1]);
+          if (n > maxNum) maxNum = n;
+        }
+      }
+      finalName = `Alert Tracker ${maxNum + 1}`;
+    }
+    const finalDraft = { ...modalDraft, name: finalName };
     if (isCreatingNew) {
-      persistSetups([...setups, modalDraft]);
+      persistSetups([...setups, finalDraft]);
     } else {
-      persistSetups(setups.map((s) => (s.id === modalDraft.id ? modalDraft : s)));
+      persistSetups(setups.map((s) => (s.id === finalDraft.id ? finalDraft : s)));
     }
     setModalDraft(null);
     setIsCreatingNew(false);
@@ -254,18 +277,16 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
           <div>
             <div className="flex items-center gap-2 text-sm font-semibold">
               <span>Live Chatlog Intel</span>
-              <span className="border border-eve-success/50 bg-eve-success/10 px-1.5 py-0 text-[9px] font-semibold uppercase text-eve-success">
-                Watching Live
-              </span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-eve-muted">
-              <FolderOpen className="h-3 w-3" />
-              <span className="max-w-md truncate font-mono">{logDir || 'Default EVE Chatlogs'}</span>
+            <div className="mt-1 flex items-center gap-2 text-xs text-eve-muted">
+              <FolderOpen className="h-3.5 w-3.5" />
+              <span className="max-w-md truncate font-mono text-[11px]">{logDir || 'Default EVE Chatlogs'}</span>
               <button
                 type="button"
                 onClick={() => void handleSelectFolder()}
-                className="border border-eve-border bg-eve-bg px-1.5 py-0.5 font-sans text-[10px] text-eve-accent hover:border-eve-accent/60"
+                className="inline-flex items-center gap-1.5 border border-eve-border bg-eve-bg px-2.5 py-1 font-sans text-xs font-medium text-eve-accent hover:border-eve-accent/60"
               >
+                <FolderOpen className="h-3.5 w-3.5" />
                 Select Folder
               </button>
             </div>
@@ -289,18 +310,6 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
             />
             <span className="num-mono w-7 text-[10px] text-eve-muted">{volumePct}%</span>
           </div>
-
-          <label className="inline-flex items-center gap-1.5 text-[11px]">
-            <input
-              type="checkbox"
-              checked={windowsPopup}
-              onChange={(e) => {
-                setWindowsPopup(e.target.checked);
-                void window.eveLens.intelTracker.setNotifyEnabled(e.target.checked);
-              }}
-            />
-            Windows Popup
-          </label>
 
           {events.length > 0 && (
             <button
@@ -462,9 +471,11 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                               </span>
                               <span className="font-semibold text-eve-text">{ev.sender}</span>
                               {ev.systemName && (
-                                <span className="border border-eve-warning/50 bg-eve-warning/10 px-1.5 py-0 text-[10px] font-semibold text-eve-warning">
+                                <span className="border border-yellow-500/50 bg-yellow-500/15 px-1.5 py-0 text-[10px] font-semibold text-yellow-300">
                                   {ev.systemName}
-                                  {ev.jumpsAway !== null ? ` (${ev.jumpsAway}j)` : ''}
+                                  {ev.jumpsAway !== null
+                                    ? ` (${ev.jumpsAway} ${ev.jumpsAway === 1 ? 'jump' : 'jumps'})`
+                                    : ''}
                                 </span>
                               )}
                               {ev.matchedWatches.map((w) => (
@@ -476,7 +487,14 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                                 </span>
                               ))}
                             </div>
-                            <div className="break-words text-eve-text">{ev.message}</div>
+                            <div className="break-words text-eve-text">
+                              {renderHighlightedIntelMessage(
+                                ev.message,
+                                ev.systemName,
+                                ev.jumpsAway,
+                                ev.matchedWatches
+                              )}
+                            </div>
                           </div>
                           <button
                             type="button"
@@ -583,6 +601,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                 <input
                   type="text"
                   value={modalDraft.name}
+                  placeholder="Give the tracker a name"
                   onChange={(e) => updateModalDraft({ name: e.target.value })}
                   className="w-full border border-eve-border bg-eve-bg px-2.5 py-1 text-xs outline-none focus:border-eve-accent"
                 />
@@ -841,7 +860,50 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                 >
                   <Plus className="h-3 w-3" /> Add Alert
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCommonTriggers((v) => !v)}
+                  className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-muted hover:border-eve-accent/60 hover:text-eve-accent"
+                >
+                  {showCommonTriggers ? 'Hide Common' : 'Common Triggers'}
+                </button>
               </div>
+              {showCommonTriggers && (
+                <div className="flex flex-wrap gap-1 border border-eve-border/60 bg-eve-bg/60 p-2">
+                  {COMMON_TRIGGER_WORDS.map((word) => {
+                    const alreadyAdded = modalDraft.watches.some(
+                      (w) => w.keyword.toLowerCase() === word
+                    );
+                    return (
+                      <button
+                        key={word}
+                        type="button"
+                        disabled={alreadyAdded}
+                        onClick={() => {
+                          if (alreadyAdded) return;
+                          updateModalDraft({
+                            watches: [
+                              ...modalDraft.watches,
+                              {
+                                id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                keyword: word,
+                                sound: newWatchSound
+                              }
+                            ]
+                          });
+                        }}
+                        className={`border px-1.5 py-0.5 text-[10px] ${
+                          alreadyAdded
+                            ? 'border-eve-border/40 text-eve-muted/40'
+                            : 'border-eve-border bg-eve-panel text-eve-text hover:border-eve-accent hover:text-eve-accent'
+                        }`}
+                      >
+                        + {word}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pt-1">
                 {modalDraft.watches.map((rule) => (
@@ -885,14 +947,26 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
-              <button
-                type="button"
-                onClick={() => setModalDraft(null)}
-                className="border border-eve-border bg-eve-bg px-3 py-1 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
+            <div className="flex items-center justify-between gap-2 border-t border-eve-border pt-2">
+              <label className="inline-flex items-center gap-1.5 text-xs text-eve-text">
+                <input
+                  type="checkbox"
+                  checked={windowsPopup}
+                  onChange={(e) => {
+                    setWindowsPopup(e.target.checked);
+                    void window.eveLens.intelTracker.setNotifyEnabled(e.target.checked);
+                  }}
+                />
+                Windows Popup Notifications
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalDraft(null)}
+                  className="border border-eve-border bg-eve-bg px-3 py-1 text-xs text-eve-muted hover:text-eve-text"
+                >
+                  Cancel
+                </button>
               <button
                 type="button"
                 onClick={handleSaveModal}
@@ -900,6 +974,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
               >
                 Done
               </button>
+              </div>
             </div>
           </div>
         </div>

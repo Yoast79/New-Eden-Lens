@@ -228,7 +228,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
   const [locPasteText, setLocPasteText] = useState('');
 
   // Entity picker inside Setup Modal
-  const [ruleKind, setRuleKind] = useState<KillEntityKind>('ship_type');
+  const [ruleKind, setRuleKind] = useState<KillEntityKind | 'own_pilots'>('ship_type');
   const [ruleQuery, setRuleQuery] = useState('');
   const [sdeRuleHits, setSdeRuleHits] = useState<InvTypeRow[]>([]);
   const [esiRuleHits, setEsiRuleHits] = useState<Array<{ id: number; name: string }>>([]);
@@ -1004,7 +1004,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                   </select>
                 </div>
 
-                {characters.length > 0 && (
+                {ruleKind === 'own_pilots' && characters.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 border border-eve-border/70 bg-eve-panel/60 p-2">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
                       Registered Pilots:
@@ -1113,16 +1113,18 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                     <option value="corporation">Corporation</option>
                     <option value="alliance">Alliance</option>
                     <option value="special_npc">Special NPC / Officer</option>
+                    <option value="own_pilots">Own Pilots</option>
                   </select>
 
-                  <div className="relative flex flex-1 gap-1.5">
-                    <input
-                      type="text"
-                      value={ruleQuery}
-                      onChange={(e) => void handleRuleSearchChange(e.target.value)}
-                      placeholder={`Search ${ENTITY_KIND_LABELS[ruleKind]}...`}
-                      className="flex-1 border border-eve-border bg-eve-panel px-2.5 py-1 text-xs text-eve-text"
-                    />
+                  {ruleKind !== 'own_pilots' && (
+                    <div className="relative flex flex-1 gap-1.5">
+                      <input
+                        type="text"
+                        value={ruleQuery}
+                        onChange={(e) => void handleRuleSearchChange(e.target.value)}
+                        placeholder={`Search ${ENTITY_KIND_LABELS[ruleKind]}...`}
+                        className="flex-1 border border-eve-border bg-eve-panel px-2.5 py-1 text-xs text-eve-text"
+                      />
                     {(ruleKind === 'character' || ruleKind === 'corporation' || ruleKind === 'alliance') && (
                       <button
                         type="button"
@@ -1175,7 +1177,8 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                         ))}
                       </div>
                     )}
-                  </div>
+                    </div>
+                  )}
                 </div>
 
                 {ruleKind === 'special_npc' && (

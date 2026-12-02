@@ -7,11 +7,12 @@ import { TheraTurnurModule } from '@/modules/thera-turnur/TheraTurnurModule';
 import { WormholeMapperModule } from '@/modules/wormhole-mapper/WormholeMapperModule';
 import { CynoJumpPlannerTab } from './CynoJumpPlannerTab';
 import { StructureBrowserTab } from './StructureBrowserTab';
+import { SightseeingTourTab } from './SightseeingTourTab';
 import { TacticalMapModule } from './TacticalMapModule';
 
 export function NavigationHubModule(props: ModuleProps) {
   const { pendingMapTarget } = useNavigationState();
-  const [tab, setTab] = useState<'map' | 'route' | 'cyno' | 'thera' | 'wormhole' | 'structures'>(() => {
+  const [tab, setTab] = useState<'map' | 'route' | 'cyno' | 'thera' | 'wormhole' | 'structures' | 'tour'>(() => {
     try {
       const saved = localStorage.getItem('eveLens:navHubTab');
       if (
@@ -20,7 +21,8 @@ export function NavigationHubModule(props: ModuleProps) {
         saved === 'cyno' ||
         saved === 'thera' ||
         saved === 'wormhole' ||
-        saved === 'structures'
+        saved === 'structures' ||
+        saved === 'tour'
       ) {
         return saved;
       }
@@ -125,6 +127,18 @@ export function NavigationHubModule(props: ModuleProps) {
           <Building2 className="h-3.5 w-3.5" />
           Structure Browser
         </button>
+        <button
+          type="button"
+          onClick={() => setTab('tour')}
+          className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
+            tab === 'tour'
+              ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+              : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+          }`}
+        >
+          <Compass className="h-3.5 w-3.5" />
+          Sightseeing Tour
+        </button>
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -138,6 +152,7 @@ export function NavigationHubModule(props: ModuleProps) {
         {tab === 'thera' && <TheraTurnurModule {...props} />}
         {tab === 'wormhole' && <WormholeMapperModule {...props} />}
         {tab === 'structures' && <StructureBrowserTab {...props} />}
+        {tab === 'tour' && <SightseeingTourTab activeCharacterId={props.activeCharacterId} />}
       </div>
     </div>
   );
