@@ -38,7 +38,7 @@ const FEATURES = [
   {
     icon: MapIcon,
     title: 'Navigation & Maps Hub',
-    desc: '2.5D Cluster & Flat Map with live GPS follow, Route Planner, Thera/Turnur wormholes, and an instant 5,211-station Structure Browser.',
+    desc: '2.5D Cluster, Flat Map (with Pochven triangle), Cyno Range Map, live GPS follow, Route Planner, Thera/Turnur wormholes, Sightseeing Tour, and 5,211-station Structure Browser.',
     span: 'lg:col-span-2'
   },
   {
@@ -62,7 +62,7 @@ const FEATURES = [
   {
     icon: Wrench,
     title: 'Ship Fitter & Fleet Planner',
-    desc: 'Import EFT fits or sync from ESI, simulate implants/skills, and organize fleet doctrines.',
+    desc: 'EVE-accurate Hardware tree, Hull Restrictions, Cargo Search, drag/swap slots, active/passive module toggles, EFT & ESI sync, skill/implant simulation, and fleet doctrines.',
     span: ''
   },
   {
@@ -73,8 +73,8 @@ const FEATURES = [
   },
   {
     icon: Radar,
-    title: 'In-Game Popout Overlay',
-    desc: 'Always-on-top compact overlay with Local/D-Scan, Live Kills, Live Alerts, and Wormhole tracking.',
+    title: 'In-Game Popout Overlay & Farming Tracker',
+    desc: 'Always-on-top compact overlay with Farming Tracker (Ratting, Missions, Abyssals, Incursions + Top 5 Loot Items), Local/D-Scan, Live Kills, Live Alerts, and Wormhole tracking.',
     span: 'lg:col-span-2'
   },
   {
