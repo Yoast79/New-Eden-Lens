@@ -1139,7 +1139,7 @@ export function App() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
           onClick={() => setLightbox(null)}
         >
-          <div className="photon-panel w-full max-w-4xl space-y-3 p-4" onClick={(e) => e.stopPropagation()}>
+          <div className="photon-panel w-full max-w-[92vw] space-y-3 p-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
               <span className="text-sm font-semibold text-white">{lightbox.title}</span>
               <button type="button" onClick={() => setLightbox(null)} className="text-slate-400 hover:text-white">
@@ -1147,7 +1147,7 @@ export function App() {
               </button>
             </div>
             {lightbox.imageUrl ? (
-              <img src={lightbox.imageUrl} alt={lightbox.title} className="max-h-[70vh] w-full rounded-xl object-contain" />
+              <img src={lightbox.imageUrl} alt={lightbox.title} className="max-h-[86vh] w-full rounded-xl object-contain" />
             ) : (
               <div className={`h-80 rounded-xl bg-gradient-to-br ${lightbox.accent ?? 'from-sky-500/20 to-transparent'}`} />
             )}

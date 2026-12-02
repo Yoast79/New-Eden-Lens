@@ -31,10 +31,15 @@ async function postReleaseToDiscord(
   ];
   if (entry.fileSize) fields.push({ name: 'Size', value: entry.fileSize, inline: true });
 
+  const roleId = (env as Env & { DISCORD_USER_ROLE_ID?: string }).DISCORD_USER_ROLE_ID?.trim();
+  const mentionText = roleId ? `<@&${roleId}>` : '@User';
+
   const dRes = await fetch(env.DISCORD_UPDATES_WEBHOOK_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      content: `${mentionText} New Eden Lens ${entry.version} has been released!`,
+      allowed_mentions: roleId ? { roles: [roleId] } : { parse: ['roles', 'users', 'everyone'] },
       embeds: [
         {
           title: `New Eden Lens ${entry.version} - ${entry.title}`,
