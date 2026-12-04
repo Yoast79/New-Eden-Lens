@@ -20,7 +20,7 @@ export function ConfirmModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
         <div className="flex items-center justify-between border-b border-eve-border pb-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-eve-danger">

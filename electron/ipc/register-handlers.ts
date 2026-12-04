@@ -478,6 +478,17 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('fleets:removeMember', (_e, memberId: number) =>
     deps.fleetService.removeMember(memberId)
   );
+  ipcMain.handle('fleets:update', (_e, id: number, name: string, description: string) =>
+    deps.fleetService.updateFleet(id, name, description)
+  );
+  ipcMain.handle('fleets:duplicate', (_e, id: number) =>
+    deps.fleetService.duplicateFleet(id)
+  );
+  ipcMain.handle(
+    'fleets:updateMember',
+    (_e, memberId: number, input: { roleLabel: string; quantity: number; notes: string; fitName?: string }) =>
+      deps.fleetService.updateMember(memberId, input)
+  );
 
   ipcMain.handle('assets:list', (_e, characterId: number | null, includeCorp?: boolean) =>
     deps.assetsService.listAssets(characterId, includeCorp)
@@ -758,6 +769,20 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('mining:syncLedger', (_e, characterId: number, regionId: number) =>
     deps.miningService.syncLedger(characterId, regionId)
   );
+  ipcMain.handle('mining:getLiveStatus', () => deps.miningService.getLiveStatus());
+  ipcMain.handle('mining:startLogWatcher', (_e, customDir?: string, regionId?: number) =>
+    deps.miningService.startLogWatcher(customDir, regionId)
+  );
+  ipcMain.handle('mining:stopLogWatcher', () => deps.miningService.stopLogWatcher());
+  ipcMain.handle('mining:clearLive', () => deps.miningService.clearLiveLog());
+  ipcMain.handle('mining:pickLogDir', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Select EVE Gamelogs Folder',
+      properties: ['openDirectory']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  });
   ipcMain.handle('industry:searchBlueprints', (_e, query: string, limit?: number) =>
     deps.industryService.searchBlueprints(query, limit)
   );

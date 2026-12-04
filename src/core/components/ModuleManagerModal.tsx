@@ -64,7 +64,7 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="photon-panel flex max-h-[85vh] w-full max-w-2xl flex-col shadow-2xl">
         <div className="photon-header flex items-center justify-between px-4 py-2.5">
           <div className="flex items-center gap-2">

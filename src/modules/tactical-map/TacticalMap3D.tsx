@@ -490,7 +490,7 @@ export function TacticalMap3D({
           />
         </div>
       </div>
-      <div className="pointer-events-none absolute bottom-3 right-3 z-10 border border-eve-border bg-eve-panel/85 px-2.5 py-2 text-[10px] text-eve-muted backdrop-blur-sm">
+      <div className="pointer-events-none absolute bottom-3 right-3 z-10 border border-eve-border bg-eve-panel/85 px-2.5 py-2 text-[10px] text-eve-muted">
         <div className="mb-1 font-semibold uppercase tracking-wider text-eve-accent">3D Controls</div>
         <div>LMB Drag: Rotate</div>
         <div>RMB Drag: Pan</div>

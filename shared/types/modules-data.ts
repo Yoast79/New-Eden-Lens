@@ -283,6 +283,7 @@ export interface KillmailRow {
 
 export type KillEntityKind =
   | 'ship_type'
+  | 'ship_group'
   | 'structure'
   | 'character'
   | 'corporation'
@@ -307,7 +308,7 @@ export interface KillTrackerGroupDto {
   originSystemName: string | null;
   maxJumps: number | null;
   roleFilter: 'both' | 'losses_only' | 'kills_only';
-  secFilter: 'all' | 'highsec' | 'lowsec' | 'nullsec' | 'jspace';
+  secFilter: 'all' | 'highsec' | 'lowsec' | 'nullsec' | 'jspace' | 'highsec_lowsec' | 'lowsec_nullsec';
   activityFilter: 'all' | 'ganks_only' | 'pve_losses' | 'pvp_only' | 'solo_only' | 'capital_only';
   entityMatchMode?: 'any' | 'all';
   minIsk: number;
@@ -409,6 +410,14 @@ export interface FittingStatsDto {
   alignTimeSec: number;
   targetingRangeKm: number;
   maxVelocity: number;
+  passiveShieldRep: number;
+  activeShieldRep: number;
+  activeArmorRep: number;
+  activeHullRep: number;
+  scanResolution: number;
+  warpSpeedAu: number;
+  volumeM3: number;
+  droneControlRangeKm: number;
   moduleDetails: FittingModuleDetail[];
   missingSkills: FittingMissingSkill[];
 }
@@ -622,6 +631,7 @@ export interface IntelTrackerAlertEvent {
   systemName: string | null;
   solarSystemId: number | null;
   jumpsAway: number | null;
+  detectedSystems?: Array<{ solarSystemId: number; solarSystemName: string; jumpsAway: number | null }>;
   matchedWatches: string[];
   matchedSetupIds?: string[];
   matchedSetupNames?: string[];

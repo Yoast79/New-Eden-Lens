@@ -85,8 +85,7 @@ export const MODULE_HELP: Record<string, ModuleHelpEntry> = {
       'Market History & Trade Volume: Search any item to view its 60-day price trend and how many units sell per day before placing orders.',
       'Active Orders & Contracts: Sync your character orders and contracts from EVE. Undercut buy or sell orders are flagged in red, while top orders stay green.',
       'LP Conversion: Pick an NPC corporation to compare ISK-per-LP payouts across trade hubs, factoring in ISK fees and required trade-in items.',
-      'PLEX Converter: Compare live Instant Sell vs Sell Order ISK for any PLEX amount across all 5 major trade hubs (Jita, Amarr, Dodixie, Rens, Hek).',
-      'Hauling Calculator: Enter cargo volume, collateral, and jumps, then adjust Total Reward, Reward per Jump, or Reward vs Collateral % to have the other fields update automatically.'
+      'Hauling Calculator: Fill out the courier contract questionnaire to get recommended ship class, reward, and contract setup advice.'
     ]
   },
   'pilot-analytics': {
@@ -154,10 +153,11 @@ export const MODULE_HELP: Record<string, ModuleHelpEntry> = {
   'fleet-planner': {
     title: 'Fleet Composer',
     summary:
-      'Organize doctrine ship fits into clear fleet compositions so your FC and corpmates know what to bring.',
+      'Build fleet compositions, assign multiple roles per ship, import your live fleet, and copy chat links.',
     steps: [
-      'Create a Doctrine: Give your fleet composition a name and short description (for example, "Armor Brawl" or "Home Defense").',
-      'Assign Roles: Add saved ship fits from your Ship Fitter and tag each one with a role like FC, Mainline DPS, Logistics, Tackle, EWAR, or Boosts.'
+      'Create a Fleet: Name is optional — you can edit, duplicate, or delete fleets anytime.',
+      'Add Ships: Pick from saved fits, paste an EFT fit directly, or click Import current fleet (requires Fleet Boss).',
+      'Roles & Links: Assign multiple roles (including Bridger or custom roles), click any ship to view its fit, and use Copy Ships or Copy Chatlinks for EVE chat and MOTD.'
     ]
   },
   'industry-calculator': {
@@ -183,13 +183,13 @@ export const MODULE_HELP: Record<string, ModuleHelpEntry> = {
     ]
   },
   'mining-tracker': {
-    title: 'Mining Tracker',
+    title: 'Mining',
     summary:
-      'Review your character mining ledger, compare raw vs compressed vs reprocessed mineral values, and split fleet mining payouts fairly.',
+      'Track your ESI mining ledger, run live Gamelog mining sessions, and split fleet payouts.',
     steps: [
-      'Sync Mining Ledger: Pull your recent mining history from EVE to see every ore type and quantity mined per day and system.',
-      'Compare Value Options: Check whether it is worth more ISK to sell your ore raw, compress it first, or reprocess it into minerals using your station and skill rates.',
-      'Fleet Payout Splitter: Enter fleet members and shares to split a shared mining haul cleanly.'
+      'Ledger & Reprocessing: Sync your ESI mining ledger to compare compressed vs. reprocessed ISK values.',
+      'Mining Tracker: Click Select Folder to pick your EVE Gamelogs folder, choose your ship preset, and click Start Session to track live m³/h, ISK/h, and mined ore/gas/ice (also in the Overlay Mine tab).',
+      'Fleet Payout Splits: Enter the Fleet ISK Pool, import your fleet or add pilots with roles, ships, and share weights, then record payouts with Paid checkboxes.'
     ]
   },
   'planetary-interaction': {
@@ -277,7 +277,7 @@ export function ModuleHelpModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="photon-panel flex max-h-[85vh] w-full max-w-2xl flex-col shadow-2xl">
         <div className="flex items-center justify-between border-b border-eve-border px-4 py-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-eve-accent">

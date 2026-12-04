@@ -161,7 +161,10 @@ const bridgeApi: ElectronBridgeApi = {
     create: (name, description) => ipcRenderer.invoke('fleets:create', name, description),
     delete: (id) => ipcRenderer.invoke('fleets:delete', id),
     addMember: (input) => ipcRenderer.invoke('fleets:addMember', input),
-    removeMember: (memberId) => ipcRenderer.invoke('fleets:removeMember', memberId)
+    removeMember: (memberId) => ipcRenderer.invoke('fleets:removeMember', memberId),
+    update: (id, name, description) => ipcRenderer.invoke('fleets:update', id, name, description),
+    duplicate: (id) => ipcRenderer.invoke('fleets:duplicate', id),
+    updateMember: (memberId, input) => ipcRenderer.invoke('fleets:updateMember', memberId, input)
   },
   assets: {
     list: (characterId, includeCorp) => ipcRenderer.invoke('assets:list', characterId, includeCorp),
@@ -263,7 +266,20 @@ const bridgeApi: ElectronBridgeApi = {
   },
   mining: {
     syncLedger: (characterId: number, regionId: number) =>
-      ipcRenderer.invoke('mining:syncLedger', characterId, regionId)
+      ipcRenderer.invoke('mining:syncLedger', characterId, regionId),
+    getLiveStatus: () => ipcRenderer.invoke('mining:getLiveStatus'),
+    startLogWatcher: (customDir?: string, regionId?: number) =>
+      ipcRenderer.invoke('mining:startLogWatcher', customDir, regionId),
+    stopLogWatcher: () => ipcRenderer.invoke('mining:stopLogWatcher'),
+    clearLive: () => ipcRenderer.invoke('mining:clearLive'),
+    pickLogDir: () => ipcRenderer.invoke('mining:pickLogDir'),
+    onLiveUpdate: (cb: (status: any) => void) => {
+      const listener = (_e: Electron.IpcRendererEvent, status: any) => cb(status);
+      ipcRenderer.on('mining:liveUpdate', listener);
+      return () => {
+        ipcRenderer.removeListener('mining:liveUpdate', listener);
+      };
+    }
   },
   industry: {
     searchBlueprints: (query: string, limit?: number) =>

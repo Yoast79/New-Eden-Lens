@@ -36,6 +36,7 @@ const CLASS_BADGE_STYLES: Record<KillClassification, string> = {
 
 const ENTITY_KIND_LABELS: Record<KillEntityKind, string> = {
   ship_type: 'Ship Type',
+  ship_group: 'Ship Group',
   structure: 'Structure / MTU',
   character: 'Player',
   corporation: 'Corporation',
@@ -44,6 +45,55 @@ const ENTITY_KIND_LABELS: Record<KillEntityKind, string> = {
   solar_system: 'System',
   region: 'Region'
 };
+
+const SHIP_GROUP_PRESETS = [
+  { id: 0, name: 'All of them' },
+  { id: 29, name: 'Capsule' },
+  { id: 31, name: 'Shuttle' },
+  { id: 237, name: 'Corvette' },
+  { id: 25, name: 'Frigate' },
+  { id: 324, name: 'Assault Frigate' },
+  { id: 830, name: 'Covert Ops' },
+  { id: 893, name: 'Electronic Attack Ship' },
+  { id: 1283, name: 'Expedition Frigate' },
+  { id: 831, name: 'Interceptor' },
+  { id: 1527, name: 'Logistics Frigate' },
+  { id: 1001, name: 'Mining Frigate' },
+  { id: 420, name: 'Destroyer' },
+  { id: 1534, name: 'Command Destroyer' },
+  { id: 541, name: 'Interdictor' },
+  { id: 1002, name: 'Mining Destroyer' },
+  { id: 1305, name: 'Tactical Destroyer' },
+  { id: 26, name: 'Cruiser' },
+  { id: 1972, name: 'Flag Cruiser' },
+  { id: 358, name: 'Heavy Assault Cruiser' },
+  { id: 894, name: 'Heavy Interdiction Cruiser' },
+  { id: 832, name: 'Logistics Cruiser' },
+  { id: 833, name: 'Recon Ship' },
+  { id: 963, name: 'Strategic Cruiser' },
+  { id: 419, name: 'Battlecruiser' },
+  { id: 1201, name: 'Attack Battlecruiser' },
+  { id: 540, name: 'Command Ship' },
+  { id: 27, name: 'Battleship' },
+  { id: 898, name: 'Black Ops' },
+  { id: 900, name: 'Marauder' },
+  { id: 28, name: 'Hauler' },
+  { id: 1202, name: 'Blockade Runner' },
+  { id: 380, name: 'Deep Space Transport' },
+  { id: 463, name: 'Mining Barge' },
+  { id: 543, name: 'Exhumer' },
+  { id: 941, name: 'Industrial Command Ship' },
+  { id: 513, name: 'Freighter' },
+  { id: 902, name: 'Jump Freighter' },
+  { id: 485, name: 'Dreadnought' },
+  { id: 4594, name: 'Lancer Dreadnought' },
+  { id: 547, name: 'Carrier' },
+  { id: 1538, name: 'Force Auxiliary' },
+  { id: 883, name: 'Capital Industrial Ship' },
+  { id: 659, name: 'Supercarrier' },
+  { id: 30, name: 'Titan' },
+  { id: 9001, name: 'AT ships' }
+];
 
 type OfficerSecTag = 'hisec' | 'lowsec' | 'nullsec' | 'pochven';
 
@@ -219,6 +269,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
   const [gEntityMatchMode, setGEntityMatchMode] = useState<'any' | 'all'>('any');
   const [gMinIskM, setGMinIskM] = useState('');
   const [gNotify, setGNotify] = useState(true);
+  const [gShowInOverlay, setGShowInOverlay] = useState(true);
   const [gRules, setGRules] = useState<KillTrackerRuleDto[]>([]);
 
   // Location picker inside Setup Modal
@@ -226,6 +277,22 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
   const [locQuery, setLocQuery] = useState('');
   const [locSysHits, setLocSysHits] = useState<SolarSystemRow[]>([]);
   const [locPasteText, setLocPasteText] = useState('');
+
+  useEffect(() => {
+    if (locKind !== 'solar_system' || locQuery.length < 2) {
+      setLocSysHits([]);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      const hits = await window.eveLens.sde.searchSystems(locQuery, 8);
+      if (!cancelled) setLocSysHits(hits);
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [locKind, locQuery]);
 
   // Entity picker inside Setup Modal
   const [ruleKind, setRuleKind] = useState<KillEntityKind | 'own_pilots'>('ship_type');
@@ -739,7 +806,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
 
       {/* Add / Edit Tracker Group Setup Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel flex max-h-[92vh] w-full max-w-3xl flex-col shadow-2xl">
             <div className="photon-header flex items-center justify-between px-4 py-2.5">
               <span className="text-xs font-semibold uppercase tracking-wider">
@@ -755,9 +822,9 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
             </div>
 
             <div className="flex-1 space-y-3 overflow-y-auto p-4 text-xs">
-              {/* 1. Basics & Value */}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="space-y-1">
+              {/* 1. Basics */}
+              <div className="space-y-1">
+                <label className="block space-y-1">
                   <span className="text-[10px] uppercase text-eve-muted">Group Name</span>
                   <input
                     type="text"
@@ -765,17 +832,6 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                     onChange={(e) => setGName(e.target.value)}
                     placeholder="e.g. Jita & Amarr High-Value Kills"
                     className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[10px] uppercase text-eve-muted">Min Loss Value (M ISK)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={gMinIskM}
-                    onChange={(e) => setGMinIskM(e.target.value)}
-                    placeholder="Leave blank for all"
-                    className="num-mono w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text"
                   />
                 </label>
               </div>
@@ -807,15 +863,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                     <input
                       type="text"
                       value={locQuery}
-                      onChange={async (e) => {
-                        const q = e.target.value;
-                        setLocQuery(q);
-                        if (locKind === 'solar_system' && q.length >= 2) {
-                          setLocSysHits(await window.eveLens.sde.searchSystems(q, 8));
-                        } else {
-                          setLocSysHits([]);
-                        }
-                      }}
+                      onChange={(e) => setLocQuery(e.target.value)}
                       placeholder={
                         locKind === 'solar_system'
                           ? 'Add system (e.g. Jita, Amarr)...'
@@ -867,109 +915,69 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                   <select
                     value={gSec}
                     onChange={(e) => setGSec(e.target.value as KillTrackerGroupDto['secFilter'])}
-                    className="border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
+                    className="w-full border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
                   >
                     <option value="all">All Security</option>
-                    <option value="highsec">Highsec Only</option>
-                    <option value="lowsec">Lowsec Only</option>
-                    <option value="nullsec">Nullsec Only</option>
-                    <option value="jspace">J-Space Only</option>
+                    <option value="highsec">Hisec</option>
+                    <option value="lowsec">Lowsec</option>
+                    <option value="nullsec">Nullsec</option>
+                    <option value="jspace">J-Space</option>
+                    <option value="highsec_lowsec">Hisec &amp; Lowsec</option>
+                    <option value="lowsec_nullsec">Lowsec &amp; Nullsec</option>
                   </select>
                 </div>
 
-                {/* Paste list of systems + Jump Radius */}
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                  <div className="flex gap-1.5 sm:col-span-6">
-                    <input
-                      type="text"
-                      value={locPasteText}
-                      onChange={(e) => setLocPasteText(e.target.value)}
-                      placeholder="Paste system list (e.g. Jita, Amarr, Perimeter)..."
-                      className="flex-1 border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handlePasteSystems()}
-                      className="border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
-                    >
-                      Add List
-                    </button>
-                  </div>
-
-                  <div className="relative sm:col-span-4">
-                    <input
-                      type="text"
-                      value={gOriginQuery}
-                      onChange={async (e) => {
-                        const q = e.target.value;
-                        setGOriginQuery(q);
-                        if (!q.trim()) {
-                          setGOriginId(null);
-                          setGOriginName(null);
-                        }
-                        setGOriginHits(q.length >= 2 ? await window.eveLens.sde.searchSystems(q, 8) : []);
-                      }}
-                      placeholder="Or within jumps of [System]..."
-                      className="w-full border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
-                    />
-                    {gOriginHits.length > 0 && (
-                      <div className="photon-panel absolute left-0 right-0 top-full z-30 max-h-40 overflow-y-auto shadow-xl">
-                        {gOriginHits.map((s) => (
-                          <button
-                            key={s.solarSystemId}
-                            type="button"
-                            onClick={() => {
-                              setGOriginId(s.solarSystemId);
-                              setGOriginName(s.solarSystemName);
-                              setGOriginQuery(s.solarSystemName);
-                              setGOriginHits([]);
-                            }}
-                            className="block w-full px-2.5 py-1.5 text-left text-xs hover:bg-eve-accent-muted"
-                          >
-                            {s.solarSystemName} ({s.security.toFixed(1)})
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <input
-                    type="number"
-                    min={0}
-                    max={25}
-                    disabled={gOriginId === null}
-                    value={gMaxJumps}
-                    onChange={(e) => setGMaxJumps(e.target.value)}
-                    title="Within X jumps"
-                    className="num-mono border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text disabled:opacity-40 sm:col-span-2"
-                  />
-                </div>
-
-                {locationRules.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {locationRules.map((r, idx) => (
-                      <span
-                        key={`${r.matchKind}-${r.targetId}-${idx}`}
-                        className="inline-flex items-center gap-1 border border-sky-500/50 bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-200"
-                      >
-                        <span className="text-[10px] opacity-80">{ENTITY_KIND_LABELS[r.matchKind]}:</span>
-                        <span>{r.targetName}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setGRules((prev) =>
-                              prev.filter(
-                                (x) => !(x.matchKind === r.matchKind && x.targetId === r.targetId)
-                              )
-                            )
+                {locationRules.filter((r) => r.matchKind === 'solar_system').length === 1 && (
+                  <div className="flex flex-wrap items-center gap-2 border border-eve-border/60 bg-eve-panel/50 px-2.5 py-1.5 text-xs">
+                    <label className="flex items-center gap-2 text-eve-text">
+                      <input
+                        type="checkbox"
+                        checked={gOriginId !== null}
+                        onChange={(e) => {
+                          const firstSys = locationRules.find((r) => r.matchKind === 'solar_system');
+                          if (e.target.checked && firstSys) {
+                            setGOriginId(firstSys.targetId);
+                            setGOriginName(firstSys.targetName);
+                          } else {
+                            setGOriginId(null);
+                            setGOriginName(null);
                           }
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
+                        }}
+                      />
+                      <span>
+                        Within{' '}
+                        <input
+                          type="number"
+                          min={1}
+                          max={25}
+                          value={gMaxJumps}
+                          onChange={(e) => setGMaxJumps(e.target.value)}
+                          className="num-mono mx-1 w-12 border border-eve-border bg-eve-bg px-1.5 py-0.5 text-center text-xs text-eve-text"
+                        />{' '}
+                        jumps from {locationRules.find((r) => r.matchKind === 'solar_system')?.targetName}
                       </span>
-                    ))}
+                    </label>
                   </div>
                 )}
+
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={locPasteText}
+                    onChange={(e) => setLocPasteText(e.target.value)}
+                    placeholder="Paste system list (e.g. Jita, Amarr, Perimeter)..."
+                    className="flex-1 border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteSystems()}
+                    className="border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
+                  >
+                    Add List
+                  </button>
+                </div>
+
+                {locationRules.length > 0 && null}
               </div>
 
               {/* 3. Entities & Tactical Filters */}
@@ -980,118 +988,31 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <select
-                    value={gRole}
-                    onChange={(e) => setGRole(e.target.value as KillTrackerGroupDto['roleFilter'])}
-                    className="border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
-                  >
-                    <option value="both">Kills &amp; Losses</option>
-                    <option value="losses_only">Losses Only</option>
-                    <option value="kills_only">Kills Only</option>
-                  </select>
-                  <select
-                    value={gActivity}
-                    onChange={(e) => setGActivity(e.target.value as KillTrackerGroupDto['activityFilter'])}
-                    className="border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
-                  >
-                    <option value="all">All Activity</option>
-                    <option value="ganks_only">Highsec Ganks</option>
-                    <option value="pve_losses">PvE Losses Only</option>
-                    <option value="pvp_only">PvP Only</option>
-                    <option value="solo_only">Solo Kills Only</option>
-                    <option value="capital_only">Capitals / &gt;2B ISK</option>
-                  </select>
-                </div>
-
-                {ruleKind === 'own_pilots' && characters.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 border border-eve-border/70 bg-eve-panel/60 p-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
-                      Registered Pilots:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        for (const c of characters) {
-                          addRule({
-                            matchKind: 'character',
-                            targetId: c.characterId,
-                            targetName: c.characterName
-                          });
-                        }
-                      }}
-                      className="border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-28 shrink-0 text-[10px] uppercase text-eve-muted">Type of alert</span>
+                    <select
+                      value={gRole}
+                      onChange={(e) => setGRole(e.target.value as KillTrackerGroupDto['roleFilter'])}
+                      className="flex-1 border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
                     >
-                      + All ({characters.length})
-                    </button>
-
-                    {accounts.length > 0 && (
-                      <div className="flex items-center gap-1">
-                        <select
-                          value={quickAccountId}
-                          onChange={(e) => setQuickAccountId(e.target.value)}
-                          className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-eve-text"
-                        >
-                          <option value="">Account...</option>
-                          {accounts.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.label}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          disabled={!quickAccountId}
-                          onClick={() => {
-                            const accId = Number(quickAccountId);
-                            for (const c of characters.filter((x) => x.accountId === accId)) {
-                              addRule({
-                                matchKind: 'character',
-                                targetId: c.characterId,
-                                targetName: c.characterName
-                              });
-                            }
-                          }}
-                          className="border border-eve-border-strong bg-eve-elevated px-2 py-0.5 text-[10px] text-eve-text hover:border-eve-accent disabled:opacity-40"
-                        >
-                          + Account
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-1">
-                      <select
-                        value={quickCharId}
-                        onChange={(e) => setQuickCharId(e.target.value)}
-                        className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-eve-text"
-                      >
-                        <option value="">Single Pilot...</option>
-                        {characters.map((c) => (
-                          <option key={c.characterId} value={c.characterId}>
-                            {c.characterName}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={!quickCharId}
-                        onClick={() => {
-                          const ch = characters.find((x) => x.characterId === Number(quickCharId));
-                          if (ch) {
-                            addRule({
-                              matchKind: 'character',
-                              targetId: ch.characterId,
-                              targetName: ch.characterName
-                            });
-                          }
-                        }}
-                        className="border border-eve-border-strong bg-eve-elevated px-2 py-0.5 text-[10px] text-eve-text hover:border-eve-accent disabled:opacity-40"
-                      >
-                        + Pilot
-                      </button>
-                    </div>
+                      <option value="both">Kills &amp; Losses</option>
+                      <option value="losses_only">Losses Only</option>
+                      <option value="kills_only">Kills Only</option>
+                    </select>
                   </div>
-                )}
+                  <div className="flex items-center gap-2">
+                    <span className="w-28 shrink-0 text-[10px] uppercase text-eve-muted">Min Loss (M ISK)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={gMinIskM}
+                      onChange={(e) => setGMinIskM(e.target.value)}
+                      placeholder="Leave empty for all values"
+                      className="num-mono flex-1 border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
+                    />
+                  </div>
+                </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
@@ -1108,12 +1029,13 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                     className="border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
                   >
                     <option value="ship_type">Ship Type</option>
+                    <option value="ship_group">Ship Group</option>
                     <option value="structure">Structure / MTU</option>
                     <option value="character">Player Name</option>
                     <option value="corporation">Corporation</option>
                     <option value="alliance">Alliance</option>
                     <option value="special_npc">Special NPC / Officer</option>
-                    <option value="own_pilots">Own Pilots</option>
+                    <option value="own_pilots">My Registered Characters</option>
                   </select>
 
                   {ruleKind !== 'own_pilots' && (
@@ -1181,6 +1103,56 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                   )}
                 </div>
 
+                {ruleKind === 'own_pilots' && (
+                  <div className="flex flex-wrap items-center gap-1.5 border border-eve-border/70 bg-eve-panel/60 p-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+                      My Registered Characters:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        for (const ch of characters) {
+                          addRule({ matchKind: 'character', targetId: ch.characterId, targetName: ch.characterName });
+                        }
+                      }}
+                      className="border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                    >
+                      + All of them
+                    </button>
+                    {characters.map((ch) => (
+                      <button
+                        key={ch.characterId}
+                        type="button"
+                        onClick={() =>
+                          addRule({ matchKind: 'character', targetId: ch.characterId, targetName: ch.characterName })
+                        }
+                        className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-text hover:border-eve-accent"
+                      >
+                        + {ch.characterName}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {ruleKind === 'ship_group' && (
+                  <div className="flex flex-wrap items-center gap-1.5 border border-eve-border/70 bg-eve-panel/60 p-2">
+                    {SHIP_GROUP_PRESETS.map((sg) => (
+                      <button
+                        key={sg.id}
+                        type="button"
+                        onClick={() => addRule({ matchKind: 'ship_group', targetId: sg.id, targetName: sg.name })}
+                        className={`border px-2 py-0.5 text-[11px] hover:border-eve-accent ${
+                          sg.id === 0
+                            ? 'border-eve-accent/60 bg-eve-accent-muted font-semibold text-eve-accent'
+                            : 'border-eve-border bg-eve-bg text-eve-text'
+                        }`}
+                      >
+                        + {sg.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 {ruleKind === 'special_npc' && (
                   <div className="space-y-1.5 border border-eve-border/70 bg-eve-panel/40 p-2">
                     <div className="flex flex-wrap items-center gap-1">
@@ -1242,13 +1214,20 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                       ))}
                     </div>
                     <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => addRule({ matchKind: 'structure', targetId: 0, targetName: 'All of them' })}
+                        className="border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[10px] font-semibold text-eve-accent hover:border-eve-accent"
+                      >
+                        + All of them
+                      </button>
                       {STRUCTURE_PRESETS.filter(
                         (st) => structureCatFilter === 'all' || st.category === structureCatFilter
-                      ).map((st) => (
+                      ).map((st, idx) => (
                         <button
                           key={st.label}
                           type="button"
-                          onClick={() => void handleRuleSearchChange(st.searchName)}
+                          onClick={() => addRule({ matchKind: 'structure', targetId: idx + 1, targetName: st.label })}
                           className="border border-eve-border bg-eve-panel px-1.5 py-0.5 text-[10px] text-eve-text hover:border-eve-accent hover:text-eve-accent"
                         >
                           + {st.label}
@@ -1257,43 +1236,102 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                     </div>
                   </div>
                 )}
-
-                {entityRules.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {entityRules.map((r, idx) => (
-                      <span
-                        key={`${r.matchKind}-${r.targetId}-${idx}`}
-                        className="inline-flex items-center gap-1 border border-eve-accent/50 bg-eve-accent-muted px-2 py-0.5 text-[11px] text-eve-accent"
-                      >
-                        <span className="text-[10px] opacity-80">{ENTITY_KIND_LABELS[r.matchKind]}:</span>
-                        <span>{r.targetName}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setGRules((prev) =>
-                              prev.filter(
-                                (x) => !(x.matchKind === r.matchKind && x.targetId === r.targetId)
-                              )
-                            )
-                          }
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
               </div>
 
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-eve-text">
-                <input
-                  type="checkbox"
-                  checked={gNotify}
-                  onChange={(e) => setGNotify(e.target.checked)}
-                  className="accent-[var(--eve-accent)]"
-                />
-                Show Windows Desktop Notification on match
-              </label>
+              {/* 4. Tracker Summary */}
+              <div className="space-y-1 border border-eve-border bg-eve-bg/60 p-3 text-[11px]">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+                  Tracker Summary
+                </div>
+                <div className="text-eve-text">
+                  <strong>Locations:</strong>{' '}
+                  {locationRules.length > 0 ? (
+                    <span className="inline-flex flex-wrap gap-1.5">
+                      {locationRules.map((r, idx) => (
+                        <span key={`${r.matchKind}-${r.targetId}-${idx}`} className="inline-flex items-center gap-1 text-sky-300">
+                          {r.targetName}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGRules((prev) =>
+                                prev.filter((x) => !(x.matchKind === r.matchKind && x.targetId === r.targetId))
+                              )
+                            }
+                            className="text-eve-muted hover:text-eve-danger"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    'All New Eden'
+                  )}
+                  {gOriginId !== null && gOriginName ? ` (within ${gMaxJumps} jumps of ${gOriginName})` : ''}
+                </div>
+                <div className="text-eve-text">
+                  <strong>Security:</strong> {gSec}
+                </div>
+                <div className="text-eve-text">
+                  <strong>Type of alert:</strong> {gRole}
+                </div>
+                <div className="text-eve-text">
+                  <strong>Min Loss:</strong>{' '}
+                  {(() => {
+                    const m = Number(gMinIskM);
+                    if (!gMinIskM || !Number.isFinite(m) || m <= 0) return 'All values';
+                    if (m >= 1_000_000) return `${(m / 1_000_000).toFixed(2).replace(/\.00$/, '')}T ISK`;
+                    if (m >= 1_000) return `${(m / 1_000).toFixed(2).replace(/\.00$/, '')}B ISK`;
+                    return `${m}M ISK`;
+                  })()}
+                </div>
+                <div className="text-eve-text">
+                  <strong>Entities:</strong>{' '}
+                  {entityRules.length > 0 ? (
+                    <span className="inline-flex flex-wrap gap-1.5">
+                      {entityRules.map((r, idx) => (
+                        <span key={`${r.matchKind}-${r.targetId}-${idx}`} className="inline-flex items-center gap-1 text-emerald-300">
+                          {ENTITY_KIND_LABELS[r.matchKind]}: {r.targetName}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGRules((prev) =>
+                                prev.filter((x) => !(x.matchKind === r.matchKind && x.targetId === r.targetId))
+                              )
+                            }
+                            className="text-eve-muted hover:text-eve-danger"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    'All Kills'
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-eve-text">
+                  <input
+                    type="checkbox"
+                    checked={gNotify}
+                    onChange={(e) => setGNotify(e.target.checked)}
+                    className="accent-[var(--eve-accent)]"
+                  />
+                  Show Desktop Notification
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-eve-text">
+                  <input
+                    type="checkbox"
+                    checked={gShowInOverlay}
+                    onChange={(e) => setGShowInOverlay(e.target.checked)}
+                    className="accent-[var(--eve-accent)]"
+                  />
+                  Show in overlay
+                </label>
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 border-t border-eve-border px-4 py-2.5">

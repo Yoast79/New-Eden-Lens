@@ -20,13 +20,15 @@ import { QuickSetupModal } from './core/components/QuickSetupModal';
 import { SettingsModal } from './core/components/SettingsModal';
 import { TopBar } from './core/components/TopBar';
 import { useTheme } from './core/contexts/ThemeContext';
+import { parseEveClipboard } from './core/parsers/eveClipboard';
 import { CalendarReminderOverlay } from './modules/calendar/CalendarReminderOverlay';
 
 function LensWorkspace() {
-  const { enabledModules, activeModule, subscribeWorkerEvents } = useModules();
+  const { enabledModules, activeModule, setActiveModuleId, subscribeWorkerEvents } = useModules();
   const { activeCharacterId, activeCharacter, loginCharacter } = useAccounts();
   const { settings } = useTheme();
   const { lastParsed, clearClipboardBanner } = useEveClipboard();
+  const [skillPlannerEft, setSkillPlannerEft] = useState<ReturnType<typeof parseEveClipboard> | null>(null);
 
   const [accountManagerOpen, setAccountManagerOpen] = useState(false);
   const [moduleManagerOpen, setModuleManagerOpen] = useState(false);
@@ -85,6 +87,17 @@ function LensWorkspace() {
     }, 2000);
     return () => window.clearTimeout(t);
   }, []);
+
+  useEffect(() => {
+    const onSendToSkillPlanner = (e: Event) => {
+      const eft = (e as CustomEvent<string>).detail;
+      if (!eft) return;
+      setSkillPlannerEft(parseEveClipboard(eft));
+      setActiveModuleId('skill-planner');
+    };
+    window.addEventListener('eveLens:sendToSkillPlanner', onSendToSkillPlanner);
+    return () => window.removeEventListener('eveLens:sendToSkillPlanner', onSendToSkillPlanner);
+  }, [setActiveModuleId]);
 
   const refreshTelemetry = useCallback(async () => {
     const [sde, esi] = await Promise.all([
@@ -216,7 +229,13 @@ function LensWorkspace() {
                   <ModuleErrorBoundary moduleId={definition.id} moduleName={definition.name}>
                     <ModComponent
                       activeCharacterId={activeCharacterId}
-                      incomingClipboard={isActive ? lastParsed : null}
+                      incomingClipboard={
+                        isActive
+                          ? definition.id === 'skill-planner' && skillPlannerEft
+                            ? skillPlannerEft
+                            : lastParsed
+                          : null
+                      }
                       onWorkerEvent={(handler) => subscribeWorkerEvents(definition.id, handler)}
                     />
                   </ModuleErrorBoundary>

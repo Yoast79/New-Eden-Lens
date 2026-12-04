@@ -6,7 +6,7 @@ const RECRUIT_URL =
 
 export function DonationModal({ onClose }: { onClose: () => void }) {
   const [copied, setCopied] = useState(false);
-  const recipient = 'NE Lens';
+  const recipient = 'New-Eden Lens [NELNS]';
 
   const handleCopy = async () => {
     await window.eveLens.clipboard.writeText(recipient);
@@ -15,7 +15,7 @@ export function DonationModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="photon-panel w-full max-w-md shadow-2xl">
         <div className="photon-header flex items-center justify-between px-4 py-2.5">
           <div className="flex items-center gap-2">
@@ -40,7 +40,7 @@ export function DonationModal({ onClose }: { onClose: () => void }) {
             <div className="flex items-center gap-2">
               <Coins className="h-4 w-4 text-eve-warning" />
               <div>
-                <div className="text-[10px] uppercase text-eve-muted">In-Game Recipient</div>
+                <div className="text-[10px] uppercase text-eve-muted">In-Game Corporation</div>
                 <div className="font-semibold text-eve-text">{recipient}</div>
               </div>
             </div>

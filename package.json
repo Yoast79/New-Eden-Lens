@@ -1,6 +1,6 @@
 {
   "name": "new-eden-lens",
-  "version": "0.8.0",
+  "version": "0.8.5",
   "description": "Local-first desktop omni-tool for EVE Online",
   "main": "./out/main/index.js",
   "scripts": {

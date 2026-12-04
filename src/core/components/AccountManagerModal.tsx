@@ -200,7 +200,7 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
     orderedAccounts.find((a) => (accountCharCounts[a.id] ?? 0) < 3)?.id ?? null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="photon-panel relative flex h-[88vh] w-full max-w-5xl flex-col shadow-2xl">
         {/* Header */}
         <div className="photon-header flex items-center justify-between px-4 py-2.5">

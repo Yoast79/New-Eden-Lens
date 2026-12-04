@@ -269,35 +269,39 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const [jobsLoading, setJobsLoading] = useState(false);
 
   useEffect(() => {
+    if (activeTab !== 'jobs') return;
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(t);
-  }, []);
+  }, [activeTab]);
 
   useEffect(() => {
-    try {
-      const payload: SavedIndustryCalcState = {
-        activeTab,
-        bpQuery,
-        selectedBp,
-        runs,
-        meLevel,
-        teLevel,
-        structurePreset,
-        rigPreset,
-        facilityTaxPct,
-        marketRegionId,
-        optimizationMode,
-        craftOverrides,
-        mineOverrides,
-        mfgImplantOverride,
-        useOwnedMaterials,
-        useAllCharactersAssets,
-        listTab
-      };
-      window.localStorage.setItem(INDUSTRY_CALC_STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // ignore storage quota errors
-    }
+    const t = window.setTimeout(() => {
+      try {
+        const payload: SavedIndustryCalcState = {
+          activeTab,
+          bpQuery,
+          selectedBp,
+          runs,
+          meLevel,
+          teLevel,
+          structurePreset,
+          rigPreset,
+          facilityTaxPct,
+          marketRegionId,
+          optimizationMode,
+          craftOverrides,
+          mineOverrides,
+          mfgImplantOverride,
+          useOwnedMaterials,
+          useAllCharactersAssets,
+          listTab
+        };
+        window.localStorage.setItem(INDUSTRY_CALC_STORAGE_KEY, JSON.stringify(payload));
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 350);
+    return () => window.clearTimeout(t);
   }, [
     activeTab,
     bpQuery,

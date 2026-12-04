@@ -6,6 +6,7 @@ import {
   ClipboardPaste,
   Crosshair,
   Orbit,
+  Pickaxe,
   Play,
   Radar,
   Radio,
@@ -16,6 +17,7 @@ import {
   X
 } from 'lucide-react';
 import type {
+  AlertSoundId,
   DScanGroupSummary,
   KillTrackerGroupDto,
   KillmailRow,
@@ -39,7 +41,7 @@ import {
   type WhNode
 } from '@/modules/wormhole-mapper/whChainStore';
 
-type PopoutTab = 'local' | 'killboard' | 'chatlog' | 'wormhole' | 'farming' | 'timer';
+type PopoutTab = 'local' | 'killboard' | 'chatlog' | 'wormhole' | 'farming' | 'mining' | 'timer';
 
 const NAV_ITEMS: Array<{ id: PopoutTab; label: string; icon: typeof Radar }> = [
   { id: 'local', label: 'Scan', icon: Radar },
@@ -47,6 +49,7 @@ const NAV_ITEMS: Array<{ id: PopoutTab; label: string; icon: typeof Radar }> = [
   { id: 'chatlog', label: 'Alert', icon: Radio },
   { id: 'wormhole', label: 'WH', icon: Orbit },
   { id: 'farming', label: 'Farm', icon: Swords },
+  { id: 'mining', label: 'Mine', icon: Pickaxe },
   { id: 'timer', label: 'Timer', icon: Timer }
 ];
 
@@ -315,6 +318,9 @@ export function PopoutOverlay() {
           <div className={activeTab === 'farming' ? 'h-full' : 'hidden'}>
             <CompactFarming />
           </div>
+          <div className={activeTab === 'mining' ? 'h-full' : 'hidden'}>
+            <CompactMining />
+          </div>
           <div className={activeTab === 'timer' ? 'h-full' : 'hidden'}>
             <CompactTimer />
           </div>
@@ -354,8 +360,9 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
     setZkillTarget(p);
   };
 
-  const pasteAndScan = async () => {
-    const text = await window.eveLens.clipboard.readText();
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
+  const runScanFromText = async (text: string) => {
     const parsed = parseEveClipboard(text);
     if (parsed.format !== 'dscan' && parsed.format !== 'local') return;
     setLoading(true);
@@ -370,6 +377,20 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
     } finally {
       setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData('text/plain');
+      if (text) void runScanFromText(text);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [activeCharacterId]);
+
+  const pasteAndScan = async () => {
+    const text = await window.eveLens.clipboard.readText();
+    await runScanFromText(text);
   };
 
   const flattenedShips = (() => {
@@ -405,6 +426,37 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
     return Array.from(stacked.values());
   })();
 
+  const copyDscanSummary = () => {
+    if (flattenedShips.length === 0) return;
+    const total = flattenedShips.reduce((s, x) => s + x.count, 0);
+    let summary: string;
+    if (total <= 50) {
+      summary = `D-Scan (${total}): ${flattenedShips.map((s) => `${s.count}x ${s.typeName}`).join(', ')}`;
+    } else {
+      let large = 0;
+      let medium = 0;
+      let small = 0;
+      for (const s of flattenedShips) {
+        const g = s.groupName.toLowerCase();
+        if (/titan|supercarrier|carrier|dreadnought|force auxiliary|rorqual|freighter|battleship|marauder|black ops|battlecruiser|industrial/.test(g)) {
+          large += s.count;
+        } else if (/cruiser|barge|exhumer/.test(g)) {
+          medium += s.count;
+        } else {
+          small += s.count;
+        }
+      }
+      const parts: string[] = [];
+      if (large > 0) parts.push(`${large} Large`);
+      if (medium > 0) parts.push(`${medium} Medium`);
+      if (small > 0) parts.push(`${small} Small`);
+      summary = `D-Scan (${total} ships): ${parts.join(', ')}`;
+    }
+    navigator.clipboard.writeText(summary);
+    setCopiedSummary(true);
+    setTimeout(() => setCopiedSummary(false), 1500);
+  };
+
   return (
     <div className="relative flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-eve-border bg-eve-panel/40 px-2.5 py-1.5">
@@ -413,15 +465,27 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
             ? `D-Scan (${dscanGroups.reduce((s, g) => s + g.count, 0)} hulls)`
             : `Local (${localPilots.length} pilots)`}
         </span>
-        <button
-          type="button"
-          disabled={loading}
-          onClick={() => void pasteAndScan()}
-          className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-semibold text-eve-accent"
+        <div className="flex items-center gap-1">
+          {mode === 'dscan' && flattenedShips.length > 0 && (
+            <button
+              type="button"
+              onClick={copyDscanSummary}
+              className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] font-semibold text-eve-muted hover:text-eve-text"
+              title="Copy D-Scan summary for chat"
+            >
+              {copiedSummary ? 'Copied' : 'Copy'}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void pasteAndScan()}
+            className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-semibold text-eve-accent"
         >
           <ClipboardPaste className="h-3 w-3" />
           {loading ? 'Scanning...' : 'Paste Scan'}
         </button>
+        </div>
       </div>
 
       {/* Column Labels */}
@@ -793,7 +857,7 @@ function CompactChatlog() {
               </div>
               <div className="break-words whitespace-normal text-eve-text">
                 <span className="text-eve-muted">{ev.sender}: </span>
-                {renderHighlightedIntelMessage(ev.message, ev.systemName, ev.jumpsAway, ev.matchedWatches)}
+                {renderHighlightedIntelMessage(ev.message, ev.systemName, ev.jumpsAway, ev.matchedWatches, ev.detectedSystems)}
               </div>
             </div>
           ))
@@ -916,6 +980,136 @@ function CompactWormhole({ activeCharacterId: _activeCharacterId }: { activeChar
   );
 }
 
+function CompactMining() {
+  const [liveMining, setLiveMining] = useState<{
+    running: boolean;
+    logDir: string;
+    startedAt: number | null;
+    totalUnits: number;
+    totalVolumeM3: number;
+    totalRawIsk: number;
+    totalCompressedIsk: number;
+    ores: Array<{
+      typeName: string;
+      quantity: number;
+      volumeM3: number;
+      rawValueIsk: number;
+      compressedValueIsk: number;
+    }>;
+  } | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    void window.eveLens.mining.getLiveStatus().then(setLiveMining);
+    return window.eveLens.mining.onLiveUpdate(setLiveMining);
+  }, []);
+
+  useEffect(() => {
+    if (!liveMining?.running) return;
+    const t = window.setInterval(() => {
+      void window.eveLens.mining.getLiveStatus().then(setLiveMining);
+    }, 1500);
+    return () => window.clearInterval(t);
+  }, [liveMining?.running]);
+
+  useEffect(() => {
+    if (!liveMining?.running || !liveMining.startedAt) {
+      setElapsedSec(0);
+      return;
+    }
+    const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - liveMining.startedAt!) / 1000)));
+    tick();
+    const t = window.setInterval(tick, 1000);
+    return () => window.clearInterval(t);
+  }, [liveMining?.running, liveMining?.startedAt]);
+
+  const iskPerHr =
+    elapsedSec > 0 && (liveMining?.totalRawIsk ?? 0) > 0
+      ? Math.round((liveMining!.totalRawIsk * 3600) / elapsedSec)
+      : 0;
+  const m3PerHr =
+    elapsedSec > 0 && (liveMining?.totalVolumeM3 ?? 0) > 0
+      ? Math.round((liveMining!.totalVolumeM3 * 3600) / elapsedSec)
+      : 0;
+
+  return (
+    <div className="h-full space-y-2 overflow-y-auto p-2.5 text-xs">
+      <div className="flex items-center justify-between border border-eve-border bg-eve-panel px-2.5 py-1.5">
+        <span className="text-[10px] font-semibold uppercase text-eve-accent">Live Mining</span>
+        <div className="flex items-center gap-1.5">
+          {liveMining?.running && (
+            <span className="num-mono text-[10px] text-eve-muted">
+              {Math.floor(elapsedSec / 60)}m {elapsedSec % 60}s
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={async () => {
+              if (liveMining?.running) {
+                await window.eveLens.mining.stopLogWatcher();
+                setLiveMining(await window.eveLens.mining.clearLive());
+              } else {
+                await window.eveLens.mining.clearLive();
+                const dir =
+                  localStorage.getItem('eveLens:miningLogDir') ||
+                  localStorage.getItem('eveLens:gamelogsFolder') ||
+                  undefined;
+                setLiveMining(await window.eveLens.mining.startLogWatcher(dir));
+              }
+            }}
+            className={`border px-2 py-0.5 text-[10px] font-semibold ${
+              liveMining?.running
+                ? 'border-rose-500/60 bg-rose-500/15 text-rose-300'
+                : 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+            }`}
+          >
+            {liveMining?.running ? 'Stop' : 'Start'}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5 text-center">
+        <div className="border border-eve-border bg-eve-panel p-1.5">
+          <div className="num-mono font-bold text-eve-accent">{formatIsk(liveMining?.totalRawIsk ?? 0)}</div>
+          <div className="text-[9px] text-eve-muted">Worth ({formatIsk(iskPerHr)}/h)</div>
+        </div>
+        <div className="border border-eve-border bg-eve-panel p-1.5">
+          <div className="num-mono font-bold text-emerald-300">{formatIsk(liveMining?.totalCompressedIsk ?? 0)}</div>
+          <div className="text-[9px] text-eve-muted">Compressed</div>
+        </div>
+        <div className="border border-eve-border bg-eve-panel p-1.5">
+          <div className="num-mono font-bold text-eve-text">{(liveMining?.totalVolumeM3 ?? 0).toLocaleString()} m³</div>
+          <div className="text-[9px] text-eve-muted">Mined ({m3PerHr.toLocaleString()} m³/h)</div>
+        </div>
+        <div className="border border-eve-border bg-eve-panel p-1.5">
+          <div className="num-mono font-bold text-eve-text">{(liveMining?.totalUnits ?? 0).toLocaleString()}</div>
+          <div className="text-[9px] text-eve-muted">Units</div>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        {!liveMining || liveMining.ores.length === 0 ? (
+          <div className="border border-eve-border/60 bg-eve-bg/50 p-3 text-center text-[10px] text-eve-muted">
+            Click Start to track live mining yields from Gamelogs.
+          </div>
+        ) : (
+          liveMining.ores.map((o) => (
+            <div
+              key={o.typeName}
+              className="flex items-center justify-between border border-eve-border/60 bg-eve-bg/50 px-2.5 py-1 text-[11px]"
+            >
+              <span className="truncate font-medium text-eve-text">{o.typeName}</span>
+              <span className="num-mono shrink-0 text-emerald-300">
+                {o.volumeM3.toLocaleString()} m³ · {formatIsk(o.rawValueIsk)}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CompactFarming() {
   const [live, setLive] = useState<{
     running: boolean;
@@ -967,6 +1161,26 @@ function CompactFarming() {
     };
   }, []);
 
+  const [liveMining, setLiveMining] = useState<{
+    running: boolean;
+    totalUnits: number;
+    totalVolumeM3: number;
+    ores: Array<{ typeName: string; quantity: number; volumeM3: number }>;
+  } | null>(null);
+
+  useEffect(() => {
+    void window.eveLens.mining.getLiveStatus().then(setLiveMining);
+    return window.eveLens.mining.onLiveUpdate(setLiveMining);
+  }, []);
+
+  useEffect(() => {
+    if (!liveMining?.running) return;
+    const t = window.setInterval(() => {
+      void window.eveLens.mining.getLiveStatus().then(setLiveMining);
+    }, 1500);
+    return () => window.clearInterval(t);
+  }, [liveMining?.running]);
+
   const fmtIsk = (v: number) =>
     v >= 1_000_000_000
       ? `${(v / 1_000_000_000).toFixed(2)} B`
@@ -988,7 +1202,7 @@ function CompactFarming() {
           : 'Ratting';
 
   return (
-    <div className="space-y-2 p-2.5 text-xs">
+    <div className="h-full space-y-2 overflow-y-auto p-2.5 text-xs">
       <div className="flex items-center justify-between border border-eve-border bg-eve-panel px-2.5 py-1.5">
         <select
           value={live.mode ?? 'ratting'}
@@ -1088,6 +1302,40 @@ function CompactFarming() {
           <div className="text-[8px] text-eve-muted">Jumps</div>
         </div>
       </div>
+      <div className="border border-eve-border bg-eve-panel/60 p-1.5 text-[10px]">
+        <div className="flex items-center justify-between">
+          <span className="font-semibold uppercase text-eve-accent">Live Mining</span>
+          <div className="flex items-center gap-1.5">
+            <span className="num-mono font-bold text-emerald-300">
+              {(liveMining?.totalVolumeM3 ?? 0).toLocaleString()} m³
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                void (liveMining?.running
+                  ? window.eveLens.mining.stopLogWatcher()
+                  : window.eveLens.mining.startLogWatcher()
+                ).then(setLiveMining)
+              }
+              className={`border px-1.5 py-0.5 text-[9px] font-semibold ${
+                liveMining?.running
+                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              }`}
+            >
+              {liveMining?.running ? 'Stop' : 'Start'}
+            </button>
+          </div>
+        </div>
+        {liveMining && liveMining.ores.length > 0 && (
+          <div className="mt-1 truncate text-[9px] text-eve-muted">
+            {liveMining.ores
+              .slice(0, 3)
+              .map((o) => `${o.typeName}: ${o.volumeM3.toLocaleString()} m³`)
+              .join(' · ')}
+          </div>
+        )}
+      </div>
       {live.history && live.history.length >= 2 && (
         <div className="h-16 w-full border border-eve-border bg-eve-bg p-1">
           <svg viewBox="0 0 300 100" className="h-full w-full">
@@ -1119,6 +1367,24 @@ function CompactTimer() {
   const [running, setRunning] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [countdownMin, setCountdownMin] = useState('15');
+  const [soundId, setSoundId] = useState<AlertSoundId>(() => {
+    const saved = localStorage.getItem('eveLens:overlayTimerSound');
+    return (saved as AlertSoundId) || 'alarm';
+  });
+  const [volumePct, setVolumePct] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('eveLens:overlayTimerVolume'));
+    return Number.isFinite(saved) && saved >= 0 ? saved : 75;
+  });
+  const [alarmRinging, setAlarmRinging] = useState(false);
+
+  useEffect(() => {
+    if (!alarmRinging || soundId === 'none') return;
+    playAlertSound(soundId, volumePct);
+    const t = window.setInterval(() => {
+      playAlertSound(soundId, volumePct);
+    }, 2500);
+    return () => window.clearInterval(t);
+  }, [alarmRinging, soundId, volumePct]);
 
   useEffect(() => {
     if (!running) return;
@@ -1127,6 +1393,7 @@ function CompactTimer() {
         if (mode === 'countdown') {
           if (prev <= 1) {
             setRunning(false);
+            setAlarmRinging(true);
             return 0;
           }
           return prev - 1;
@@ -1214,6 +1481,73 @@ function CompactTimer() {
           className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
         >
           Reset
+        </button>
+      </div>
+
+      {alarmRinging && (
+        <div className="flex items-center justify-between gap-2 border border-rose-500/60 bg-rose-500/15 px-2.5 py-2 text-[11px]">
+          <span className="animate-pulse font-semibold text-rose-300">Timer Finished!</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setAlarmRinging(false);
+                setSeconds(5 * 60);
+                setRunning(true);
+              }}
+              className="border border-amber-500/60 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/25"
+            >
+              Snooze 5m
+            </button>
+            <button
+              type="button"
+              onClick={() => setAlarmRinging(false)}
+              className="border border-rose-500/60 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/30"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-2 border-t border-eve-border pt-2.5 text-[11px]">
+        <select
+          value={soundId}
+          onChange={(e) => {
+            const next = e.target.value as AlertSoundId;
+            setSoundId(next);
+            localStorage.setItem('eveLens:overlayTimerSound', next);
+          }}
+          className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-text"
+        >
+          <option value="none">No Sound</option>
+          <option value="alarm">Red Alarm</option>
+          <option value="klaxon">Klaxon</option>
+          <option value="siren">Siren</option>
+          <option value="horn">Fleet Horn</option>
+          <option value="alert-pulse">Alert Pulse</option>
+          <option value="double-beep">Double Beep</option>
+        </select>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={volumePct}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setVolumePct(v);
+            localStorage.setItem('eveLens:overlayTimerVolume', String(v));
+          }}
+          className="w-20 accent-[var(--eve-accent)]"
+          title={`Volume: ${volumePct}%`}
+        />
+        <button
+          type="button"
+          disabled={soundId === 'none'}
+          onClick={() => playAlertSound(soundId, volumePct)}
+          className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] text-eve-muted hover:text-eve-text disabled:opacity-40"
+        >
+          Test
         </button>
       </div>
     </div>

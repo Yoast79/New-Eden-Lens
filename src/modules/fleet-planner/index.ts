@@ -8,7 +8,7 @@ export const fleetPlannerModule: ModuleDefinition = {
   description: 'Build fleet compositions from saved fits with role labels & pilot counts.',
   category: 'utility',
   icon: Users,
-  requiredEsiScopes: [],
+  requiredEsiScopes: ['esi-fleets.read_fleet.v1'],
   acceptedClipboardFormats: [],
   defaultEnabled: true,
   defaultOrder: 12,

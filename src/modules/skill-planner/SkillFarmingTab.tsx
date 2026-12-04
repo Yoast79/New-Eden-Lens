@@ -734,7 +734,7 @@ export function SkillFarmingTab() {
       </div>
 
       {planModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
               5.5M SP Training Plan

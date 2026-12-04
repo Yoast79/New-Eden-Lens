@@ -52,6 +52,39 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
   const [localPilots, setLocalPilots] = useState<LocalPilotIntelDto[]>([]);
   const [manualStandings, setManualStandings] = useState<ManualStandingRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
+  const copyDscanSummary = () => {
+    if (dscanGroups.length === 0) return;
+    const allItems = dscanGroups.flatMap((g) => g.items.map((it) => ({ ...it, groupName: g.groupName })));
+    const total = allItems.reduce((s, x) => s + x.count, 0);
+    let summary: string;
+    if (total <= 50) {
+      summary = `D-Scan (${total}): ${allItems.map((s) => `${s.count}x ${s.typeName}`).join(', ')}`;
+    } else {
+      let large = 0;
+      let medium = 0;
+      let small = 0;
+      for (const s of allItems) {
+        const g = s.groupName.toLowerCase();
+        if (/titan|supercarrier|carrier|dreadnought|force auxiliary|rorqual|freighter|battleship|marauder|black ops|battlecruiser|industrial/.test(g)) {
+          large += s.count;
+        } else if (/cruiser|barge|exhumer/.test(g)) {
+          medium += s.count;
+        } else {
+          small += s.count;
+        }
+      }
+      const parts: string[] = [];
+      if (large > 0) parts.push(`${large} Large`);
+      if (medium > 0) parts.push(`${medium} Medium`);
+      if (small > 0) parts.push(`${small} Small`);
+      summary = `D-Scan (${total} ships): ${parts.join(', ')}`;
+    }
+    navigator.clipboard.writeText(summary);
+    setCopiedSummary(true);
+    setTimeout(() => setCopiedSummary(false), 1500);
+  };
 
   // Sorting state
   const [dscanSort, setDscanSort] = useState<DScanSort>('priority');
@@ -299,6 +332,16 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
               >
                 Local Threat View
               </button>
+              {mode === 'dscan' && dscanGroups.length > 0 && (
+                <button
+                  type="button"
+                  onClick={copyDscanSummary}
+                  className="border border-eve-border bg-eve-bg px-2.5 py-1 text-eve-muted hover:border-eve-accent/60 hover:text-eve-text"
+                  title="Copy D-Scan summary for chat"
+                >
+                  {copiedSummary ? 'Copied' : 'Copy Summary'}
+                </button>
+              )}
             </div>
             <button
               type="button"
@@ -682,7 +725,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Click-Pilot Standing & Note Modal */}
       {editingPilot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <div className="flex items-center gap-2">
@@ -791,7 +834,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
       )}
       {/* zKillboard External Browser Confirmation */}
       {zkillTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">

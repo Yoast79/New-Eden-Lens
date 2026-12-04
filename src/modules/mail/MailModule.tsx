@@ -1417,7 +1417,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
 
       {/* Compose Modal */}
       {composeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-lg border border-eve-border bg-eve-panel shadow-2xl">
             <div className="photon-header flex items-center justify-between px-4 py-2.5">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">

@@ -492,7 +492,8 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                                 ev.message,
                                 ev.systemName,
                                 ev.jumpsAway,
-                                ev.matchedWatches
+                                ev.matchedWatches,
+                                ev.detectedSystems
                               )}
                             </div>
                           </div>
@@ -572,7 +573,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
       {/* Alert Tracker Configuration Modal (draft only committed on Done) */}
       {modalDraft && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
           onClick={() => setModalDraft(null)}
         >
           <div

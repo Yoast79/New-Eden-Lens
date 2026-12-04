@@ -22,24 +22,47 @@ const COMMON_SHIP_NAMES = new Set([
   'caracal', 'moa', 'osprey', 'scythe', 'stabber', 'rupture', 'thorax', 'vexor', 'omen', 'maller',
   'cormorant', 'coercer', 'thrasher', 'catalyst', 'algos', 'dragoon', 'corax', 'talwar',
   'venture', 'prospect', 'endurance', 'covetor', 'retriever', 'procurer', 'hulk', 'mackinaw', 'skiff',
-  'epithal', 'nereus', 'tayra', 'badger', 'bestower', 'sigil', 'wreathe', 'mammoth', 'mastodon', 'impel', 'occator', 'bustard', 'prorator', 'viator', 'crane', 'prowler'
+  'epithal', 'nereus', 'tayra', 'badger', 'bestower', 'sigil', 'wreathe', 'mammoth', 'mastodon', 'impel', 'occator', 'bustard', 'prorator', 'viator', 'crane', 'prowler',
+  'tristan', 'atron', 'incursus', 'navitas', 'maulus', 'imicus',
+  'merlin', 'kestrel', 'condor', 'bantam', 'griffin', 'heron',
+  'rifter', 'slasher', 'breacher', 'burst', 'vigil', 'probe',
+  'punisher', 'tormentor', 'executioner', 'inquisitor', 'crucifier', 'magnate',
+  'sunesis', 'gnosis', 'praxis', 'apotheosis', 'metamorphosis',
+  // Common hull shorthand & fleet/navy abbreviations
+  'abso', 'apoc', 'armag', 'geddon', 'strat', 'basi', 'bhaal', 'cata', 'cerb', 'comet', 'corm',
+  'domi', 'exec', 'exeq', 'guard', 'hyper', 'inc', 'jag', 'jags', 'kiki', 'lach', 'lesh',
+  'mach', 'mael', 'mega', 'mun', 'rev', 'nag', 'phoe', 'nado', 'thanny', 'chimmy', 'arch',
+  'pally', 'varg', 'phant', 'rattler', 'retri', 'sac', 'scimi', 'scorp', 'slicer', 'temp', 'typh',
+  'vindi', 'zarm',
+  'fni', 'oni', 'vni', 'sfi', 'cfi', 'eni', 'hfi', 'hni', 'rfi', 'rni', 'tfi', 'dni', 'ani', 'mni', 'sni', 'cni',
+  't3c', 't3d', 'hac', 'hic', 'fax', 'dst', 'jf'
 ]);
 
+const LONG_SHIP_NAMES = Array.from(COMMON_SHIP_NAMES).filter((n) => n.length >= 4);
+
 function isShipName(lower: string): boolean {
-  if (COMMON_SHIP_NAMES.has(lower)) return true;
-  if (lower.endsWith('s') && COMMON_SHIP_NAMES.has(lower.slice(0, -1))) return true;
-  if (lower.endsWith('es') && COMMON_SHIP_NAMES.has(lower.slice(0, -2))) return true;
-  return false;
+  const base = lower.replace(/'s$/i, '');
+  if (COMMON_SHIP_NAMES.has(base)) return true;
+  if (base.endsWith('s') && COMMON_SHIP_NAMES.has(base.slice(0, -1))) return true;
+  if (base.endsWith('es') && COMMON_SHIP_NAMES.has(base.slice(0, -2))) return true;
+  return LONG_SHIP_NAMES.some((ship) => base.includes(ship));
 }
 
 export function renderHighlightedIntelMessage(
   message: string,
   systemName: string | null | undefined,
   jumpsAway: number | null | undefined,
-  matchedWatches: string[]
+  matchedWatches: string[],
+  detectedSystems?: Array<{ solarSystemName: string; jumpsAway: number | null }>
 ): React.ReactNode {
   const watchSet = new Set(matchedWatches.map((w) => w.toLowerCase()));
-  const sysLower = systemName?.toLowerCase() ?? null;
+  const sysMap = new Map<string, number | null>();
+  if (systemName) sysMap.set(systemName.toLowerCase(), jumpsAway ?? null);
+  if (detectedSystems) {
+    for (const s of detectedSystems) {
+      sysMap.set(s.solarSystemName.toLowerCase(), s.jumpsAway ?? null);
+    }
+  }
 
   const tokens = message.split(/(\s+)/);
   return tokens.map((tok, idx) => {
@@ -48,12 +71,13 @@ export function renderHighlightedIntelMessage(
     const lower = clean.toLowerCase();
     if (!lower) return tok;
 
-    if (sysLower && lower === sysLower) {
+    if (sysMap.has(lower)) {
+      const sysJumps = sysMap.get(lower);
       return (
         <span key={idx} className="rounded bg-yellow-500/20 px-1 font-semibold text-yellow-300">
           {tok}
-          {jumpsAway !== null && jumpsAway !== undefined
-            ? ` (${jumpsAway} ${jumpsAway === 1 ? 'jump' : 'jumps'})`
+          {sysJumps !== null && sysJumps !== undefined
+            ? ` (${sysJumps} ${sysJumps === 1 ? 'jump' : 'jumps'})`
             : ''}
         </span>
       );

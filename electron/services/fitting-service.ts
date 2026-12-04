@@ -595,6 +595,56 @@ export class FittingService {
       alignTimeSec: Number(((-Math.log(0.25) * agility * mass) / 1_000_000).toFixed(2)),
       targetingRangeKm: Number((val(s, 76, 40_000) / 1000).toFixed(1)),
       maxVelocity: Math.round(val(s, 37, 250)),
+      passiveShieldRep: Number(((2.5 * val(s, 263, 1000)) / Math.max(1, val(s, 479, 250_000) / 1000)).toFixed(1)),
+      activeShieldRep: Number(
+        items
+          .filter((it) => !it.inactive && it.slot !== 'cargo' && it.slot !== 'drone')
+          .reduce((sum, it) => {
+            const d = this.getDogmaMap(it.typeId);
+            const bonus = d.get(68) ?? 0;
+            if (bonus <= 0) return sum;
+            const durSec = Math.max(0.1, (d.get(73) ?? 1000) / 1000);
+            return sum + (bonus / durSec) * Math.max(1, it.quantity);
+          }, 0)
+          .toFixed(1)
+      ),
+      activeArmorRep: Number(
+        items
+          .filter((it) => !it.inactive && it.slot !== 'cargo' && it.slot !== 'drone')
+          .reduce((sum, it) => {
+            const d = this.getDogmaMap(it.typeId);
+            const bonus = d.get(84) ?? 0;
+            if (bonus <= 0) return sum;
+            const durSec = Math.max(0.1, (d.get(73) ?? 1000) / 1000);
+            return sum + (bonus / durSec) * Math.max(1, it.quantity);
+          }, 0)
+          .toFixed(1)
+      ),
+      activeHullRep: Number(
+        items
+          .filter((it) => !it.inactive && it.slot !== 'cargo' && it.slot !== 'drone')
+          .reduce((sum, it) => {
+            const d = this.getDogmaMap(it.typeId);
+            const bonus = d.get(83) ?? 0;
+            if (bonus <= 0) return sum;
+            const durSec = Math.max(0.1, (d.get(73) ?? 1000) / 1000);
+            return sum + (bonus / durSec) * Math.max(1, it.quantity);
+          }, 0)
+          .toFixed(1)
+      ),
+      scanResolution: Math.round(val(s, 564, 250)),
+      warpSpeedAu: Number((val(s, 1281, 1) * val(s, 600, 3)).toFixed(2)),
+      volumeM3: 0,
+      droneControlRangeKm: Number(
+        (
+          20 +
+          5 * (skillMap[3436] ?? 0) +
+          3 * (skillMap[23618] ?? 0) +
+          items
+            .filter((it) => !it.inactive && it.slot !== 'cargo' && it.slot !== 'drone')
+            .reduce((sum, it) => sum + ((this.getDogmaMap(it.typeId).get(459) ?? 0) / 1000) * Math.max(1, it.quantity), 0)
+        ).toFixed(1)
+      ),
       moduleDetails,
       missingSkills
     };
@@ -712,8 +762,8 @@ export class FittingService {
     characterId: number | null,
     options?: { skillOverrideLevel?: number | null; implantTypeIds?: number[]; priceRegionId?: number }
   ): Promise<FittingStatsDto> {
-    const shipType = this.db.get<{ type_name: string; mass: number | null; group_id: number; description: string | null }>(
-      'SELECT type_name, mass, group_id, description FROM sde_inv_types WHERE type_id = ?',
+    const shipType = this.db.get<{ type_name: string; mass: number | null; group_id: number; description: string | null; volume: number | null }>(
+      'SELECT type_name, mass, group_id, description, volume FROM sde_inv_types WHERE type_id = ?',
       [shipTypeId]
     );
     const shipDogma = this.getDogmaMap(shipTypeId);
@@ -755,6 +805,7 @@ export class FittingService {
       options?.priceRegionId ?? 10000002
     );
     if (dogmaResult) {
+      dogmaResult.volumeM3 = Math.round(shipType?.volume ?? 0);
       let bwUsed = 0;
       for (const it of items) {
         if (it.slot === 'drone' && (it.activeCount ?? 0) > 0) {
@@ -1130,6 +1181,14 @@ export class FittingService {
       alignTimeSec,
       targetingRangeKm: Number((targetingRangeM / 1000).toFixed(1)),
       maxVelocity: Math.round(maxVelocity),
+      passiveShieldRep: 0,
+      activeShieldRep: 0,
+      activeArmorRep: 0,
+      activeHullRep: 0,
+      scanResolution: Math.round(shipDogma.get(564) ?? 250),
+      warpSpeedAu: Number(((shipDogma.get(1281) ?? 1) * (shipDogma.get(600) ?? 3)).toFixed(2)),
+      volumeM3: Math.round(shipType?.volume ?? 0),
+      droneControlRangeKm: Number((20 + 5 * (skillMap[3436] ?? 0) + 3 * (skillMap[23618] ?? 0)).toFixed(1)),
       moduleDetails: [],
       missingSkills: []
     };

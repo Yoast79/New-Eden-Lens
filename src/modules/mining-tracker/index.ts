@@ -4,7 +4,7 @@ import { MiningTrackerModule } from './MiningTrackerModule';
 
 export const miningTrackerModule: ModuleDefinition = {
   id: 'mining-tracker',
-  name: 'Mining Tracker',
+  name: 'Mining',
   icon: Pickaxe,
   category: 'market',
   description: 'Personal & fleet mining ledger, ISK/hr, m³/hr, fleet payout splits, and reprocessing yield comparisons.',

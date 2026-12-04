@@ -57,6 +57,44 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+const AT_SHIP_NAMES = new Set([
+  'raven state issue',
+  'tempest tribal issue',
+  'freki',
+  'mimir',
+  'utu',
+  'adrestia',
+  'malice',
+  'vangel',
+  'cambion',
+  'etana',
+  'chremoas',
+  'moracha',
+  'whiptail',
+  'chameleon',
+  'imp',
+  'fiend',
+  'caedes',
+  'rabisu',
+  'virtuoso',
+  'victor',
+  'hydra',
+  'tiamat',
+  'raiju',
+  'laelaps',
+  'geri',
+  'bestla',
+  'shapash',
+  'cybele',
+  'sidewinder',
+  'cobra',
+  'python',
+  'skua',
+  'anhinga',
+  'herald',
+  'penitence'
+]);
+
 export class KillboardService {
   private running = false;
   private abortController: AbortController | null = null;
@@ -229,6 +267,8 @@ export class KillboardService {
     if (group.secFilter === 'lowsec' && (sysSec <= 0 || sysSec >= 0.45 || isJSpace)) return false;
     if (group.secFilter === 'nullsec' && (sysSec > 0 || isJSpace)) return false;
     if (group.secFilter === 'jspace' && !isJSpace) return false;
+    if (group.secFilter === 'highsec_lowsec' && (sysSec <= 0 || isJSpace)) return false;
+    if (group.secFilter === 'lowsec_nullsec' && (sysSec >= 0.45 || isJSpace)) return false;
 
     if (group.activityFilter === 'ganks_only' && classification !== 'GANK') return false;
     if (group.activityFilter === 'pve_losses' && !isNpc) return false;
@@ -261,7 +301,35 @@ export class KillboardService {
       if (att.ship_type_id) attackerShips.add(att.ship_type_id);
     }
 
+    const shipMatchesGroup = (shipTypeId: number, rule: KillTrackerRuleDto): boolean => {
+      if (rule.targetId === 0) return true;
+      const row = this.db.get<{ type_name: string; group_id: number; group_name: string | null }>(
+        `SELECT t.type_name, t.group_id, g.group_name
+         FROM sde_inv_types t
+         LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
+         WHERE t.type_id = ? LIMIT 1`,
+        [shipTypeId]
+      );
+      if (!row) return false;
+      if (rule.targetId === 9001) {
+        return AT_SHIP_NAMES.has(row.type_name.toLowerCase());
+      }
+      if (row.group_id === rule.targetId) return true;
+      const gName = (row.group_name ?? '').toLowerCase();
+      const target = rule.targetName.toLowerCase();
+      if (gName === target) return true;
+      if (target === 'hauler' && gName === 'industrial') return true;
+      return false;
+    };
+
     const matchesEntityRule = (rule: KillTrackerRuleDto): boolean => {
+      if (rule.matchKind === 'ship_group') {
+        const onVictim = shipMatchesGroup(km.victim.ship_type_id, rule);
+        const onAttacker = Array.from(attackerShips).some((sid) => shipMatchesGroup(sid, rule));
+        if (group.roleFilter === 'losses_only') return onVictim;
+        if (group.roleFilter === 'kills_only') return onAttacker;
+        return onVictim || onAttacker;
+      }
       if (rule.matchKind === 'ship_type' || rule.matchKind === 'structure') {
         const onVictim = km.victim.ship_type_id === rule.targetId;
         const onAttacker = attackerShips.has(rule.targetId);

@@ -855,21 +855,41 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               Load
             </button>
             {route && route.jumps.length > 0 && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const listText = (waypoints.length >= 2
-                    ? waypoints.map((w) => w.solarSystemName)
-                    : route.jumps.map((j) => j.solarSystemName)
-                  ).join(', ');
-                  await window.eveLens.clipboard.writeText(listText);
-                  setStatusMsg('Copied waypoint system list to clipboard.');
-                }}
-                className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
-              >
-                <Copy className="h-3 w-3 text-eve-accent" />
-                Copy List
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const listText = (waypoints.length >= 2
+                      ? waypoints.map((w) => w.solarSystemName)
+                      : route.jumps.map((j) => j.solarSystemName)
+                    ).join(', ');
+                    await window.eveLens.clipboard.writeText(listText);
+                    setStatusMsg('Copied waypoint plain text list to clipboard.');
+                  }}
+                  className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
+                >
+                  <Copy className="h-3 w-3 text-eve-accent" />
+                  Copy Plain Text
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const systems =
+                      waypoints.length >= 2
+                        ? waypoints.map((w) => ({ id: w.solarSystemId, name: w.solarSystemName }))
+                        : route.jumps.map((j) => ({ id: j.solarSystemId, name: j.solarSystemName }));
+                    const chatLinks = systems
+                      .map((s) => `<url=showinfo:5//${s.id}>${s.name}</url>`)
+                      .join(' -> ');
+                    await window.eveLens.clipboard.writeText(chatLinks);
+                    setStatusMsg('Copied clickable EVE chat links to clipboard.');
+                  }}
+                  className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
+                >
+                  <Copy className="h-3 w-3 text-eve-accent" />
+                  Copy Chat Links
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -881,6 +901,11 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               Push to EVE
             </button>
           </div>
+          {route && route.jumps.length > 0 && (
+            <div className="text-[10px] text-eve-muted">
+              Chat links can be pasted into an in-game EVE note or chat channel MOTD to automatically generate clickable links for the waypoints.
+            </div>
+          )}
           {statusMsg && <div className="text-[11px] text-eve-accent">{statusMsg}</div>}
         </div>
       </div>
@@ -1498,7 +1523,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
       </div>
       {/* Save / Edit Route Popup Modal */}
       {savePopupOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
@@ -1570,7 +1595,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
 
       {/* ETA Calculator Modal */}
       {etaModalOpen && route && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-eve-accent">

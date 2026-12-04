@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   ShieldAlert,
+  Pencil,
   Trash2
 } from 'lucide-react';
 import type { SolarSystemRow } from '@shared/types/esi';
@@ -71,9 +72,75 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
   }, [load]);
 
   useEffect(() => {
+    if (sysQuery.length < 2) {
+      setSysHits([]);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      const hits = await window.eveLens.sde.searchSystems(sysQuery, 8);
+      if (!cancelled) setSysHits(hits);
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [sysQuery]);
+
+  useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, []);
+
+  const [editingTimer, setEditingTimer] = useState<{
+    manualId: number;
+    name: string;
+    structureType: string;
+    solarSystemId: number;
+    solarSystemName: string;
+    timerKind: 'shield_vulnerable' | 'armor_reinforce' | 'hull_reinforce';
+    expiresInput: string;
+  } | null>(null);
+
+  const handleEditManual = (s: (typeof structures)[number]) => {
+    if (!s.manualId) return;
+    let expiresInput = '';
+    if (s.expiresAt) {
+      const d = new Date(s.expiresAt);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      expiresInput = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    setEditingTimer({
+      manualId: s.manualId,
+      name: s.name,
+      structureType: s.structureType,
+      solarSystemId: s.solarSystemId,
+      solarSystemName: s.solarSystemName,
+      timerKind:
+        s.state === 'shield_vulnerable' || s.state === 'armor_reinforce' || s.state === 'hull_reinforce'
+          ? s.state
+          : 'armor_reinforce',
+      expiresInput
+    });
+  };
+
+  const handleSaveEditManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTimer || !editingTimer.name.trim() || !editingTimer.expiresInput) return;
+    const expiresAt = Date.parse(editingTimer.expiresInput);
+    if (!Number.isFinite(expiresAt)) return;
+
+    await window.eveLens.structures.addManual({
+      name: editingTimer.name.trim(),
+      structureType: editingTimer.structureType,
+      solarSystemId: editingTimer.solarSystemId,
+      timerKind: editingTimer.timerKind,
+      expiresAt
+    });
+    await window.eveLens.structures.deleteManual(editingTimer.manualId);
+    setEditingTimer(null);
+    await load();
+  };
 
   const handleAddManual = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -361,11 +428,7 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
               <input
                 type="text"
                 value={sysQuery}
-                onChange={async (e) => {
-                  const q = e.target.value;
-                  setSysQuery(q);
-                  setSysHits(q.length >= 2 ? await window.eveLens.sde.searchSystems(q, 8) : []);
-                }}
+                onChange={(e) => setSysQuery(e.target.value)}
                 placeholder="System name..."
                 className="w-36 border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text"
               />
@@ -469,13 +532,24 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
                               Set Dest
                             </button>
                             {s.manualId && (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(s.manualId!)}
-                                className="border border-eve-border p-1 text-eve-muted hover:text-eve-danger"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditManual(s)}
+                                  className="border border-eve-border p-1 text-eve-muted hover:text-eve-accent"
+                                  title="Edit timer"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(s.manualId!)}
+                                  className="border border-eve-border p-1 text-eve-muted hover:text-eve-danger"
+                                  title="Delete timer"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </>
                             )}
                           </div>
                         </td>
@@ -487,6 +561,93 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
             </div>
           </div>
         </>
+      )}
+
+      {editingTimer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={(e) => void handleSaveEditManual(e)}
+            className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-eve-border pb-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
+                Edit Custom Timer ({editingTimer.solarSystemName})
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingTimer(null)}
+                className="text-xs text-eve-muted hover:text-eve-text"
+              >
+                ×
+              </button>
+            </div>
+            <div className="space-y-2 text-xs">
+              <label className="block space-y-1">
+                <span className="text-[10px] uppercase text-eve-muted">Structure Name</span>
+                <input
+                  type="text"
+                  value={editingTimer.name}
+                  onChange={(e) => setEditingTimer({ ...editingTimer, name: e.target.value })}
+                  className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+                  required
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-1">
+                  <span className="text-[10px] uppercase text-eve-muted">Structure Type</span>
+                  <input
+                    type="text"
+                    value={editingTimer.structureType}
+                    onChange={(e) => setEditingTimer({ ...editingTimer, structureType: e.target.value })}
+                    className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[10px] uppercase text-eve-muted">Timer State</span>
+                  <select
+                    value={editingTimer.timerKind}
+                    onChange={(e) =>
+                      setEditingTimer({
+                        ...editingTimer,
+                        timerKind: e.target.value as 'shield_vulnerable' | 'armor_reinforce' | 'hull_reinforce'
+                      })
+                    }
+                    className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+                  >
+                    <option value="shield_vulnerable">Shield Vulnerable</option>
+                    <option value="armor_reinforce">Armor Reinforce</option>
+                    <option value="hull_reinforce">Hull Reinforce</option>
+                  </select>
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-[10px] uppercase text-eve-muted">Expires At</span>
+                <input
+                  type="datetime-local"
+                  value={editingTimer.expiresInput}
+                  onChange={(e) => setEditingTimer({ ...editingTimer, expiresInput: e.target.value })}
+                  className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+                  required
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingTimer(null)}
+                className="border border-eve-border px-3 py-1 text-xs text-eve-muted hover:text-eve-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       <ConfirmModal

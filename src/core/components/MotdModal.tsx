@@ -34,7 +34,7 @@ export function MotdModal() {
   if (!motd) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
         <div className="flex items-center gap-2 border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
           <Megaphone className="h-4 w-4" />

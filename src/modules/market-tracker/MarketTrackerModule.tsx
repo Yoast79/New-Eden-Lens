@@ -56,11 +56,34 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   const [journalFilter, setJournalFilter] = useState('');
 
   const [regionId, setRegionId] = useState<number>(TRADE_HUBS[0].regionId);
-  const [searchQuery, setSearchQuery] = useState('PLEX');
+  const [searchQuery, setSearchQuery] = useState('');
   const [searchHits, setSearchHits] = useState<InvTypeRow[]>([]);
+
+  useEffect(() => {
+    if (searchQuery.length < 2) {
+      setSearchHits([]);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      const hits = await window.eveLens.sde.searchTypes(searchQuery, 30);
+      if (!cancelled) setSearchHits(hits.filter((i) => i.marketGroupId !== null).slice(0, 12));
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [searchQuery]);
   const [selectedItem, setSelectedItem] = useState<InvTypeRow | null>(null);
   const [quote, setQuote] = useState<MarketQuote | null>(null);
   const [history, setHistory] = useState<MarketHistoryPoint[]>([]);
+  const [trackedItems, setTrackedItems] = useState<InvTypeRow[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('eveLens:trackedMarketItems') || '[]');
+    } catch {
+      return [];
+    }
+  });
 
   const [investments, setInvestments] = useState<MarketInvestmentRow[]>([]);
   const [buyQty, setBuyQty] = useState('10');
@@ -210,6 +233,24 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
       setQuote(q[selectedItem.typeId] ?? null);
     });
   }, [regionId, selectedItem]);
+
+  const handleTrackItem = () => {
+    if (!selectedItem) return;
+    setTrackedItems((prev) => {
+      if (prev.some((i) => i.typeId === selectedItem.typeId)) return prev;
+      const next = [...prev, selectedItem];
+      localStorage.setItem('eveLens:trackedMarketItems', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleRemoveTrackedItem = (typeId: number) => {
+    setTrackedItems((prev) => {
+      const next = prev.filter((i) => i.typeId !== typeId);
+      localStorage.setItem('eveLens:trackedMarketItems', JSON.stringify(next));
+      return next;
+    });
+  };
 
   const handleAddInvestment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -649,17 +690,8 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
             <input
               type="text"
               value={searchQuery}
-              onChange={async (e) => {
-                const q = e.target.value;
-                setSearchQuery(q);
-                if (q.length >= 2) {
-                  const hits = await window.eveLens.sde.searchTypes(q, 30);
-                  setSearchHits(hits.filter((i) => i.marketGroupId !== null).slice(0, 12));
-                } else {
-                  setSearchHits([]);
-                }
-              }}
-              placeholder="Search tradable item in SDE..."
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search for an item"
               className="w-72 border border-eve-border bg-eve-bg py-1 pl-8 pr-3 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
             />
             {searchHits.length > 0 && (
@@ -698,9 +730,9 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
         </div>
       </div>
 
-      {/* Chart + Add Investment */}
+      {/* Chart + Detailed Info + Add Investment */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <div className="photon-panel flex h-72 flex-col p-3 lg:col-span-8">
+        <div className="photon-panel flex h-72 flex-col p-3 lg:col-span-6">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider">
             <span>
               {selectedItem ? `${selectedItem.typeName} - 60d Market History` : 'Select an Item to View Price History'}
@@ -778,7 +810,71 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
           </div>
         </div>
 
-        <form onSubmit={(e) => void handleAddInvestment(e)} className="photon-panel flex flex-col justify-between gap-2 p-3 lg:col-span-4">
+        <div className="photon-panel flex h-72 flex-col justify-between p-3 lg:col-span-3">
+          <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider">
+            Market Details
+          </div>
+          {!selectedItem ? (
+            <div className="flex flex-1 items-center justify-center text-center text-xs text-eve-muted">
+              Select an item to view buy/sell orders, spread, and velocity.
+            </div>
+          ) : (
+            (() => {
+              const buy = quote?.buyMax ?? 0;
+              const sell = quote?.sellMin ?? 0;
+              const spread = sell > 0 && buy > 0 ? sell - buy : 0;
+              const spreadPct = buy > 0 && sell > 0 ? (spread / buy) * 100 : 0;
+              const avg7 =
+                history.length > 0
+                  ? Math.round(history.slice(-7).reduce((s, h) => s + h.volume, 0) / Math.min(7, history.length))
+                  : 0;
+              const avg30 =
+                history.length > 0
+                  ? Math.round(history.slice(-30).reduce((s, h) => s + h.volume, 0) / Math.min(30, history.length))
+                  : 0;
+              const low60 = history.length > 0 ? Math.min(...history.map((h) => h.lowest)) : 0;
+              const high60 = history.length > 0 ? Math.max(...history.map((h) => h.highest)) : 0;
+              return (
+                <div className="flex flex-1 flex-col justify-between py-1 text-xs">
+                  <div className="flex items-center justify-between border-b border-eve-border/40 pb-1">
+                    <span className="text-eve-muted">Best Buy Order</span>
+                    <span className="num-mono font-semibold text-eve-text">{buy > 0 ? formatIsk(buy) : '-'}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-b border-eve-border/40 pb-1">
+                    <span className="text-eve-muted">Best Sell Order</span>
+                    <span className="num-mono font-semibold text-eve-accent">{sell > 0 ? formatIsk(sell) : '-'}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-b border-eve-border/40 pb-1">
+                    <span className="text-eve-muted">Spread / Margin</span>
+                    <span className="num-mono text-emerald-300">
+                      {spread > 0 ? `${formatIsk(spread)} (${spreadPct.toFixed(1)}%)` : '-'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-b border-eve-border/40 pb-1">
+                    <span className="text-eve-muted">Latest Velocity</span>
+                    <span className="num-mono text-eve-text">
+                      {latestVelocity ? `${latestVelocity.volume.toLocaleString()} / day` : '-'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-b border-eve-border/40 pb-1">
+                    <span className="text-eve-muted">7d / 30d Avg Vol</span>
+                    <span className="num-mono text-eve-text">
+                      {history.length > 0 ? `${avg7.toLocaleString()} / ${avg30.toLocaleString()}` : '-'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-eve-muted">60d Low / High</span>
+                    <span className="num-mono text-eve-muted">
+                      {history.length > 0 ? `${formatIsk(low60)} / ${formatIsk(high60)}` : '-'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()
+          )}
+        </div>
+
+        <form onSubmit={(e) => void handleAddInvestment(e)} className="photon-panel flex flex-col justify-between gap-2 p-3 lg:col-span-3">
           <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider">
             Log Personal Investment
           </div>
@@ -823,19 +919,32 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
               />
             </label>
           </div>
-          <button
-            type="submit"
-            disabled={!selectedItem}
-            className="inline-flex items-center justify-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted py-1.5 text-xs font-semibold uppercase tracking-wider text-eve-accent disabled:opacity-40"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Track {selectedItem?.typeName ?? 'Item'}
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={!selectedItem}
+              onClick={handleTrackItem}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 border border-eve-border bg-eve-bg py-1.5 text-xs font-semibold uppercase tracking-wider text-eve-text hover:border-eve-accent/60 hover:text-eve-accent disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Track Item
+            </button>
+            <button
+              type="submit"
+              disabled={!selectedItem || !(Number(buyQty) > 0) || !(Number(buyPrice) > 0)}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted py-1.5 text-xs font-semibold uppercase tracking-wider text-eve-accent disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Track Investment
+            </button>
+          </div>
         </form>
       </div>
 
-      {/* Investments Table */}
-      <div className="photon-panel flex min-h-0 flex-1 flex-col">
+      {/* Investments + Bookmarks */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
+        {/* Investments Table */}
+        <div className="photon-panel flex min-h-0 flex-col lg:col-span-8">
         <div className="photon-header px-3 py-2 text-xs font-semibold uppercase tracking-wider">
           Tracked Investments ({investments.length})
         </div>
@@ -857,15 +966,27 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                 return (
                   <tr key={inv.id} className="hover:bg-eve-elevated/50">
                     <td className="px-3 py-2">
-                      <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void selectType({
+                            typeId: inv.typeId,
+                            typeName: inv.typeName,
+                            groupId: 0,
+                            marketGroupId: 1
+                          } as InvTypeRow)
+                        }
+                        className="flex items-center gap-2 text-left hover:text-eve-accent"
+                        title="View chart and market details"
+                      >
                         <EveIcon path={`types/${inv.typeId}/icon?size=64`} size={22} alt={inv.typeName} />
-                        <span className="font-medium text-eve-text">{inv.typeName}</span>
+                        <span className="font-medium text-eve-text hover:text-eve-accent">{inv.typeName}</span>
                         {inv.status === 'SOLD' && (
                           <span className="border border-eve-success/50 px-1 text-[10px] text-eve-success">
                             SOLD
                           </span>
                         )}
-                      </div>
+                      </button>
                     </td>
                     <td className="num-mono px-3 py-2 text-right">{inv.quantity.toLocaleString()}</td>
                     <td className="num-mono px-3 py-2 text-right text-eve-muted">
@@ -913,6 +1034,46 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
               })}
             </tbody>
           </table>
+        </div>
+      </div>
+
+        {/* Bookmarked Items Frame */}
+        <div className="photon-panel flex min-h-0 flex-col lg:col-span-4">
+          <div className="photon-header px-3 py-2 text-xs font-semibold uppercase tracking-wider">
+            Bookmarked Items ({trackedItems.length})
+          </div>
+          <div className="flex-1 overflow-auto divide-y divide-eve-border/50">
+            {trackedItems.length === 0 ? (
+              <div className="flex h-full items-center justify-center p-4 text-center text-xs text-eve-muted">
+                Select an item and click &quot;Track Item&quot; to bookmark it here for quick reference.
+              </div>
+            ) : (
+              trackedItems.map((item) => (
+                <div
+                  key={item.typeId}
+                  className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs hover:bg-eve-elevated/50"
+                >
+                  <button
+                    type="button"
+                    onClick={() => void selectType(item)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-eve-accent"
+                    title="View chart and market details"
+                  >
+                    <EveIcon path={`types/${item.typeId}/icon?size=64`} size={20} alt={item.typeName} />
+                    <span className="truncate font-medium text-eve-text hover:text-eve-accent">{item.typeName}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveTrackedItem(item.typeId)}
+                    className="shrink-0 border border-eve-border p-1 text-eve-muted hover:text-eve-danger"
+                    title="Remove bookmark"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
       <ConfirmModal

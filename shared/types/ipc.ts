@@ -307,6 +307,12 @@ export interface ElectronBridgeApi {
       notes?: string;
     }) => Promise<FleetCompositionDto[]>;
     removeMember: (memberId: number) => Promise<FleetCompositionDto[]>;
+    update: (id: number, name: string, description: string) => Promise<FleetCompositionDto[]>;
+    duplicate: (id: number) => Promise<FleetCompositionDto[]>;
+    updateMember: (
+      memberId: number,
+      input: { roleLabel: string; quantity: number; notes: string; fitName?: string }
+    ) => Promise<FleetCompositionDto[]>;
   };
   assets: {
     list: (characterId: number | null, includeCorp?: boolean) => Promise<AssetItemDto[]>;
@@ -425,6 +431,30 @@ export interface ElectronBridgeApi {
   };
   mining: {
     syncLedger: (characterId: number, regionId: number) => Promise<MiningLedgerSummaryDto>;
+    getLiveStatus: () => Promise<{
+      running: boolean;
+      logDir: string;
+      startedAt: number | null;
+      regionId: number;
+      totalUnits: number;
+      totalVolumeM3: number;
+      totalRawIsk: number;
+      totalCompressedIsk: number;
+      ores: Array<{
+        typeId: number | null;
+        typeName: string;
+        quantity: number;
+        volumeM3: number;
+        rawValueIsk: number;
+        compressedValueIsk: number;
+        lastUpdatedAt: number;
+      }>;
+    }>;
+    startLogWatcher: (customDir?: string, regionId?: number) => Promise<any>;
+    stopLogWatcher: () => Promise<any>;
+    clearLive: () => Promise<any>;
+    pickLogDir: () => Promise<string | null>;
+    onLiveUpdate: (cb: (status: any) => void) => () => void;
   };
   industry: {
     searchBlueprints: (query: string, limit?: number) => Promise<BlueprintSearchItemDto[]>;

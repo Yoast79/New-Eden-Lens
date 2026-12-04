@@ -250,7 +250,8 @@ export class IntelTrackerService {
       return nLower.length > 0 && lowerMsg.includes(nLower);
     });
 
-    const systemMatch = this.detectSystemInText(message);
+    const systemMatches = this.detectSystemsInText(message);
+    const systemMatch = systemMatches[0] ?? null;
     const jumpCache = new Map<number, number | null>();
     const getJumpsFrom = (fromId: number | null | undefined): number | null => {
       if (!systemMatch || !fromId) return null;
@@ -371,6 +372,11 @@ export class IntelTrackerService {
       systemName: systemMatch?.solarSystemName ?? null,
       solarSystemId: systemMatch?.solarSystemId ?? null,
       jumpsAway: primaryJumpsAway,
+      detectedSystems: systemMatches.map((s) => ({
+        solarSystemId: s.solarSystemId,
+        solarSystemName: s.solarSystemName,
+        jumpsAway: this.activeSystemId ? this.computeJumpDistance(this.activeSystemId, s.solarSystemId) : null
+      })),
       matchedWatches,
       matchedSetupIds,
       matchedSetupNames,
@@ -398,18 +404,31 @@ export class IntelTrackerService {
     }
   }
 
-  private detectSystemInText(text: string): { solarSystemId: number; solarSystemName: string } | null {
-    const tokens = text.split(/[\s,;()[\]]+/).filter((t) => t.length >= 3);
-    for (const tok of tokens) {
-      const row = this.db.get<{ solar_system_id: number; solar_system_name: string }>(
-        'SELECT solar_system_id, solar_system_name FROM sde_solar_systems WHERE LOWER(solar_system_name) = LOWER(?) LIMIT 1',
-        [tok]
-      );
-      if (row) {
-        return { solarSystemId: row.solar_system_id, solarSystemName: row.solar_system_name };
+  private detectSystemsInText(text: string): Array<{ solarSystemId: number; solarSystemName: string }> {
+    const tokens = text
+      .split(/[\s,;()[\]<>!?.:"'*]+/)
+      .map((t) => t.replace(/^[-]+|[-]+$/g, '').trim())
+      .filter((t) => t.length >= 2);
+    const candidates: string[] = [...tokens];
+    for (let i = 0; i < tokens.length - 1; i++) {
+      candidates.push(`${tokens[i]} ${tokens[i + 1]}`);
+      if (i < tokens.length - 2) {
+        candidates.push(`${tokens[i]} ${tokens[i + 1]} ${tokens[i + 2]}`);
       }
     }
-    return null;
+    const found: Array<{ solarSystemId: number; solarSystemName: string }> = [];
+    const seenIds = new Set<number>();
+    for (const cand of candidates) {
+      const row = this.db.get<{ solar_system_id: number; solar_system_name: string }>(
+        'SELECT solar_system_id, solar_system_name FROM sde_solar_systems WHERE LOWER(solar_system_name) = LOWER(?) LIMIT 1',
+        [cand]
+      );
+      if (row && !seenIds.has(row.solar_system_id)) {
+        seenIds.add(row.solar_system_id);
+        found.push({ solarSystemId: row.solar_system_id, solarSystemName: row.solar_system_name });
+      }
+    }
+    return found;
   }
 
   private computeJumpDistance(fromId: number, toId: number): number | null {

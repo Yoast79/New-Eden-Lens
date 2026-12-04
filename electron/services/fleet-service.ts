@@ -68,6 +68,49 @@ export class FleetService {
     return this.listFleets();
   }
 
+  updateFleet(id: number, name: string, description: string): FleetCompositionDto[] {
+    this.db.run('UPDATE fleet_compositions SET name = ?, description = ? WHERE id = ?', [
+      name.trim() || 'New Fleet Doctrine',
+      description.trim(),
+      id
+    ]);
+    return this.listFleets();
+  }
+
+  duplicateFleet(id: number): FleetCompositionDto[] {
+    const orig = this.db.get<{ id: number; name: string; description: string }>(
+      'SELECT id, name, description FROM fleet_compositions WHERE id = ?',
+      [id]
+    );
+    if (!orig) return this.listFleets();
+    this.db.run('INSERT INTO fleet_compositions (name, description, created_at) VALUES (?, ?, ?)', [
+      `${orig.name} (copy)`,
+      orig.description,
+      Date.now()
+    ]);
+    const inserted = this.db.get<{ id: number }>('SELECT last_insert_rowid() AS id');
+    const newId = inserted?.id;
+    if (!newId) return this.listFleets();
+    const members = this.db.all<{
+      fitting_id: number | null;
+      ship_type_id: number;
+      fit_name: string;
+      role_label: string;
+      quantity: number;
+      notes: string;
+    }>('SELECT fitting_id, ship_type_id, fit_name, role_label, quantity, notes FROM fleet_members WHERE fleet_id = ?', [
+      id
+    ]);
+    for (const m of members) {
+      this.db.run(
+        `INSERT INTO fleet_members (fleet_id, fitting_id, ship_type_id, fit_name, role_label, quantity, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [newId, m.fitting_id, m.ship_type_id, m.fit_name, m.role_label, m.quantity, m.notes]
+      );
+    }
+    return this.listFleets();
+  }
+
   addMember(input: {
     fleetId: number;
     fittingId?: number | null;
@@ -95,6 +138,19 @@ export class FleetService {
 
   removeMember(memberId: number): FleetCompositionDto[] {
     this.db.run('DELETE FROM fleet_members WHERE id = ?', [memberId]);
+    return this.listFleets();
+  }
+
+  updateMember(
+    memberId: number,
+    input: { roleLabel: string; quantity: number; notes: string; fitName?: string }
+  ): FleetCompositionDto[] {
+    this.db.run(
+      `UPDATE fleet_members
+       SET role_label = ?, quantity = ?, notes = ?, fit_name = COALESCE(?, fit_name)
+       WHERE id = ?`,
+      [input.roleLabel, Math.max(1, input.quantity), input.notes ?? '', input.fitName?.trim() ?? null, memberId]
+    );
     return this.listFleets();
   }
 }

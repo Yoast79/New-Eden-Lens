@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Award, Coins, FileText, LineChart, PackageCheck, ShoppingBag, Truck } from 'lucide-react';
+import { Award, FileText, LineChart, PackageCheck, ShoppingBag, Truck } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import { ItemEvaluatorModule } from '@/modules/item-evaluator/ItemEvaluatorModule';
 import { LpConversionModule } from '@/modules/lp-conversion/LpConversionModule';
 import { MarketTrackerModule } from './MarketTrackerModule';
-import { HaulingCalculatorTab, PlexConverterTab } from './PlexAndHaulingTabs';
+import { HaulingCalculatorTab } from './PlexAndHaulingTabs';
 
-type MarketHubTab = 'appraisal' | 'market' | 'orders' | 'contracts' | 'lp' | 'plex' | 'hauling';
+type MarketHubTab = 'appraisal' | 'market' | 'orders' | 'contracts' | 'lp' | 'hauling';
 
 export function MarketHubModule(props: ModuleProps) {
   const [tab, setTab] = useState<MarketHubTab>('appraisal');
@@ -82,18 +82,6 @@ export function MarketHubModule(props: ModuleProps) {
         </button>
         <button
           type="button"
-          onClick={() => setTab('plex')}
-          className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
-            tab === 'plex'
-              ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-              : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
-          }`}
-        >
-          <Coins className="h-3.5 w-3.5" />
-          PLEX Converter
-        </button>
-        <button
-          type="button"
           onClick={() => setTab('hauling')}
           className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
             tab === 'hauling'
@@ -112,7 +100,6 @@ export function MarketHubModule(props: ModuleProps) {
           <MarketTrackerModule {...props} forcedTab={tab} />
         )}
         {tab === 'lp' && <LpConversionModule {...props} />}
-        {tab === 'plex' && <PlexConverterTab />}
         {tab === 'hauling' && <HaulingCalculatorTab />}
       </div>
     </div>

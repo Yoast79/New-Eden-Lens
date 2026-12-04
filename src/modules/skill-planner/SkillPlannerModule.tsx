@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ClipboardPaste, Clock, Cpu, GraduationCap, Search, Syringe } from 'lucide-react';
+import { ClipboardCopy, ClipboardPaste, Clock, Cpu, GraduationCap, Search, Syringe } from 'lucide-react';
 import type { InvTypeRow } from '@shared/types/esi';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import type { ModuleProps } from '@shared/types/module';
@@ -40,6 +40,16 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
     willpower: 21
   });
   const [loading, setLoading] = useState(false);
+  const [lastSource, setLastSource] = useState<
+    { kind: 'eft'; raw: string } | { kind: 'type'; typeId: number; level?: number } | null
+  >(() => {
+    try {
+      const saved = localStorage.getItem('eveLens:skillPlannerLast');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [sortBy, setSortBy] = useState<'skillName' | 'rank' | 'currentSp' | 'missingSp'>('missingSp');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
 
@@ -82,6 +92,13 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
     async (raw: string) => {
       const parsed = parseEveClipboard(raw);
       if (parsed.format !== 'eft') return;
+      const src = { kind: 'eft' as const, raw };
+      setLastSource(src);
+      try {
+        localStorage.setItem('eveLens:skillPlannerLast', JSON.stringify(src));
+      } catch {
+        // ignore storage quota
+      }
       setLoading(true);
       try {
         const names = [parsed.shipName, ...parsed.lines.map((l) => l.name), ...parsed.lines.map((l) => l.charge ?? '').filter(Boolean)];
@@ -91,7 +108,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
           setNodes([]);
           return;
         }
-        const resolved = await window.eveLens.skills.resolveRequirements(targets, activeCharacterId);
+        const resolved = await window.eveLens.skills.resolveRequirements(targets, targetCharId);
         setNodes(resolved);
       } finally {
         setLoading(false);
@@ -99,6 +116,20 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
     },
     [targetCharId]
   );
+
+  useEffect(() => {
+    if (!lastSource) return;
+    if (lastSource.kind === 'eft') {
+      setEftText(lastSource.raw);
+      void analyzeEft(lastSource.raw);
+    } else {
+      setLoading(true);
+      void window.eveLens.skills
+        .resolveRequirements([{ typeId: lastSource.typeId, targetLevel: lastSource.level }], targetCharId)
+        .then(setNodes)
+        .finally(() => setLoading(false));
+    }
+  }, [targetCharId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (incomingClipboard && incomingClipboard.format === 'eft') {
@@ -371,6 +402,44 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
           <span className="text-xs font-semibold uppercase tracking-wider">
             Required Skills Tree ({nodes.length})
           </span>
+          {nodes.length > 0 && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const lines: string[] = [];
+                  for (const n of nodes) {
+                    for (let lvl = n.trainedLevel + 1; lvl <= n.requiredLevel; lvl++) {
+                      lines.push(`${n.skillName} ${lvl}`);
+                    }
+                  }
+                  if (lines.length === 0) {
+                    for (const n of nodes) {
+                      lines.push(`${n.skillName} ${n.requiredLevel}`);
+                    }
+                  }
+                  await window.eveLens.clipboard.writeText(lines.join('\n'));
+                }}
+                className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                title="Copy missing skills in EVE Skill Queue clipboard format"
+              >
+                <ClipboardCopy className="h-3 w-3" />
+                Copy Skill Plan
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNodes([]);
+                  setEftText('');
+                  setLastSource(null);
+                  localStorage.removeItem('eveLens:skillPlannerLast');
+                }}
+                className="border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-muted hover:border-rose-400 hover:text-rose-300"
+              >
+                Clear Tree
+              </button>
+            </div>
+          )}
         </div>
         <div className="flex-1 overflow-auto">
           {nodes.length === 0 ? (

@@ -2237,7 +2237,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                 onClick={() => void handleAutopilot(selectedSystem, true)}
                 className="flex-1 border border-eve-accent/60 bg-eve-accent-muted py-1.5 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
               >
-                Set Dest
+                Set Destination
               </button>
               <button
                 type="button"
@@ -2290,7 +2290,21 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                     };
                     return (
                       <div key={st.id} className="border border-eve-border bg-eve-bg/60 p-1.5 text-[10px]">
-                        <div className="font-semibold text-eve-text">{st.name}</div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-semibold text-eve-text">{st.name}</div>
+                          {activeCharacterId && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, st.id, true, false)
+                              }
+                              className="shrink-0 border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[9px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                              title={`Set in-game autopilot destination to ${st.name}`}
+                            >
+                              Set Dest
+                            </button>
+                          )}
+                        </div>
                         <div className="mt-1 flex flex-wrap gap-1">
                           {(Array.isArray(st.services) ? st.services : [])
                             .filter((sv) => svcLabels[sv])

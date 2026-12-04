@@ -206,8 +206,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const [stripConfirmOpen, setStripConfirmOpen] = useState(false);
   const [hullSubTab, setHullSubTab] = useState<'new' | 'saved'>('new');
   const [compareOpen, setCompareOpen] = useState(false);
-  const [compareTarget, setCompareTarget] = useState<string>('');
-  const [compareStats, setCompareStats] = useState<FittingStatsDto | null>(null);
+  const [compareTabStats, setCompareTabStats] = useState<Array<{ tabId: string; fitName: string; stats: FittingStatsDto }>>([]);
   const [bonusOpen, setBonusOpen] = useState(false);
 
   // Keep active tab synced in fitTabs & localStorage
@@ -273,43 +272,33 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   };
 
   useEffect(() => {
-    if (!compareOpen || !compareTarget) {
-      setCompareStats(null);
+    if (!compareOpen) {
+      setCompareTabStats([]);
       return;
     }
-    let shipId: number | null = null;
-    let cmpItems: FittingSlotItem[] = [];
-    if (compareTarget.startsWith('tab:')) {
-      const tid = compareTarget.slice(4);
-      const t = fitTabs.find((x) => x.id === tid);
-      if (t) {
-        shipId = t.shipTypeId;
-        cmpItems = t.items;
-      }
-    } else if (compareTarget.startsWith('saved:')) {
-      const sid = Number(compareTarget.slice(6));
-      const f = savedFits.find((x) => x.id === sid);
-      if (f) {
-        shipId = f.shipTypeId;
-        cmpItems = f.items;
-      }
+    const validTabs = fitTabs.filter((t) => t.shipTypeId > 0);
+    if (validTabs.length < 2) {
+      setCompareTabStats([]);
+      return;
     }
-    if (!shipId) return;
     let cancelled = false;
-    const override = skillMode === 'character' ? null : Number(skillMode);
-    void window.eveLens.fitting
-      .simulate(shipId, cmpItems, activeCharacterId, {
-        skillOverrideLevel: override,
-        implantTypeIds: simImplants.map((i) => i.typeId),
-        priceRegionId
+    void Promise.all(
+      validTabs.map(async (t) => {
+        const override = t.skillMode === 'character' ? null : Number(t.skillMode);
+        const s = await window.eveLens.fitting.simulate(t.shipTypeId, t.items, activeCharacterId, {
+          skillOverrideLevel: override,
+          implantTypeIds: simImplants.map((i) => i.typeId),
+          priceRegionId
+        });
+        return { tabId: t.id, fitName: t.fitName, stats: s };
       })
-      .then((res) => {
-        if (!cancelled) setCompareStats(res);
-      });
+    ).then((results) => {
+      if (!cancelled) setCompareTabStats(results);
+    });
     return () => {
       cancelled = true;
     };
-  }, [compareOpen, compareTarget, fitTabs, savedFits, activeCharacterId, skillMode, simImplants, priceRegionId]);
+  }, [compareOpen, fitTabs, activeCharacterId, simImplants, priceRegionId]);
   const [chargePickerTarget, setChargePickerTarget] = useState<{
     slot: FittingSlotItem['slot'];
     indexInSlot: number;
@@ -1275,6 +1264,18 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
           </button>
           <button
             type="button"
+            onClick={() => {
+              const eft = exportEftText();
+              window.dispatchEvent(new CustomEvent('eveLens:sendToSkillPlanner', { detail: eft }));
+            }}
+            className="inline-flex items-center gap-1 border border-sky-500/50 bg-sky-500/15 px-2 py-1 font-semibold text-sky-300 hover:border-sky-400"
+            title="Send current fit to Skill Planner"
+          >
+            <BookOpen className="h-3 w-3" />
+            Send to Skill Planner
+          </button>
+          <button
+            type="button"
             onClick={() => setBuyAllOpen(true)}
             className="inline-flex items-center gap-1 border border-emerald-500/50 bg-emerald-500/15 px-2 py-1 font-semibold text-emerald-300 hover:border-emerald-400"
           >
@@ -1324,7 +1325,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         </div>
       </div>
 
-      {statusMsg && (
+      {false && statusMsg && (
         <div className="flex items-center justify-between border border-eve-accent/40 bg-eve-accent-muted/30 px-3 py-1 text-[11px] text-eve-accent">
           <span>{statusMsg}</span>
           <button type="button" onClick={() => setStatusMsg(null)} className="underline">
@@ -2434,6 +2435,12 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   <span>Total EHP</span>
                   <span className="num-mono">{((stats?.ehp ?? 0) / 1000).toFixed(2)}k ehp</span>
                 </div>
+                <div className="space-y-0.5 border-t border-eve-border/50 pt-1 text-[11px]">
+                  <StatRow label="Passive Shield" value={`${stats?.passiveShieldRep ?? 0} HP/s`} />
+                  <StatRow label="Active Shield" value={`${stats?.activeShieldRep ?? 0} HP/s`} />
+                  <StatRow label="Active Armor" value={`${stats?.activeArmorRep ?? 0} HP/s`} />
+                  <StatRow label="Active Hull" value={`${stats?.activeHullRep ?? 0} HP/s`} />
+                </div>
               </div>
             </StatSection>
 
@@ -2448,8 +2455,12 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             <StatSection title="Targeting & Navigation">
               <div className="space-y-1 text-[11px]">
                 <StatRow label="Targeting" value={`${stats?.targetingRangeKm ?? 0} km`} />
+                <StatRow label="Scan Resolution" value={`${stats?.scanResolution ?? 0} mm`} />
+                <StatRow label="Drone Range" value={`${stats?.droneControlRangeKm ?? 0} km`} />
                 <StatRow label="Max Velocity" value={`${stats?.maxVelocity ?? 0} m/s`} />
                 <StatRow label="Align Time" value={`${stats?.alignTimeSec ?? 0} s`} />
+                <StatRow label="Warp Speed" value={`${stats?.warpSpeedAu ?? 0} AU/s`} />
+                <StatRow label="Volume" value={`${(stats?.volumeM3 ?? 0).toLocaleString()} m3`} />
               </div>
             </StatSection>
           </div>
@@ -2485,7 +2496,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Confirm Ship / Saved Fit Switch Modal */}
       {pendingShipSelect && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
@@ -2525,8 +2536,8 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Compare Fittings Modal */}
       {compareOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="photon-panel w-full max-w-2xl space-y-3 p-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="photon-panel w-full max-w-5xl space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
                 Compare Fittings
@@ -2536,88 +2547,60 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
               </button>
             </div>
 
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-eve-muted">Compare against:</span>
-              <select
-                value={compareTarget}
-                onChange={(e) => setCompareTarget(e.target.value)}
-                className="flex-1 border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
-              >
-                <option value="">-- Select an open tab or saved fitting --</option>
-                {fitTabs.filter((t) => t.id !== activeTabId).length > 0 && (
-                  <optgroup label="Open Fitting Tabs">
-                    {fitTabs
-                      .filter((t) => t.id !== activeTabId)
-                      .map((t) => (
-                        <option key={t.id} value={`tab:${t.id}`}>
-                          Tab: {t.fitName}
-                        </option>
-                      ))}
-                  </optgroup>
-                )}
-                {savedFits.length > 0 && (
-                  <optgroup label="Saved Fittings">
-                    {savedFits.map((sf) => (
-                      <option key={sf.id} value={`saved:${sf.id}`}>
-                        {sf.name} ({sf.shipName})
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </div>
-
-            {stats && compareStats ? (
-              <div className="max-h-96 overflow-y-auto border border-eve-border bg-eve-bg/50 text-xs">
-                <div className="grid grid-cols-4 border-b border-eve-border bg-eve-panel px-3 py-2 font-semibold text-eve-text">
-                  <span>Stat</span>
-                  <span className="text-right text-sky-300">{fitName}</span>
-                  <span className="text-right text-amber-300">
-                    {compareTarget.startsWith('tab:')
-                      ? fitTabs.find((t) => t.id === compareTarget.slice(4))?.fitName ?? compareStats.shipName
-                      : savedFits.find((f) => f.id === Number(compareTarget.slice(6)))?.name ?? compareStats.shipName}
-                  </span>
-                  <span className="text-right text-eve-muted">Delta</span>
-                </div>
-                {(
-                  [
-                    ['Total DPS', stats.dps, compareStats.dps, 'dps', true],
-                    ['Weapon DPS', stats.weaponDps, compareStats.weaponDps, 'dps', true],
-                    ['Drone DPS', stats.droneDps, compareStats.droneDps, 'dps', true],
-                    ['Volley', stats.volley, compareStats.volley, 'dmg', true],
-                    ['Total EHP', stats.ehp, compareStats.ehp, 'ehp', true],
-                    ['Shield EHP', stats.shieldHp, compareStats.shieldHp, 'ehp', true],
-                    ['Armor EHP', stats.armorHp, compareStats.armorHp, 'ehp', true],
-                    ['CPU Used', stats.cpuUsed, compareStats.cpuUsed, 'tf', false],
-                    ['PG Used', stats.pgUsed, compareStats.pgUsed, 'MW', false],
-                    ['Cap Capacity', stats.capCapacity, compareStats.capCapacity, 'GJ', true],
-                    ['Max Velocity', stats.maxVelocity, compareStats.maxVelocity, 'm/s', true],
-                    ['Align Time', stats.alignTimeSec, compareStats.alignTimeSec, 's', false],
-                    ['Est. Value', stats.estimatedValue, compareStats.estimatedValue, 'ISK', false]
-                  ] as Array<[string, number, number, string, boolean]>
-                ).map(([label, a, b, unit, higherBetter]) => {
-                  const diff = Number((a - b).toFixed(1));
-                  const good = diff === 0 ? null : higherBetter ? diff > 0 : diff < 0;
-                  const fmtVal = (v: number) => (unit === 'ISK' ? formatIsk(v, true) : `${v.toLocaleString()} ${unit}`);
-                  return (
-                    <div key={label} className="grid grid-cols-4 border-b border-eve-border/30 px-3 py-1.5">
-                      <span className="text-eve-muted">{label}</span>
-                      <span className="num-mono text-right text-eve-text">{fmtVal(a)}</span>
-                      <span className="num-mono text-right text-eve-text">{fmtVal(b)}</span>
-                      <span
-                        className={`num-mono text-right font-semibold ${
-                          good === null ? 'text-eve-muted' : good ? 'text-emerald-400' : 'text-red-400'
-                        }`}
-                      >
-                        {diff > 0 ? `+${fmtVal(diff)}` : fmtVal(diff)}
-                      </span>
-                    </div>
-                  );
-                })}
+            {compareTabStats.length < 2 ? (
+              <div className="py-10 text-center text-xs text-eve-muted">
+                There is nothing to compare yet
               </div>
             ) : (
-              <div className="py-6 text-center text-xs text-eve-muted">
-                Select a saved fitting above to compare stats side-by-side.
+              <div className="max-h-[75vh] space-y-3 overflow-y-auto pr-1 text-xs">
+                <div className={`grid grid-cols-1 gap-3 ${compareTabStats.length >= 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
+                  {compareTabStats.map((col, idx) => {
+                    const accent = idx === 0 ? 'text-sky-300 border-sky-500/40' : idx === 1 ? 'text-amber-300 border-amber-500/40' : 'text-emerald-300 border-emerald-500/40';
+                    const cmpColor = (val: number, getter: (s: FittingStatsDto) => number, higherBetter: boolean) => {
+                      const vals = compareTabStats.map((c) => getter(c.stats));
+                      const min = Math.min(...vals);
+                      const max = Math.max(...vals);
+                      if (min === max) return undefined;
+                      const best = higherBetter ? max : min;
+                      const worst = higherBetter ? min : max;
+                      if (val === best) return 'text-emerald-400 font-semibold';
+                      if (val === worst) return 'text-red-400';
+                      return undefined;
+                    };
+                    return (
+                    <div key={col.tabId} className={`space-y-2 border bg-eve-bg/50 p-3 ${accent.split(' ')[1]}`}>
+                      <div className={`border-b border-eve-border pb-1.5 text-xs font-semibold ${accent.split(' ')[0]}`}>
+                        {col.fitName} <span className="text-[11px] font-normal text-eve-muted">({col.stats.shipName})</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+                        <StatRow label="Total DPS" value={`${col.stats.dps} dps`} valueClassName={cmpColor(col.stats.dps, (s) => s.dps, true)} />
+                        <StatRow label="Volley" value={`${col.stats.volley} dmg`} valueClassName={cmpColor(col.stats.volley, (s) => s.volley, true)} />
+                        <StatRow label="Weapon DPS" value={`${col.stats.weaponDps} dps`} valueClassName={cmpColor(col.stats.weaponDps, (s) => s.weaponDps, true)} />
+                        <StatRow label="Drone DPS" value={`${col.stats.droneDps} dps`} valueClassName={cmpColor(col.stats.droneDps, (s) => s.droneDps, true)} />
+                        <StatRow label="Total EHP" value={`${(col.stats.ehp / 1000).toFixed(2)}k ehp`} valueClassName={cmpColor(col.stats.ehp, (s) => s.ehp, true)} />
+                        <StatRow label="Shield / Armor / Hull" value={`${Math.round(col.stats.shieldHp / 1000)}k / ${Math.round(col.stats.armorHp / 1000)}k / ${Math.round(col.stats.hullHp / 1000)}k`} />
+                        <StatRow label="Passive Shield" value={`${col.stats.passiveShieldRep} HP/s`} valueClassName={cmpColor(col.stats.passiveShieldRep, (s) => s.passiveShieldRep, true)} />
+                        <StatRow label="Active Shield" value={`${col.stats.activeShieldRep} HP/s`} valueClassName={cmpColor(col.stats.activeShieldRep, (s) => s.activeShieldRep, true)} />
+                        <StatRow label="Active Armor" value={`${col.stats.activeArmorRep} HP/s`} valueClassName={cmpColor(col.stats.activeArmorRep, (s) => s.activeArmorRep, true)} />
+                        <StatRow label="Active Hull" value={`${col.stats.activeHullRep} HP/s`} valueClassName={cmpColor(col.stats.activeHullRep, (s) => s.activeHullRep, true)} />
+                        <StatRow label="CPU" value={`${col.stats.cpuUsed} / ${col.stats.cpuMax} tf`} valueClassName={cmpColor(col.stats.cpuUsed, (s) => s.cpuUsed, false)} />
+                        <StatRow label="Powergrid" value={`${col.stats.pgUsed} / ${col.stats.pgMax} MW`} valueClassName={cmpColor(col.stats.pgUsed, (s) => s.pgUsed, false)} />
+                        <StatRow label="Calibration" value={`${col.stats.calibrationUsed} / ${col.stats.calibrationMax}`} valueClassName={cmpColor(col.stats.calibrationUsed, (s) => s.calibrationUsed, false)} />
+                        <StatRow label="Cap Capacity" value={`${(col.stats.capCapacity ?? 0).toLocaleString()} GJ`} valueClassName={cmpColor(col.stats.capCapacity ?? 0, (s) => s.capCapacity ?? 0, true)} />
+                        <StatRow label="Cap Stability" value={col.stats.capStablePct >= 100 ? 'Stable' : `${col.stats.capStablePct}%`} valueClassName={cmpColor(col.stats.capStablePct, (s) => s.capStablePct, true)} />
+                        <StatRow label="Targeting" value={`${col.stats.targetingRangeKm} km`} valueClassName={cmpColor(col.stats.targetingRangeKm, (s) => s.targetingRangeKm, true)} />
+                        <StatRow label="Scan Resolution" value={`${col.stats.scanResolution} mm`} valueClassName={cmpColor(col.stats.scanResolution, (s) => s.scanResolution, true)} />
+                        <StatRow label="Drone Range" value={`${col.stats.droneControlRangeKm} km`} valueClassName={cmpColor(col.stats.droneControlRangeKm, (s) => s.droneControlRangeKm, true)} />
+                        <StatRow label="Max Velocity" value={`${col.stats.maxVelocity} m/s`} valueClassName={cmpColor(col.stats.maxVelocity, (s) => s.maxVelocity, true)} />
+                        <StatRow label="Align Time" value={`${col.stats.alignTimeSec} s`} valueClassName={cmpColor(col.stats.alignTimeSec, (s) => s.alignTimeSec, false)} />
+                        <StatRow label="Warp Speed" value={`${col.stats.warpSpeedAu} AU/s`} valueClassName={cmpColor(col.stats.warpSpeedAu, (s) => s.warpSpeedAu, true)} />
+                        <StatRow label="Volume" value={`${(col.stats.volumeM3 ?? 0).toLocaleString()} m3`} valueClassName={cmpColor(col.stats.volumeM3 ?? 0, (s) => s.volumeM3 ?? 0, false)} />
+                        <StatRow label="Est. Value" value={formatIsk(col.stats.estimatedValue, true)} valueClassName={cmpColor(col.stats.estimatedValue, (s) => s.estimatedValue, false)} />
+                      </div>
+                    </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
@@ -2626,7 +2609,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Confirm Strip Fit Modal */}
       {stripConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
@@ -2665,7 +2648,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Confirm Load EFT Modal */}
       {pendingEftRaw && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
@@ -2704,7 +2687,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Save Fitting Modal */}
       {saveModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
@@ -2783,7 +2766,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Buy All (Multibuy) Modal */}
       {buyAllOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
@@ -2830,7 +2813,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Right-Click Charge Picker Modal */}
       {chargePickerTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
@@ -2884,7 +2867,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Missing Skills & Skill Plan Modal */}
       {skillsModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
@@ -2926,7 +2909,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Simulated Implants Modal */}
       {implantModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
@@ -3304,11 +3287,11 @@ function StatSection({ title, children }: { title: string; children: React.React
   );
 }
 
-function StatRow({ label, value }: { label: string; value: string }) {
+function StatRow({ label, value, valueClassName }: { label: string; value: string; valueClassName?: string }) {
   return (
     <div className="flex justify-between">
       <span className="text-eve-muted">{label}</span>
-      <span className="num-mono text-eve-text">{value}</span>
+      <span className={`num-mono ${valueClassName ?? 'text-eve-text'}`}>{value}</span>
     </div>
   );
 }

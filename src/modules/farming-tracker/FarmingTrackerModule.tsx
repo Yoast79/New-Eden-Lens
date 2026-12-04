@@ -745,7 +745,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       />
 
       {editingSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
               Edit Saved Session
@@ -807,7 +807,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       )}
 
       {namePromptOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
             <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
               Name Your Farming Session
@@ -848,7 +848,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       )}
 
       {viewingSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="photon-panel w-full max-w-lg space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-sm font-bold text-eve-accent">{viewingSession.name}</span>
