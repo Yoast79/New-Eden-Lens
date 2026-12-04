@@ -1,5 +1,5 @@
 #define MyAppName "New Eden Lens"
-#define MyAppVersion "0.8.5"
+#define MyAppVersion "0.8.6"
 #define MyAppPublisher "New Eden Lens"
 #define MyAppURL "https://new-eden-lens.com"
 #define MyAppExeName "New Eden Lens.exe"
@@ -15,6 +15,7 @@ AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 AppCopyright=Copyright (C) 2026 {#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
+DisableDirPage=no
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist

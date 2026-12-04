@@ -13,6 +13,7 @@ import type { SdeImportProgress, SdeStatusSnapshot } from '@shared/types/esi';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { EveIcon } from './EveIcon';
+import { setGlobalEveLogsFolder } from '@/core/utils/eveLogs';
 import { EveLoginButton } from './EveLoginButton';
 
 interface QuickSetupModalProps {
@@ -41,9 +42,8 @@ export function QuickSetupModal({ sdeStatus, onSdeUpdated, onClose }: QuickSetup
   const handleSelectChatLogDir = async () => {
     const chosen = await window.eveLens.intelTracker.selectLogDir();
     if (chosen) {
-      setChatLogDir(chosen);
-      localStorage.setItem('eveLens:eveLogsRoot', chosen);
-      window.dispatchEvent(new Event('nel:eve-logs-root'));
+      const root = setGlobalEveLogsFolder(chosen);
+      setChatLogDir(root);
     }
   };
 

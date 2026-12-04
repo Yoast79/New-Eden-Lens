@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getGamelogsDir, setGlobalEveLogsFolder, subscribeEveLogsRoot } from '@/core/utils/eveLogs';
 import {
   Check,
   Coins,
@@ -304,6 +305,11 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
   const [liveSessionName, setLiveSessionName] = useState('');
   const [liveSessionDesc, setLiveSessionDesc] = useState('');
   const [liveElapsedSec, setLiveElapsedSec] = useState(0);
+  const [gamelogsDirDisplay, setGamelogsDirDisplay] = useState(() => getGamelogsDir());
+
+  useEffect(() => {
+    return subscribeEveLogsRoot(() => setGamelogsDirDisplay(getGamelogsDir()));
+  }, []);
   const [miningSessions, setMiningSessions] = useState<
     Array<{
       id: string;
@@ -363,10 +369,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
 
   const handleStartLiveSession = async () => {
     await window.eveLens.mining.clearLive();
-    const dir =
-      localStorage.getItem('eveLens:miningLogDir') ||
-      localStorage.getItem('eveLens:gamelogsFolder') ||
-      liveMining?.logDir;
+    const dir = getGamelogsDir();
     const st = await window.eveLens.mining.startLogWatcher(dir, hubRegionId);
     setLiveMining(st);
     setLiveElapsedSec(0);
@@ -908,8 +911,8 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
                 onClick={async () => {
                   const dir = await window.eveLens.mining.pickLogDir();
                   if (dir) {
-                    localStorage.setItem('eveLens:miningLogDir', dir);
-                    const st = await window.eveLens.mining.startLogWatcher(dir, hubRegionId);
+                    setGlobalEveLogsFolder(dir);
+                    const st = await window.eveLens.mining.startLogWatcher(getGamelogsDir(), hubRegionId);
                     setLiveMining(st);
                   }
                 }}
@@ -918,14 +921,12 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
               >
                 Select Folder
               </button>
-              {(localStorage.getItem('eveLens:miningLogDir') || liveMining?.logDir) && (
-                <span
-                  className="max-w-[220px] truncate text-[10px] text-eve-muted"
-                  title={localStorage.getItem('eveLens:miningLogDir') || liveMining?.logDir}
-                >
-                  {localStorage.getItem('eveLens:miningLogDir') || liveMining?.logDir}
-                </span>
-              )}
+              <span
+                className="max-w-[220px] truncate text-[10px] text-eve-muted"
+                title={gamelogsDirDisplay}
+              >
+                {gamelogsDirDisplay}
+              </span>
             </div>
             <div className="text-[10px] text-eve-muted">
               Select your EVE <code className="text-eve-text">Gamelogs</code> folder (or <code className="text-eve-text">EVE\logs</code>).

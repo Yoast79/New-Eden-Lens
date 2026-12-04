@@ -33,6 +33,9 @@ import { playAlertSound } from '@/core/utils/alertSounds';
 import { EveIcon } from './EveIcon';
 import { ConfirmModal } from './ConfirmModal';
 import { NewEdenLensLogo } from './NewEdenLensLogo';
+import { FARMING_ACTIVITY_TYPES, type FarmingActivityType } from '@/modules/farming-tracker/FarmingTrackerModule';
+import { IncomeGraph } from '@/modules/farming-tracker/IncomeGraph';
+import { getGamelogsDir } from '@/core/utils/eveLogs';
 import {
   clearWhChain,
   loadWhChain,
@@ -1032,16 +1035,18 @@ function CompactMining() {
       ? Math.round((liveMining!.totalVolumeM3 * 3600) / elapsedSec)
       : 0;
 
+  const formatDur = (sec: number) => {
+    const hh = Math.floor(sec / 3600);
+    const mm = Math.floor((sec % 3600) / 60);
+    const ss = sec % 60;
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+  };
+
   return (
-    <div className="h-full space-y-2 overflow-y-auto p-2.5 text-xs">
-      <div className="flex items-center justify-between border border-eve-border bg-eve-panel px-2.5 py-1.5">
+    <div className="flex h-full flex-col gap-2 overflow-y-auto p-2.5 text-xs">
+      <div className="flex shrink-0 items-center justify-between gap-1.5 border border-eve-border bg-eve-panel px-2.5 py-1.5">
         <span className="text-[10px] font-semibold uppercase text-eve-accent">Live Mining</span>
         <div className="flex items-center gap-1.5">
-          {liveMining?.running && (
-            <span className="num-mono text-[10px] text-eve-muted">
-              {Math.floor(elapsedSec / 60)}m {elapsedSec % 60}s
-            </span>
-          )}
           <button
             type="button"
             onClick={async () => {
@@ -1050,25 +1055,23 @@ function CompactMining() {
                 setLiveMining(await window.eveLens.mining.clearLive());
               } else {
                 await window.eveLens.mining.clearLive();
-                const dir =
-                  localStorage.getItem('eveLens:miningLogDir') ||
-                  localStorage.getItem('eveLens:gamelogsFolder') ||
-                  undefined;
+                const dir = getGamelogsDir();
                 setLiveMining(await window.eveLens.mining.startLogWatcher(dir));
               }
             }}
             className={`border px-2 py-0.5 text-[10px] font-semibold ${
               liveMining?.running
-                ? 'border-rose-500/60 bg-rose-500/15 text-rose-300'
-                : 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                ? 'border-rose-500/60 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                : 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
             }`}
           >
             {liveMining?.running ? 'Stop' : 'Start'}
           </button>
+          <span className="num-mono font-bold text-eve-text">{formatDur(elapsedSec)}</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 text-center">
+      <div className="grid shrink-0 grid-cols-2 gap-1.5 text-center">
         <div className="border border-eve-border bg-eve-panel p-1.5">
           <div className="num-mono font-bold text-eve-accent">{formatIsk(liveMining?.totalRawIsk ?? 0)}</div>
           <div className="text-[9px] text-eve-muted">Worth ({formatIsk(iskPerHr)}/h)</div>
@@ -1113,9 +1116,11 @@ function CompactMining() {
 function CompactFarming() {
   const [live, setLive] = useState<{
     running: boolean;
-    mode?: 'ratting' | 'missions' | 'abyssal' | 'incursions';
+    activityType?: FarmingActivityType;
     elapsedSec: number;
     bountyIsk?: number;
+    missionRewardIsk?: number;
+    lpEarned?: number;
     netIsk: number;
     iskPerHour: number;
     runsCount: number;
@@ -1144,6 +1149,10 @@ function CompactFarming() {
     };
   });
 
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+  const [manualPasteOpen, setManualPasteOpen] = useState(false);
+  const [manualPasteText, setManualPasteText] = useState('');
+
   useEffect(() => {
     const sync = () => {
       try {
@@ -1153,33 +1162,30 @@ function CompactFarming() {
         // ignore
       }
     };
+    const onPasteResult = () => {
+      try {
+        const raw = localStorage.getItem('eveLens:farmingPasteResult');
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { ok: boolean; addedIsk?: number; error?: string };
+        setPasteNotice(parsed.ok && parsed.addedIsk ? `+${formatIsk(parsed.addedIsk)}` : parsed.error || 'Failed');
+        window.setTimeout(() => setPasteNotice(null), 3000);
+      } catch {
+        // ignore
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'eveLens:farmingLive') sync();
+      if (e.key === 'eveLens:farmingPasteResult') onPasteResult();
+    };
     window.addEventListener('nel:farming-live', sync);
-    window.addEventListener('storage', sync);
+    window.addEventListener('nel:farming-paste-result', onPasteResult);
+    window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('nel:farming-live', sync);
-      window.removeEventListener('storage', sync);
+      window.removeEventListener('nel:farming-paste-result', onPasteResult);
+      window.removeEventListener('storage', onStorage);
     };
   }, []);
-
-  const [liveMining, setLiveMining] = useState<{
-    running: boolean;
-    totalUnits: number;
-    totalVolumeM3: number;
-    ores: Array<{ typeName: string; quantity: number; volumeM3: number }>;
-  } | null>(null);
-
-  useEffect(() => {
-    void window.eveLens.mining.getLiveStatus().then(setLiveMining);
-    return window.eveLens.mining.onLiveUpdate(setLiveMining);
-  }, []);
-
-  useEffect(() => {
-    if (!liveMining?.running) return;
-    const t = window.setInterval(() => {
-      void window.eveLens.mining.getLiveStatus().then(setLiveMining);
-    }, 1500);
-    return () => window.clearInterval(t);
-  }, [liveMining?.running]);
 
   const fmtIsk = (v: number) =>
     v >= 1_000_000_000
@@ -1192,51 +1198,99 @@ function CompactFarming() {
   const s = live.elapsedSec % 60;
   const dur = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 
-  const modeLabel =
-    live.mode === 'missions'
-      ? 'Missions'
-      : live.mode === 'abyssal'
-        ? 'Abyssal Deadspace'
-        : live.mode === 'incursions'
-          ? 'Incursions'
-          : 'Ratting';
+  const dispatchPasteLoot = (text: string) => {
+    setPasteNotice('Appraising...');
+    localStorage.setItem('eveLens:farmingPasteLoot', text);
+    localStorage.setItem('eveLens:farmingPasteLootNonce', String(Date.now()));
+    window.dispatchEvent(new CustomEvent('nel:farming-paste-loot', { detail: text }));
+  };
+
+  const handlePasteLootClick = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip && clip.trim()) {
+        dispatchPasteLoot(clip);
+        return;
+      }
+    } catch {
+      // fallback to manual paste box
+    }
+    setManualPasteOpen((v) => !v);
+  };
 
   return (
-    <div className="h-full space-y-2 overflow-y-auto p-2.5 text-xs">
-      <div className="flex items-center justify-between border border-eve-border bg-eve-panel px-2.5 py-1.5">
+    <div className="flex h-full flex-col gap-2 overflow-y-auto p-2.5 text-xs">
+      <div className="flex shrink-0 items-center justify-between gap-1.5 border border-eve-border bg-eve-panel px-2.5 py-1.5">
         <select
-          value={live.mode ?? 'ratting'}
+          value={live.activityType ?? 'Combat Sites'}
           disabled={live.running}
           onChange={(e) => {
-            const nextMode = e.target.value as 'ratting' | 'missions' | 'abyssal' | 'incursions';
-            setLive((prev) => ({ ...prev, mode: nextMode }));
-            localStorage.setItem('eveLens:farmingSetMode', nextMode);
-            localStorage.setItem('eveLens:farmingSetModeNonce', String(Date.now()));
-            window.dispatchEvent(new CustomEvent('nel:farming-set-mode', { detail: nextMode }));
+            const nextActivity = e.target.value as FarmingActivityType;
+            setLive((prev) => ({ ...prev, activityType: nextActivity }));
+            localStorage.setItem('eveLens:farmingSetActivity', nextActivity);
+            localStorage.setItem('eveLens:farmingSetActivityNonce', String(Date.now()));
+            window.dispatchEvent(new CustomEvent('nel:farming-set-activity', { detail: nextActivity }));
           }}
           className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] font-semibold uppercase text-eve-accent outline-none disabled:opacity-60"
         >
-          <option value="ratting">Ratting</option>
-          <option value="missions">Missions</option>
-          <option value="abyssal">Abyssal Deadspace</option>
-          <option value="incursions">Incursions</option>
+          {FARMING_ACTIVITY_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
         </select>
-        {!live.running && (
+        <div className="flex items-center gap-1.5">
+          {!live.running ? (
+            <button
+              type="button"
+              onClick={() => {
+                localStorage.setItem('eveLens:farmingStartNonce', String(Date.now()));
+                window.dispatchEvent(new Event('nel:farming-start-session'));
+              }}
+              className="inline-flex items-center gap-1 border border-emerald-500/60 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+            >
+              <Play className="h-2.5 w-2.5" />
+              Start Session
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handlePasteLootClick()}
+              title="Paste loot from clipboard and add to totals"
+              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+            >
+              <ClipboardPaste className="h-2.5 w-2.5" />
+              {pasteNotice ?? 'Paste Loot'}
+            </button>
+          )}
+          <span className="num-mono font-bold text-eve-text">{dur}</span>
+        </div>
+      </div>
+      {live.running && manualPasteOpen && (
+        <div className="flex shrink-0 gap-1 border border-eve-border bg-eve-panel p-1.5">
+          <textarea
+            rows={2}
+            value={manualPasteText}
+            onChange={(e) => setManualPasteText(e.target.value)}
+            placeholder="Paste cargo items here (Ctrl+V)..."
+            className="min-w-0 flex-1 border border-eve-border bg-eve-bg p-1 text-[10px] text-eve-text outline-none focus:border-eve-accent"
+          />
           <button
             type="button"
+            disabled={!manualPasteText.trim()}
             onClick={() => {
-              localStorage.setItem('eveLens:farmingStartNonce', String(Date.now()));
-              window.dispatchEvent(new Event('nel:farming-start-session'));
+              if (!manualPasteText.trim()) return;
+              dispatchPasteLoot(manualPasteText);
+              setManualPasteText('');
+              setManualPasteOpen(false);
             }}
-            className="inline-flex items-center gap-1 border border-emerald-500/60 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+            className="shrink-0 border border-eve-accent/60 bg-eve-accent-muted px-2 py-1 text-[10px] font-semibold text-eve-accent disabled:opacity-40"
           >
-            <Play className="h-2.5 w-2.5" />
-            Start Session
+            Add
           </button>
-        )}
-        <span className="num-mono font-bold text-eve-text">{dur}</span>
-      </div>
-      <div className="grid grid-cols-4 gap-1.5 text-center">
+        </div>
+      )}
+      <div className="grid shrink-0 grid-cols-3 gap-1.5 text-center">
         <div className="border border-eve-border bg-eve-panel p-1.5">
           <div className="num-mono font-bold text-eve-accent">{fmtIsk(live.netIsk)}</div>
           <div className="text-[9px] text-eve-muted">Net ISK</div>
@@ -1245,46 +1299,52 @@ function CompactFarming() {
           <div className="num-mono font-bold text-emerald-300">{fmtIsk(live.iskPerHour)}/h</div>
           <div className="text-[9px] text-eve-muted">ISK / Hour</div>
         </div>
+        <div className="relative flex flex-col items-center justify-center border border-eve-border bg-eve-panel p-1.5">
+          <span className="num-mono font-bold text-eve-text">{live.runsCount}</span>
+          <div className="text-[9px] text-eve-muted">Sites</div>
+          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const nextCount = live.runsCount + 1;
+                setLive({ ...live, runsCount: nextCount });
+                localStorage.setItem('eveLens:farmingAddRunNonce', String(Date.now()));
+                window.dispatchEvent(new Event('nel:farming-add-run'));
+              }}
+              title="Add completed site / run"
+              className="w-6 border border-eve-accent/60 bg-eve-accent-muted py-0.5 text-center text-[10px] font-bold leading-tight text-eve-accent hover:bg-eve-accent/25"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const nextCount = Math.max(0, live.runsCount - 1);
+                setLive({ ...live, runsCount: nextCount });
+                localStorage.setItem('eveLens:farmingSubRunNonce', String(Date.now()));
+                window.dispatchEvent(new Event('nel:farming-sub-run'));
+              }}
+              title="Remove 1 site / run"
+              className="w-6 border border-eve-danger/60 bg-eve-danger/15 py-0.5 text-center text-[10px] font-bold leading-tight text-eve-danger hover:bg-eve-danger/25"
+            >
+              -
+            </button>
+          </div>
+        </div>
+        <div className="border border-eve-border bg-eve-panel p-1.5">
+          <div className="num-mono font-bold text-emerald-300">{fmtIsk(live.missionRewardIsk ?? 0)}</div>
+          <div className="text-[9px] text-eve-muted">Missions</div>
+        </div>
         <div className="border border-eve-border bg-eve-panel p-1.5">
           <div className="num-mono font-bold text-emerald-300">{fmtIsk(live.bountyIsk ?? 0)}</div>
           <div className="text-[9px] text-eve-muted">Bounties</div>
         </div>
-        <div className="relative flex flex-col items-center justify-center border border-eve-border bg-eve-panel p-1.5">
-          <span className="num-mono font-bold text-eve-text">{live.runsCount}</span>
-          <div className="text-[9px] text-eve-muted">Sites</div>
-          {(!live.mode || live.mode === 'ratting') && (
-            <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 flex-col gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  const nextCount = live.runsCount + 1;
-                  setLive({ ...live, runsCount: nextCount });
-                  localStorage.setItem('eveLens:farmingAddRunNonce', String(Date.now()));
-                  window.dispatchEvent(new Event('nel:farming-add-run'));
-                }}
-                title="Add completed anomaly / ratting site"
-                className="w-6 border border-eve-accent/60 bg-eve-accent-muted py-0.5 text-center text-[10px] font-bold leading-tight text-eve-accent hover:bg-eve-accent/25"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const nextCount = Math.max(0, live.runsCount - 1);
-                  setLive({ ...live, runsCount: nextCount });
-                  localStorage.setItem('eveLens:farmingSubRunNonce', String(Date.now()));
-                  window.dispatchEvent(new Event('nel:farming-sub-run'));
-                }}
-                title="Remove 1 site"
-                className="w-6 border border-eve-danger/60 bg-eve-danger/15 py-0.5 text-center text-[10px] font-bold leading-tight text-eve-danger hover:bg-eve-danger/25"
-              >
-                -
-              </button>
-            </div>
-          )}
+        <div className="border border-eve-border bg-eve-panel p-1.5">
+          <div className="num-mono font-bold text-amber-300">{(live.lpEarned ?? 0).toLocaleString()}</div>
+          <div className="text-[9px] text-eve-muted">LP Earned</div>
         </div>
       </div>
-      <div className="grid grid-cols-4 gap-1 text-center text-[10px]">
+      <div className="grid shrink-0 grid-cols-4 gap-1 text-center text-[10px]">
         <div className="border border-eve-border bg-eve-bg p-1">
           <div className="num-mono font-bold text-emerald-300">{live.highestHitDealt}</div>
           <div className="text-[8px] text-eve-muted">Max Dealt</div>
@@ -1302,62 +1362,9 @@ function CompactFarming() {
           <div className="text-[8px] text-eve-muted">Jumps</div>
         </div>
       </div>
-      <div className="border border-eve-border bg-eve-panel/60 p-1.5 text-[10px]">
-        <div className="flex items-center justify-between">
-          <span className="font-semibold uppercase text-eve-accent">Live Mining</span>
-          <div className="flex items-center gap-1.5">
-            <span className="num-mono font-bold text-emerald-300">
-              {(liveMining?.totalVolumeM3 ?? 0).toLocaleString()} m³
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                void (liveMining?.running
-                  ? window.eveLens.mining.stopLogWatcher()
-                  : window.eveLens.mining.startLogWatcher()
-                ).then(setLiveMining)
-              }
-              className={`border px-1.5 py-0.5 text-[9px] font-semibold ${
-                liveMining?.running
-                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
-                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
-              }`}
-            >
-              {liveMining?.running ? 'Stop' : 'Start'}
-            </button>
-          </div>
-        </div>
-        {liveMining && liveMining.ores.length > 0 && (
-          <div className="mt-1 truncate text-[9px] text-eve-muted">
-            {liveMining.ores
-              .slice(0, 3)
-              .map((o) => `${o.typeName}: ${o.volumeM3.toLocaleString()} m³`)
-              .join(' · ')}
-          </div>
-        )}
+      <div className="min-h-[96px] w-full flex-1">
+        <IncomeGraph history={live.history ?? []} compact />
       </div>
-      {live.history && live.history.length >= 2 && (
-        <div className="h-16 w-full border border-eve-border bg-eve-bg p-1">
-          <svg viewBox="0 0 300 100" className="h-full w-full">
-            <polyline
-              fill="none"
-              stroke="#38bdf8"
-              strokeWidth="2.5"
-              points={(() => {
-                const maxT = Math.max(...live.history!.map((p) => p.elapsedSec), 1);
-                const maxIsk = Math.max(...live.history!.map((p) => p.totalIsk), 1);
-                return live.history!
-                  .map((p) => {
-                    const x = (p.elapsedSec / maxT) * 280 + 10;
-                    const y = 90 - (Math.max(0, p.totalIsk) / maxIsk) * 75;
-                    return `${x.toFixed(1)},${y.toFixed(1)}`;
-                  })
-                  .join(' ');
-              })()}
-            />
-          </svg>
-        </div>
-      )}
     </div>
   );
 }

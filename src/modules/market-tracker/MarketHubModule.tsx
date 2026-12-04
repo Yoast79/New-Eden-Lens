@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Award, FileText, LineChart, PackageCheck, ShoppingBag, Truck } from 'lucide-react';
+import { Award, FileText, LineChart, PackageCheck, ShoppingBag, Truck, Wallet } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import { ItemEvaluatorModule } from '@/modules/item-evaluator/ItemEvaluatorModule';
 import { LpConversionModule } from '@/modules/lp-conversion/LpConversionModule';
 import { MarketTrackerModule } from './MarketTrackerModule';
 import { HaulingCalculatorTab } from './PlexAndHaulingTabs';
 
-type MarketHubTab = 'appraisal' | 'market' | 'orders' | 'contracts' | 'lp' | 'hauling';
+type MarketHubTab = 'appraisal' | 'market' | 'orders' | 'wallet' | 'contracts' | 'lp' | 'hauling';
 
 export function MarketHubModule(props: ModuleProps) {
   const [tab, setTab] = useState<MarketHubTab>('appraisal');
@@ -43,6 +43,18 @@ export function MarketHubModule(props: ModuleProps) {
         >
           <LineChart className="h-3.5 w-3.5" />
           Market &amp; Investments
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('wallet')}
+          className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
+            tab === 'wallet'
+              ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+              : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+          }`}
+        >
+          <Wallet className="h-3.5 w-3.5" />
+          Wallet
         </button>
         <button
           type="button"
@@ -96,7 +108,7 @@ export function MarketHubModule(props: ModuleProps) {
 
       <div className="min-h-0 flex-1 overflow-hidden">
         {tab === 'appraisal' && <ItemEvaluatorModule {...props} />}
-        {(tab === 'market' || tab === 'orders' || tab === 'contracts') && (
+        {(tab === 'market' || tab === 'orders' || tab === 'wallet' || tab === 'contracts') && (
           <MarketTrackerModule {...props} forcedTab={tab} />
         )}
         {tab === 'lp' && <LpConversionModule {...props} />}

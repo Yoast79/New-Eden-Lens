@@ -19,7 +19,7 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
     const file = form.get('file');
     const title = String(form.get('title') ?? '').trim();
     const description = String(form.get('description') ?? '').trim();
-    const destination = String(form.get('destination') ?? 'gallery') as ScreenshotDestination;
+    const destination = String(form.get('label') ?? form.get('destination') ?? 'General / Overview').trim() as ScreenshotDestination;
 
     if (!(file instanceof File)) {
       return jsonResponse({ error: 'Image file is required.' }, 400);
@@ -55,6 +55,34 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
       500
     );
   }
+};
+
+export const onRequestPut = async (context: { request: Request; env: Env }): Promise<Response> => {
+  const authed = await verifyAdminRequest(context.request, context.env);
+  if (!authed) return jsonResponse({ error: 'Unauthorized' }, 401);
+  if (!context.env.LENS_KV) return jsonResponse({ error: 'LENS_KV not bound.' }, 503);
+
+  const body = (await context.request.json().catch(() => null)) as {
+    id?: string;
+    title?: string;
+    description?: string;
+    label?: string;
+  } | null;
+
+  if (!body?.id) return jsonResponse({ error: 'Missing screenshot id.' }, 400);
+  const existing = await getStoredScreenshots(context.env);
+  const updated = existing.map((s) =>
+    s.id === body.id
+      ? {
+          ...s,
+          title: body.title !== undefined ? body.title.trim() || s.title : s.title,
+          description: body.description !== undefined ? body.description.trim() : s.description,
+          destination: (body.label ? body.label.trim() : s.destination) as ScreenshotDestination
+        }
+      : s
+  );
+  await context.env.LENS_KV.put('screenshots', JSON.stringify(updated));
+  return jsonResponse({ ok: true, screenshots: updated });
 };
 
 export const onRequestDelete = async (context: { request: Request; env: Env }): Promise<Response> => {

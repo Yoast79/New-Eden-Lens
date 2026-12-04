@@ -13,6 +13,7 @@ import {
   X
 } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
+import { getChatlogsDir, setGlobalEveLogsFolder, subscribeEveLogsRoot } from '@/core/utils/eveLogs';
 import type {
   AlertSoundId,
   IntelTrackerAlertEvent,
@@ -103,6 +104,12 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
   }, [scanChannels]);
 
   useEffect(() => {
+    return subscribeEveLogsRoot(() => {
+      setLogDir(getChatlogsDir());
+    });
+  }, []);
+
+  useEffect(() => {
     void window.eveLens.intelTracker.start();
     void window.eveLens.intelTracker.getLogDir().then(setLogDir);
     void window.eveLens.intelTracker.getRecentEvents().then(setEvents);
@@ -178,7 +185,8 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
   const handleSelectFolder = async () => {
     const chosen = await window.eveLens.intelTracker.selectLogDir();
     if (chosen) {
-      setLogDir(chosen);
+      setGlobalEveLogsFolder(chosen);
+      setLogDir(getChatlogsDir());
       await scanChannels();
     }
   };

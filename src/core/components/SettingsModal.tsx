@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Rocket, Settings, X } from 'lucide-react';
 import { FACTION_THEMES } from '@shared/constants/eve';
 import type { DateFormatOption } from '@shared/types/ipc';
 import { useTheme } from '@/core/contexts/ThemeContext';
+import { getEveLogsRoot, setGlobalEveLogsFolder, subscribeEveLogsRoot } from '@/core/utils/eveLogs';
 
 const DATE_FORMAT_OPTIONS: Array<{ value: DateFormatOption; label: string }> = [
   { value: 'dd/mm/yyyy', label: 'DD/MM/YYYY (27/11/2026)' },
@@ -36,9 +37,9 @@ export function SettingsModal({
   const [reverseMapZoom, setReverseMapZoom] = useState(
     () => localStorage.getItem('eveLens:reverseMapZoom') === 'true'
   );
-  const [eveLogsRoot, setEveLogsRoot] = useState(
-    () => localStorage.getItem('eveLens:eveLogsRoot') ?? 'Documents\\EVE\\logs'
-  );
+  const [eveLogsRoot, setEveLogsRoot] = useState(() => getEveLogsRoot());
+
+  useEffect(() => subscribeEveLogsRoot(setEveLogsRoot), []);
 
   const handleSave = async () => {
     await updateSettings({
@@ -176,9 +177,8 @@ export function SettingsModal({
               onClick={async () => {
                 const chosen = await window.eveLens.intelTracker.selectLogDir();
                 if (chosen) {
-                  setEveLogsRoot(chosen);
-                  localStorage.setItem('eveLens:eveLogsRoot', chosen);
-                  window.dispatchEvent(new Event('nel:eve-logs-root'));
+                  const root = setGlobalEveLogsFolder(chosen);
+                  setEveLogsRoot(root);
                 }
               }}
               className="shrink-0 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"

@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
-import { Check, FileText, LineChart, Loader2, Plus, RefreshCw, ScrollText, Search, ShoppingBag, Trash2 } from 'lucide-react';
+import { Check, FileText, LineChart, Loader2, Plus, RefreshCw, ScrollText, Search, ShoppingBag, Trash2, Wallet } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
 import type { InvTypeRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
@@ -25,19 +25,23 @@ import type {
 import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatIsk, formatVolume } from '@/core/utils/format';
+import { WalletTab } from './WalletTab';
 
 interface MarketTrackerProps extends ModuleProps {
-  forcedTab?: 'market' | 'orders' | 'contracts' | 'journal';
+  forcedTab?: 'market' | 'wallet' | 'orders' | 'contracts' | 'journal';
 }
 
 export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrackerProps) {
+  const { characters } = useAccounts();
   const { settings } = useTheme();
-  const [internalTab, setInternalTab] = useState<'market' | 'orders' | 'contracts' | 'journal'>('market');
+  const [internalTab, setInternalTab] = useState<'market' | 'wallet' | 'orders' | 'contracts' | 'journal'>('market');
   const activeTab = forcedTab ?? internalTab;
   const setActiveTab = setInternalTab;
-  const [allChars, setAllChars] = useState(false);
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId ?? null);
+  const [walletRefreshNonce, setWalletRefreshNonce] = useState(0);
 
   const [orders, setOrders] = useState<CharacterMarketOrderDto[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
@@ -125,39 +129,39 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
     setOrdersLoading(true);
     try {
       const data = await window.eveLens.market.getCharacterOrders(
-        allChars ? null : activeCharacterId,
+        selectedCharId,
         forceRefresh
       );
       setOrders(data);
     } finally {
       setOrdersLoading(false);
     }
-  }, [allChars, activeCharacterId]);
+  }, [selectedCharId]);
 
   const loadContracts = useCallback(async (forceRefresh = false) => {
     setContractsLoading(true);
     try {
       const data = await window.eveLens.market.getCharacterContracts(
-        allChars ? null : activeCharacterId,
+        selectedCharId,
         forceRefresh
       );
       setContracts(data);
     } finally {
       setContractsLoading(false);
     }
-  }, [allChars, activeCharacterId]);
+  }, [selectedCharId]);
 
   const loadJournal = useCallback(async () => {
     setJournalLoading(true);
     try {
       const data = await window.eveLens.analytics.getWalletJournal(
-        allChars ? null : activeCharacterId
+        selectedCharId
       );
       setJournal(data);
     } finally {
       setJournalLoading(false);
     }
-  }, [allChars, activeCharacterId]);
+  }, [selectedCharId]);
 
   useEffect(() => {
     if (activeTab === 'orders') void loadOrders();
@@ -167,7 +171,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
 
   useEffect(() => {
     const onTab = (e: Event) => {
-      const detail = (e as CustomEvent<'market' | 'orders' | 'contracts' | 'journal'>).detail;
+      const detail = (e as CustomEvent<'market' | 'wallet' | 'orders' | 'contracts' | 'journal'>).detail;
       if (detail) setInternalTab(detail);
     };
     window.addEventListener('nel:market-tab', onTab);
@@ -294,15 +298,15 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('orders')}
+              onClick={() => setActiveTab('wallet')}
               className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
-                activeTab === 'orders'
+                activeTab === 'wallet'
                   ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
                   : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
               }`}
             >
-              <ShoppingBag className="h-3.5 w-3.5" />
-              Active Orders ({orders.length})
+              <Wallet className="h-3.5 w-3.5" />
+              Wallet
             </button>
             <button
               type="button"
@@ -315,6 +319,18 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
             >
               <FileText className="h-3.5 w-3.5" />
               Contracts ({contracts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('orders')}
+              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
+                activeTab === 'orders'
+                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              }`}
+            >
+              <ShoppingBag className="h-3.5 w-3.5" />
+              Active Orders ({orders.length})
             </button>
             <button
               type="button"
@@ -333,52 +349,54 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
           <div className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
             {activeTab === 'market'
               ? 'Market & Investments'
-              : activeTab === 'orders'
-                ? `Active Orders (${orders.length})`
-                : `Contracts (${contracts.length})`}
+              : activeTab === 'wallet'
+                ? 'Wallet'
+                : activeTab === 'orders'
+                  ? `Active Orders (${orders.length})`
+                  : `Contracts (${contracts.length})`}
           </div>
         )}
 
         {activeTab !== 'market' && (
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setAllChars(false)}
-                className={`border px-2 py-1 ${
-                  !allChars
-                    ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-                    : 'border-eve-border bg-eve-bg text-eve-muted'
-                }`}
-              >
-                Active Pilot
-              </button>
-              <button
-                type="button"
-                onClick={() => setAllChars(true)}
-                className={`border px-2 py-1 ${
-                  allChars
-                    ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-                    : 'border-eve-border bg-eve-bg text-eve-muted'
-                }`}
-              >
-                All Characters
-              </button>
-            </div>
+            <select
+              value={selectedCharId === null ? 'all' : String(selectedCharId)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSelectedCharId(v === 'all' ? null : Number(v));
+              }}
+              className="border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] font-medium text-eve-text outline-none focus:border-eve-accent"
+            >
+              <option value="all">All Registered Characters</option>
+              {characters.map((c) => (
+                <option key={c.characterId} value={String(c.characterId)}>
+                  {c.characterName}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
-              onClick={() => void (activeTab === 'orders' ? loadOrders(true) : loadContracts(true))}
-              disabled={ordersLoading || contractsLoading}
+              onClick={() => {
+                if (activeTab === 'wallet') setWalletRefreshNonce((n) => n + 1);
+                else if (activeTab === 'orders') void loadOrders(true);
+                else if (activeTab === 'contracts') void loadContracts(true);
+                else if (activeTab === 'journal') void loadJournal();
+              }}
+              disabled={ordersLoading || contractsLoading || journalLoading}
               className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${ordersLoading || contractsLoading ? 'animate-spin' : ''}`}
+                className={`h-3.5 w-3.5 ${ordersLoading || contractsLoading || journalLoading ? 'animate-spin' : ''}`}
               />
               Refresh
             </button>
           </div>
         )}
       </div>
+
+      {activeTab === 'wallet' && (
+        <WalletTab selectedCharId={selectedCharId} refreshNonce={walletRefreshNonce} />
+      )}
 
       {activeTab === 'orders' && (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">

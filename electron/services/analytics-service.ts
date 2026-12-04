@@ -594,14 +594,15 @@ export class AnalyticsService {
       date: number;
       ref_type: string;
       amount: number;
+      balance: number | null;
       reason: string | null;
     }>(
-      `SELECT w.journal_id, w.character_id, c.character_name, w.date, w.ref_type, w.amount, w.reason
+      `SELECT w.journal_id, w.character_id, c.character_name, w.date, w.ref_type, w.amount, w.balance, w.reason
        FROM wallet_journal w
        LEFT JOIN characters c ON c.character_id = w.character_id
        WHERE w.character_id IN (${targetIds.map(() => '?').join(',')})
        ORDER BY w.date DESC
-       LIMIT 200`,
+       LIMIT 10000`,
       targetIds
     );
 
@@ -618,6 +619,7 @@ export class AnalyticsService {
         date: j.date,
         refType: j.ref_type,
         amount: j.amount,
+        balance: j.balance ?? null,
         reason: isBountyOrNumeric ? '' : rawReason
       };
     });

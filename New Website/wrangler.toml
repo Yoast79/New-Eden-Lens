@@ -1,4 +1,4 @@
-name = "new-eden-lens"
+name = "new-eden-lens-preview"
 compatibility_date = "2025-02-01"
 pages_build_output_dir = "dist"
 

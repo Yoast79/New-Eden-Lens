@@ -4,13 +4,15 @@ import type { ModuleProps } from '@shared/types/module';
 import type { AssetItemDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { formatIsk } from '@/core/utils/format';
 
 type AssetSortField = 'typeName' | 'characterName' | 'locationName' | 'quantity' | 'totalValue';
 
 export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
   const [assets, setAssets] = useState<AssetItemDto[]>([]);
-  const [allCharactersMode, setAllCharactersMode] = useState(true);
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(null);
   const [includeCorp, setIncludeCorp] = useState(true);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -33,7 +35,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
     }
   };
 
-  const targetCharId = allCharactersMode ? null : activeCharacterId;
+  const targetCharId = selectedCharId;
 
   const loadAssets = useCallback(async () => {
     const list = await window.eveLens.assets.list(targetCharId, includeCorp);
@@ -153,29 +155,22 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
             Assets &amp; Valuation
           </span>
 
-          <div className="flex items-center gap-1 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setAllCharactersMode(false)}
-              className={`border px-2.5 py-1 ${
-                !allCharactersMode
-                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-                  : 'border-eve-border bg-eve-bg text-eve-muted'
-              }`}
+          <div className="flex items-center gap-2 text-[11px]">
+            <select
+              value={selectedCharId === null ? 'all' : String(selectedCharId)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSelectedCharId(v === 'all' ? null : Number(v));
+              }}
+              className="border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] font-medium text-eve-text outline-none focus:border-eve-accent"
             >
-              Active Pilot
-            </button>
-            <button
-              type="button"
-              onClick={() => setAllCharactersMode(true)}
-              className={`border px-2.5 py-1 ${
-                allCharactersMode
-                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-                  : 'border-eve-border bg-eve-bg text-eve-muted'
-              }`}
-            >
-              All Characters (Complete List)
-            </button>
+              <option value="all">All Registered Characters</option>
+              {characters.map((c) => (
+                <option key={c.characterId} value={String(c.characterId)}>
+                  {c.characterName}
+                </option>
+              ))}
+            </select>
             <label className="ml-1 inline-flex items-center gap-1 text-[11px] text-eve-muted">
               <input
                 type="checkbox"

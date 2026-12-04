@@ -532,6 +532,7 @@ export interface PilotAnalyticsDto {
     date: number;
     refType: string;
     amount: number;
+    balance?: number | null;
     reason: string;
   }>;
   clones: {
