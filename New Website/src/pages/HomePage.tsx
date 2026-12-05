@@ -4,10 +4,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileText,
   Github,
   Heart,
   MessageSquare,
   Send,
+  ShieldCheck,
   Sparkles
 } from 'lucide-react';
 import { DISCORD_URL, GITHUB_URL, MODULE_LABELS, REFERRAL_URL, type PageId } from '../types/site';
@@ -76,6 +78,25 @@ export function HomePage({
   }, []);
 
   // Contact form + 2nd-message 120s slow-mode
+  const [latestRelease, setLatestRelease] = useState<{
+    version: string;
+    title: string;
+    date: string;
+    fileSize?: string;
+    virusTotalUrl?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    void fetch('/api/releases')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const list = Array.isArray(data) ? data : Array.isArray(data?.releases) ? data.releases : [];
+        if (list[0]) {
+          setLatestRelease(list[0]);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
   const [category, setCategory] = useState<'general' | 'bug' | 'feature'>('general');
   const [name, setName] = useState('');
   const [contact, setContact] = useState('');
@@ -149,7 +170,7 @@ export function HomePage({
           <div className="space-y-6 lg:col-span-7">
             <div className="inline-flex items-center gap-2 rounded-full border border-sky-400/35 bg-sky-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-widest text-sky-300">
               <Sparkles className="h-3.5 w-3.5" />
-              Local-First Windows Companion • v0.8.0
+              Local-First Windows Companion • {latestRelease?.version ?? 'v0.8.6'}
             </div>
             <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-5xl">
               Every tool you need in{' '}
@@ -169,7 +190,7 @@ export function HomePage({
                 className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-purple-600 px-5 py-3 text-sm font-bold text-white shadow-[0_0_24px_rgba(56,189,248,0.35)] transition hover:brightness-110"
               >
                 <Download className="h-4 w-4" />
-                Download for Windows
+                Download for Windows{latestRelease?.version ? ` (${latestRelease.version})` : ''}
               </a>
               <a
                 href={DISCORD_URL}
@@ -213,6 +234,61 @@ export function HomePage({
                 })}
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Download Section */}
+      <section className="nel-glass-neon rounded-2xl p-6 sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-sky-300">
+              Latest Release {latestRelease?.version ? `• ${latestRelease.version}` : ''}
+              {latestRelease?.fileSize ? ` (${latestRelease.fileSize})` : ''}
+            </div>
+            <h2 className="text-xl font-extrabold text-white">
+              Download New Eden Lens
+            </h2>
+            <p className="text-xs text-slate-300">
+              {latestRelease?.title || 'Windows x64 Installer — Local-first EVE Online companion.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <a
+              href="/api/download"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-purple-600 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.3)] transition hover:brightness-110"
+            >
+              <Download className="h-4 w-4" />
+              Download {latestRelease?.version ?? ''}
+            </a>
+            {latestRelease?.virusTotalUrl && (
+              <a
+                href={latestRelease.virusTotalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                VirusTotal
+              </a>
+            )}
+            <a
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-600/70 bg-slate-900/70 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-sky-400/60 hover:text-white"
+            >
+              <Github className="h-4 w-4" />
+              GitHub
+            </a>
+            <button
+              type="button"
+              onClick={() => onNavigate('changelog')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-purple-400/40 bg-purple-500/15 px-3.5 py-2.5 text-xs font-semibold text-purple-200 hover:bg-purple-500/25"
+            >
+              <FileText className="h-4 w-4" />
+              Patch Notes
+            </button>
           </div>
         </div>
       </section>

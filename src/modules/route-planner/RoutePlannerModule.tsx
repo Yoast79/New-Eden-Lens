@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import type {
   IntelTrackerAlertEvent,
   JumpGateRow,
@@ -34,6 +35,16 @@ import { getSecurityColorClass } from '@/core/utils/format';
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
 export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [pushTargetCharId, setPushTargetCharId] = useState<number | null>(
+    () => activeCharacterId ?? null
+  );
+
+  useEffect(() => {
+    if (pushTargetCharId === null && characters.length > 0) {
+      setPushTargetCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [pushTargetCharId, characters, activeCharacterId]);
   const {
     activeRoute: route,
     setActiveRoute: setRoute,
@@ -546,8 +557,8 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
 
   const handlePushToAutopilot = async () => {
     if (!route || route.jumps.length === 0) return;
-    if (activeCharacterId === null) {
-      setStatusMsg('Select a single character in the top bar to push waypoints to EVE.');
+    if (pushTargetCharId === null) {
+      setStatusMsg('Select a character to push waypoints to EVE.');
       return;
     }
 
@@ -558,7 +569,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
     try {
       for (let i = 0; i < targets.length; i++) {
         await window.eveLens.nav.setAutopilotWaypoint(
-          activeCharacterId,
+          pushTargetCharId,
           targets[i].solarSystemId,
           i === 0,
           false
@@ -891,15 +902,33 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 </button>
               </>
             )}
-            <button
-              type="button"
-              disabled={!route || route.jumps.length === 0 || loading}
-              onClick={() => void handlePushToAutopilot()}
-              className="ml-auto inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] font-semibold text-eve-accent disabled:opacity-40"
-            >
-              <Send className="h-3 w-3" />
-              Push to EVE
-            </button>
+            <div className="ml-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!route || route.jumps.length === 0 || loading || pushTargetCharId === null}
+                onClick={() => void handlePushToAutopilot()}
+                className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] font-semibold text-eve-accent disabled:opacity-40"
+              >
+                <Send className="h-3 w-3" />
+                Push to...
+              </button>
+              <select
+                value={pushTargetCharId === null ? '' : String(pushTargetCharId)}
+                onChange={(e) => setPushTargetCharId(e.target.value ? Number(e.target.value) : null)}
+                disabled={characters.length === 0}
+                className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text outline-none focus:border-eve-accent disabled:opacity-40"
+              >
+                {characters.length === 0 ? (
+                  <option value="">No characters</option>
+                ) : (
+                  characters.map((c) => (
+                    <option key={c.characterId} value={String(c.characterId)}>
+                      {c.characterName}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
           </div>
           {route && route.jumps.length > 0 && (
             <div className="text-[10px] text-eve-muted">

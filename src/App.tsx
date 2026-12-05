@@ -303,9 +303,10 @@ function LensWorkspace() {
                 {updatePrompt.fileSize ? ` • ${updatePrompt.fileSize}` : ''}
               </div>
               {updatePrompt.notes && (
-                <div className="max-h-40 overflow-y-auto whitespace-pre-wrap border border-eve-border bg-eve-bg/60 p-2.5 text-[11px] text-eve-text">
-                  {updatePrompt.notes}
-                </div>
+                <div
+                  className="max-h-40 overflow-y-auto whitespace-pre-wrap border border-eve-border bg-eve-bg/60 p-2.5 text-[11px] text-eve-text [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-4"
+                  dangerouslySetInnerHTML={{ __html: updatePrompt.notes }}
+                />
               )}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <div className="flex items-center gap-2">

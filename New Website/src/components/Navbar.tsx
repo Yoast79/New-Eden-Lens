@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Download, Github, MessageSquare } from 'lucide-react';
 import { DISCORD_URL, GITHUB_URL, type PageId } from '../types/site';
 
@@ -5,7 +6,7 @@ const NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'home', label: 'Home' },
   { id: 'modules', label: 'Modules' },
   { id: 'gallery', label: 'Gallery' },
-  { id: 'changelog', label: 'Changelog' },
+  { id: 'changelog', label: 'Download' },
   { id: 'faq', label: 'FAQ' },
   { id: 'help', label: 'Help & Tutorials' }
 ];
@@ -17,6 +18,19 @@ export function Navbar({
   page: PageId;
   onNavigate: (p: PageId) => void;
 }) {
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    void fetch('/api/releases')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const list = Array.isArray(data) ? data : Array.isArray(data?.releases) ? data.releases : [];
+        if (list[0]?.version) {
+          setLatestVersion(String(list[0].version));
+        }
+      })
+      .catch(() => undefined);
+  }, []);
   return (
     <header className="fixed inset-x-0 top-0 z-40 border-b border-sky-400/20 bg-[#050816]/88 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
@@ -84,7 +98,7 @@ export function Navbar({
             className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-purple-600 px-3 py-1.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.35)] transition hover:brightness-110"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Download</span>
+            <span>Download{latestVersion ? ` ${latestVersion}` : ''}</span>
           </a>
         </div>
       </div>

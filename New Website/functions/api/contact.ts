@@ -1,13 +1,5 @@
 import { jsonResponse, type Env } from './_shared';
 
-const WEBHOOKS = {
-  general:
-    'https://discord.com/api/webhooks/1575888670798381129/CdRpHH4DcqXeVUF98rtlS36CHBFtlOgtukDmw04t16n6YfobpSaVjyv_8gHZR584RxTz',
-  bug: 'https://discord.com/api/webhooks/1576018682184864060/W-q2v9av2-NmV4T4oNCCxIMlgUGyFntGW5sfZ8ikp5dXFsx8dV4mtsnL9Xf8zGqpeg-1',
-  feature:
-    'https://discord.com/api/webhooks/1576018849889783828/Y8GlTQae8mwBdW0oPIDcdU-LoD8TLelQ3r6Sy3X1OM0Xb28iMqqTmSScZSyWIogpbgHs'
-} as const;
-
 export const onRequestPost = async (context: { request: Request; env: Env }): Promise<Response> => {
   try {
     const body = (await context.request.json()) as {
@@ -26,13 +18,25 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
       return jsonResponse({ ok: false, error: 'Please enter a message.' }, 400);
     }
 
+    const envWithHooks = context.env as Env & {
+      DISCORD_CONTACT_WEBHOOK_URL?: string;
+      DISCORD_BUG_WEBHOOK_URL?: string;
+      DISCORD_FEATURE_WEBHOOK_URL?: string;
+    };
+
     const webhookUrl =
       category === 'bug'
-        ? WEBHOOKS.bug
+        ? envWithHooks.DISCORD_BUG_WEBHOOK_URL
         : category === 'feature'
-          ? WEBHOOKS.feature
-          : (context.env as Env & { DISCORD_CONTACT_WEBHOOK_URL?: string }).DISCORD_CONTACT_WEBHOOK_URL ||
-            WEBHOOKS.general;
+          ? envWithHooks.DISCORD_FEATURE_WEBHOOK_URL
+          : envWithHooks.DISCORD_CONTACT_WEBHOOK_URL;
+
+    if (!webhookUrl) {
+      return jsonResponse(
+        { ok: false, error: 'Contact webhook is not configured on the server.' },
+        503
+      );
+    }
 
     const titleMap = {
       general: 'General Contact Message',

@@ -165,6 +165,14 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
               <Lightbulb className="h-3 w-3" />
               Feature Requests
             </button>
+            <button
+              type="button"
+              onClick={() => void window.eveLens.app.openExternal('https://new-eden-lens.com/#contact')}
+              className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] text-eve-muted hover:border-eve-accent/50 hover:text-eve-accent"
+            >
+              <MessageSquare className="h-3 w-3" />
+              Send Message
+            </button>
           </div>
         </div>
 

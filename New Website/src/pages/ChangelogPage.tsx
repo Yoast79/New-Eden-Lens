@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Download, ShieldCheck, Tag } from 'lucide-react';
+import { Download, Github, ShieldCheck, Tag } from 'lucide-react';
+import { GITHUB_URL } from '../types/site';
 
 interface ReleaseEntry {
   version: string;
@@ -17,9 +18,8 @@ export function ChangelogPage() {
     void fetch('/api/releases')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (Array.isArray(data)) {
-          setReleases(data as ReleaseEntry[]);
-        }
+        const list = Array.isArray(data) ? data : Array.isArray(data?.releases) ? data.releases : [];
+        setReleases(list as ReleaseEntry[]);
       })
       .catch(() => undefined);
   }, []);
@@ -28,11 +28,11 @@ export function ChangelogPage() {
     <div className="space-y-6">
       <div className="nel-glass-neon rounded-2xl p-6">
         <div className="text-[11px] font-bold uppercase tracking-widest text-purple-300">
-          Release History
+          Downloads &amp; Patch Notes
         </div>
-        <h1 className="mt-1 text-2xl font-extrabold text-white sm:text-3xl">Changelog &amp; Downloads</h1>
+        <h1 className="mt-1 text-2xl font-extrabold text-white sm:text-3xl">Download New Eden Lens</h1>
         <p className="mt-2 text-sm text-slate-300">
-          Every update to New Eden Lens, with the latest installer ready to download at the top.
+          Latest Windows installer at the top, along with VirusTotal scan links and automatic patch notes for every release.
         </p>
       </div>
 
@@ -79,13 +79,24 @@ export function ChangelogPage() {
                   </a>
                 )}
                 {isLatest && (
-                  <a
-                    href="/api/download"
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-purple-600 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.3)] transition hover:brightness-110"
-                  >
-                    <Download className="h-4 w-4" />
-                    Download {rel.version}
-                  </a>
+                  <>
+                    <a
+                      href={GITHUB_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-600/70 bg-slate-900/70 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-sky-400/60 hover:text-white"
+                    >
+                      <Github className="h-3.5 w-3.5" />
+                      GitHub
+                    </a>
+                    <a
+                      href="/api/download"
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-purple-600 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.3)] transition hover:brightness-110"
+                    >
+                      <Download className="h-4 w-4" />
+                      Download {rel.version}
+                    </a>
+                  </>
                 )}
               </div>
             </div>
