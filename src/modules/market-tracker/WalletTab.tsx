@@ -133,6 +133,8 @@ export function WalletTab({
   const [journalLoading, setJournalLoading] = useState(false);
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('14d');
   const [historyFilter, setHistoryFilter] = useState('');
+  const [tableFlowFilter, setTableFlowFilter] = useState<'all' | 'income' | 'expenses'>('all');
+  const [refTypeFilter, setRefTypeFilter] = useState<string>('all');
   const [enabledSeries, setEnabledSeries] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
     for (const s of WALLET_SERIES) init[s.key] = true;
@@ -315,17 +317,29 @@ export function WalletTab({
     return { incomeData: incRows, expenseData: expRows };
   }, [selectedCharId, timeFilteredJournal, timeFrame]);
 
+  const availableRefTypes = useMemo(() => {
+    const set = new Set<string>();
+    for (const j of timeFilteredJournal) {
+      if (j.refType) set.add(j.refType);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [timeFilteredJournal]);
+
   const filteredTableRows = useMemo(() => {
     const q = historyFilter.trim().toLowerCase();
-    if (!q) return timeFilteredJournal;
-    return timeFilteredJournal.filter(
-      (j) =>
+    return timeFilteredJournal.filter((j) => {
+      if (tableFlowFilter === 'income' && j.amount <= 0) return false;
+      if (tableFlowFilter === 'expenses' && j.amount >= 0) return false;
+      if (refTypeFilter !== 'all' && j.refType !== refTypeFilter) return false;
+      if (!q) return true;
+      return (
         j.refType.toLowerCase().includes(q) ||
         classifyJournalRefType(j.refType).toLowerCase().includes(q) ||
         (j.reason ?? '').toLowerCase().includes(q) ||
         (j.characterName ?? '').toLowerCase().includes(q)
-    );
-  }, [timeFilteredJournal, historyFilter]);
+      );
+    });
+  }, [timeFilteredJournal, historyFilter, tableFlowFilter, refTypeFilter]);
 
   const singleChar = selectedCharId !== null ? characters.find((c) => c.characterId === selectedCharId) : null;
 
@@ -577,14 +591,50 @@ export function WalletTab({
           )}
 
           {/* History Table */}
-          <div className="flex items-center justify-between gap-2">
-            <input
-              type="text"
-              value={historyFilter}
-              onChange={(e) => setHistoryFilter(e.target.value)}
-              placeholder="Filter wallet history (category, ref type, reason, pilot)..."
-              className="w-96 max-w-full border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={historyFilter}
+                onChange={(e) => setHistoryFilter(e.target.value)}
+                placeholder="Filter wallet history (category, ref type, reason, pilot)..."
+                className="w-96 max-w-full border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
+              />
+              <button
+                type="button"
+                onClick={() => setTableFlowFilter((f) => (f === 'income' ? 'all' : 'income'))}
+                className={`border px-2.5 py-1 text-xs font-semibold ${
+                  tableFlowFilter === 'income'
+                    ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/60'
+                    : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300/80 hover:border-emerald-400 hover:text-emerald-200'
+                }`}
+              >
+                Income
+              </button>
+              <button
+                type="button"
+                onClick={() => setTableFlowFilter((f) => (f === 'expenses' ? 'all' : 'expenses'))}
+                className={`border px-2.5 py-1 text-xs font-semibold ${
+                  tableFlowFilter === 'expenses'
+                    ? 'border-rose-400 bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/60'
+                    : 'border-rose-500/40 bg-rose-500/10 text-rose-300/80 hover:border-rose-400 hover:text-rose-200'
+                }`}
+              >
+                Expenses
+              </button>
+              <select
+                value={refTypeFilter}
+                onChange={(e) => setRefTypeFilter(e.target.value)}
+                className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
+              >
+                <option value="all">All Ref Types ({availableRefTypes.length})</option>
+                {availableRefTypes.map((rt) => (
+                  <option key={rt} value={rt}>
+                    {rt}
+                  </option>
+                ))}
+              </select>
+            </div>
             <span className="text-[11px] text-eve-muted">
               Showing {filteredTableRows.length} entries (stored locally)
             </span>

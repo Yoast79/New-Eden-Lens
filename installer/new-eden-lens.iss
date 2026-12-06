@@ -1,5 +1,5 @@
 #define MyAppName "New Eden Lens"
-#define MyAppVersion "0.8.6"
+#define MyAppVersion "0.8.8"
 #define MyAppPublisher "New Eden Lens"
 #define MyAppURL "https://new-eden-lens.com"
 #define MyAppExeName "New Eden Lens.exe"
@@ -53,4 +53,26 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure DrawSidebarVersion(BitmapCtrl: TBitmapImage);
+var
+  VerText: string;
+  TW: Integer;
+begin
+  VerText := 'v{#MyAppVersion}';
+  BitmapCtrl.Bitmap.Canvas.Font.Name := 'Segoe UI';
+  BitmapCtrl.Bitmap.Canvas.Font.Size := 10;
+  BitmapCtrl.Bitmap.Canvas.Font.Style := [fsBold];
+  BitmapCtrl.Bitmap.Canvas.Font.Color := $F8BD38;
+  BitmapCtrl.Bitmap.Canvas.Brush.Style := bsClear;
+  TW := BitmapCtrl.Bitmap.Canvas.TextWidth(VerText);
+  BitmapCtrl.Bitmap.Canvas.TextOut((BitmapCtrl.Bitmap.Width - TW) div 2, 208, VerText);
+end;
+
+procedure InitializeWizard();
+begin
+  DrawSidebarVersion(WizardForm.WizardBitmapImage);
+  DrawSidebarVersion(WizardForm.WizardBitmapImage2);
+end;
 

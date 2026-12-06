@@ -78,7 +78,7 @@ export class StandingsService {
   }
 
   async getOverview(forceRefresh = false): Promise<StandingsOverviewDto> {
-    if (!forceRefresh && this.overviewCache && Date.now() - this.overviewCache.fetchedAt < 300_000) {
+    if (!forceRefresh && this.overviewCache && Date.now() - this.overviewCache.fetchedAt < 600_000) {
       return this.overviewCache.data;
     }
     if (this.inFlightOverview) return this.inFlightOverview;
@@ -354,7 +354,33 @@ export class StandingsService {
       sourceLabel: input.sourceLabel?.trim() || 'In-App',
       notes: input.notes ?? ''
     });
-    this.invalidateCache();
+    if (this.overviewCache) {
+      const manual = this.intelService.listManualStandings();
+      const nonManual = this.overviewCache.data.entries.filter((e) => e.source !== 'manual');
+      const manualEntries: StandingEntryDto[] = manual.map((m) => ({
+        id: `manual-${m.id}`,
+        source: 'manual',
+        manualId: m.id,
+        ownerKind: 'manual',
+        ownerId: null,
+        ownerName: m.sourceLabel || 'In-App',
+        targetId: null,
+        targetName: m.targetName,
+        targetType: 'unknown',
+        standing: m.standing,
+        labels: [m.sourceLabel || 'In-App'],
+        notes: m.notes ?? '',
+        updatedAt: m.updatedAt
+      }));
+      this.overviewCache = {
+        fetchedAt: this.overviewCache.fetchedAt,
+        data: {
+          ...this.overviewCache.data,
+          entries: [...manualEntries, ...nonManual]
+        }
+      };
+      return this.overviewCache.data;
+    }
     return this.getOverview(false);
   }
 

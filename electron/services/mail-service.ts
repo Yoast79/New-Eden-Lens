@@ -79,10 +79,54 @@ function formatNotificationText(
   resolveId: (keyNorm: string, id: number) => string | null
 ): string {
   if (!text) return 'No additional details.';
-  return text
+  const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean)
+    .filter(Boolean);
+
+  // Handle YAML list-of-lists used by NPCStandingsLost / NPCStandingsGained:
+  // - - <entityId>
+  // - <senderId>
+  // - <delta>
+  // - <min>
+  // - <max>
+  // - <newStanding?>
+  if (lines.some((l) => /^-\s*-\s*\d+$/.test(l))) {
+    const out: string[] = [];
+    let i = 0;
+    while (i < lines.length) {
+      const m = lines[i].match(/^-\s*-\s*(\d+)$/);
+      if (m) {
+        const vals: number[] = [Number(m[1])];
+        i++;
+        while (i < lines.length && !/^-\s*-\s*\d+$/.test(lines[i])) {
+          const item = lines[i].match(/^-\s*(-?\d+(?:\.\d+)?)$/);
+          if (item) vals.push(Number(item[1]));
+          i++;
+        }
+        const entityId = vals[0];
+        const delta = vals[2];
+        const newStanding = vals[5];
+        const entityName = resolveId('entityid', entityId) ?? `Entity #${entityId}`;
+        if (typeof delta === 'number' && Number.isFinite(delta)) {
+          const sign = delta >= 0 ? '+' : '';
+          const newStr =
+            typeof newStanding === 'number' && Number.isFinite(newStanding)
+              ? ` (New: ${newStanding.toFixed(2)})`
+              : '';
+          out.push(`${entityName}: ${sign}${delta.toFixed(2)} standing${newStr}`);
+        } else {
+          out.push(entityName);
+        }
+      } else {
+        out.push(lines[i]);
+        i++;
+      }
+    }
+    return out.join('\n');
+  }
+
+  return lines
     .map((line) => {
       const idx = line.indexOf(':');
       if (idx > 0) {
@@ -610,6 +654,12 @@ export class MailService {
         }
         if (n.text) {
           for (const line of n.text.split(/\r?\n/)) {
+            const tupleMatch = line.trim().match(/^-\s*-\s*(\d+)$/);
+            if (tupleMatch) {
+              const idNum = Number(tupleMatch[1]);
+              if (Number.isInteger(idNum) && idNum > 0) idsToResolve.push(idNum);
+              continue;
+            }
             const idx = line.indexOf(':');
             if (idx <= 0) continue;
             const keyNorm = line.slice(0, idx).trim().toLowerCase();

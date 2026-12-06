@@ -17,8 +17,52 @@ import type { StandingEntryDto, StandingsOverviewDto } from '@shared/types/modul
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { EveIcon } from '@/core/components/EveIcon';
 
-type ScopeTab = 'all' | 'character' | 'corporation' | 'alliance' | 'manual';
+type ScopeTab = 'all' | 'character' | 'corporation' | 'alliance' | 'npc' | 'manual';
 type StandingTier = 'all' | 'excellent' | 'good' | 'neutral' | 'bad' | 'terrible';
+
+const EVE_STANDING_BUTTONS: Array<{
+  tier: Exclude<StandingTier, 'all'>;
+  value: number;
+  label: string;
+  baseCls: string;
+  activeCls: string;
+}> = [
+  {
+    tier: 'terrible',
+    value: -10,
+    label: '-10',
+    baseCls: 'border-rose-500/40 bg-rose-950/35 text-rose-300/80 hover:border-rose-400',
+    activeCls: 'border-rose-400 bg-rose-600/30 text-rose-100 ring-1 ring-rose-400'
+  },
+  {
+    tier: 'bad',
+    value: -5,
+    label: '-5',
+    baseCls: 'border-orange-500/40 bg-orange-950/35 text-orange-300/80 hover:border-orange-400',
+    activeCls: 'border-orange-400 bg-orange-600/30 text-orange-100 ring-1 ring-orange-400'
+  },
+  {
+    tier: 'neutral',
+    value: 0,
+    label: '0',
+    baseCls: 'border-slate-500/40 bg-slate-800/50 text-slate-300/80 hover:border-slate-400',
+    activeCls: 'border-slate-300 bg-slate-600/40 text-white ring-1 ring-slate-300'
+  },
+  {
+    tier: 'good',
+    value: 5,
+    label: '+5',
+    baseCls: 'border-sky-500/40 bg-sky-950/35 text-sky-300/80 hover:border-sky-400',
+    activeCls: 'border-sky-400 bg-sky-600/30 text-sky-100 ring-1 ring-sky-400'
+  },
+  {
+    tier: 'excellent',
+    value: 10,
+    label: '+10',
+    baseCls: 'border-blue-500/40 bg-blue-950/45 text-blue-300/80 hover:border-blue-400',
+    activeCls: 'border-blue-400 bg-blue-600/35 text-blue-100 ring-1 ring-blue-400'
+  }
+];
 
 function getStandingBadge(standing: number): { label: string; cls: string } {
   if (standing >= 5) {
@@ -87,9 +131,45 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
   const [notesInput, setNotesInput] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Edit Note modal
+  // Edit Note / Standing modal
   const [editingEntry, setEditingEntry] = useState<StandingEntryDto | null>(null);
   const [editNoteText, setEditNoteText] = useState('');
+  const [editStandingVal, setEditStandingVal] = useState<number>(0);
+  const [editTargetName, setEditTargetName] = useState('');
+
+  // Fuzzy entity search for Set Standing & Edit modals
+  const [searchCandidates, setSearchCandidates] = useState<Array<{ id: number; name: string; kind: string }>>([]);
+  const [searchOpenFor, setSearchOpenFor] = useState<'add' | 'edit' | null>(null);
+
+  const runEntityFuzzySearch = useCallback(async (query: string, target: 'add' | 'edit') => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setSearchCandidates([]);
+      setSearchOpenFor(null);
+      return;
+    }
+    try {
+      const [chars, corps, allies] = await Promise.all([
+        window.eveLens.killboard.resolveEntityNames('character', q).catch(() => []),
+        window.eveLens.killboard.resolveEntityNames('corporation', q).catch(() => []),
+        window.eveLens.killboard.resolveEntityNames('alliance', q).catch(() => [])
+      ]);
+      const merged: Array<{ id: number; name: string; kind: string }> = [
+        ...chars.slice(0, 4).map((x) => ({ ...x, kind: 'Pilot' })),
+        ...corps.slice(0, 4).map((x) => ({ ...x, kind: 'Corp' })),
+        ...allies.slice(0, 4).map((x) => ({ ...x, kind: 'Alliance' }))
+      ];
+      setSearchCandidates(merged);
+      setSearchOpenFor(merged.length > 0 ? target : null);
+    } catch {
+      setSearchCandidates([]);
+      setSearchOpenFor(null);
+    }
+  }, []);
+
+  // NPC standings state
+  const [npcEntries, setNpcEntries] = useState<StandingEntryDto[]>([]);
+  const [npcLoading, setNpcLoading] = useState(false);
 
   useEffect(() => {
     if (activeCharacterId && !writeCharId) {
@@ -114,10 +194,101 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
     void loadStandings(false);
   }, [loadStandings]);
 
+  const loadNpcStandings = useCallback(async () => {
+    const targets =
+      selectedOwnerId === 'all'
+        ? characters
+        : characters.filter((c) => c.characterId === selectedOwnerId);
+    if (targets.length === 0) {
+      setNpcEntries([]);
+      return;
+    }
+    setNpcLoading(true);
+    try {
+      const corpMap = new Map<number, string>();
+      const npcCorps = await window.eveLens.market.listNpcCorporations().catch(() => []);
+      for (const c of npcCorps) corpMap.set(c.id, c.name);
+
+      const rawRows: Array<{
+        charId: number;
+        charName: string;
+        fromId: number;
+        fromType: 'agent' | 'npc_corp' | 'faction';
+        standing: number;
+      }> = [];
+      const unresolvedIds = new Set<number>();
+
+      await Promise.all(
+        targets.map(async (c) => {
+          try {
+            const rows = await window.eveLens.esi.request<
+              Array<{ from_id: number; from_type: 'agent' | 'npc_corp' | 'faction'; standing: number }>
+            >(`/characters/${c.characterId}/standings/`, { characterId: c.characterId });
+            if (Array.isArray(rows)) {
+              for (const r of rows) {
+                rawRows.push({
+                  charId: c.characterId,
+                  charName: c.characterName,
+                  fromId: r.from_id,
+                  fromType: r.from_type,
+                  standing: r.standing
+                });
+                if (!corpMap.has(r.from_id)) unresolvedIds.add(r.from_id);
+              }
+            }
+          } catch {
+            // ignore missing scope or transient error
+          }
+        })
+      );
+
+      if (unresolvedIds.size > 0) {
+        const idsArr = Array.from(unresolvedIds).slice(0, 500);
+        try {
+          const resolved = await window.eveLens.esi.request<Array<{ id: number; name: string }>>(
+            '/universe/names/',
+            { method: 'POST', body: idsArr }
+          );
+          if (Array.isArray(resolved)) {
+            for (const item of resolved) corpMap.set(item.id, item.name);
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      setNpcEntries(
+        rawRows.map((r) => ({
+          id: `npc-${r.charId}-${r.fromId}`,
+          source: 'esi',
+          ownerKind: 'character',
+          ownerId: r.charId,
+          ownerName: r.charName,
+          targetId: r.fromId,
+          targetName: corpMap.get(r.fromId) ?? `${r.fromType} #${r.fromId}`,
+          targetType: r.fromType === 'npc_corp' ? 'corporation' : r.fromType === 'faction' ? 'faction' : 'character',
+          standing: r.standing,
+          labels: [r.fromType === 'npc_corp' ? 'NPC Corp' : r.fromType === 'faction' ? 'Faction' : 'Agent'],
+          notes: '',
+          updatedAt: Date.now()
+        }))
+      );
+    } finally {
+      setNpcLoading(false);
+    }
+  }, [selectedOwnerId, characters]);
+
+  useEffect(() => {
+    if (scopeTab === 'npc') {
+      void loadNpcStandings();
+    }
+  }, [scopeTab, loadNpcStandings]);
+
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (overview?.entries ?? []).filter((e) => {
-      if (scopeTab !== 'all' && e.ownerKind !== scopeTab) return false;
+    const baseList = scopeTab === 'npc' ? npcEntries : (overview?.entries ?? []);
+    return baseList.filter((e) => {
+      if (scopeTab !== 'all' && scopeTab !== 'npc' && e.ownerKind !== scopeTab) return false;
       if (selectedOwnerId !== 'all' && e.ownerId !== selectedOwnerId) return false;
 
       if (tierFilter === 'excellent' && e.standing < 5) return false;
@@ -136,7 +307,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
       }
       return true;
     });
-  }, [overview, scopeTab, selectedOwnerId, tierFilter, search]);
+  }, [overview, npcEntries, scopeTab, selectedOwnerId, tierFilter, search]);
 
   const handleSaveStanding = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -186,19 +357,26 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
     if (!editingEntry) return;
     try {
       if (editingEntry.source === 'manual') {
-        await window.eveLens.intel.upsertManualStanding({
-          targetName: editingEntry.targetName,
-          standing: editingEntry.standing,
+        const nextName = editTargetName.trim() || editingEntry.targetName;
+        if (nextName !== editingEntry.targetName && editingEntry.manualId !== undefined) {
+          await window.eveLens.intel.deleteManualStanding(editingEntry.manualId);
+        }
+        const res = await window.eveLens.standings.writeStanding({
+          writeToGame: false,
+          characterId: null,
+          targetName: nextName,
+          standing: editStandingVal,
           sourceLabel: editingEntry.ownerName,
           notes: editNoteText.trim()
         });
+        setOverview(res);
       } else if (editingEntry.targetId) {
         await window.eveLens.standings.saveNote(editingEntry.targetId, editNoteText.trim());
+        await loadStandings(false);
       }
       setEditingEntry(null);
-      await loadStandings(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save note');
+      setError(err instanceof Error ? err.message : 'Failed to save');
     }
   };
 
@@ -218,6 +396,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                 { id: 'character', label: 'Characters', icon: User },
                 { id: 'corporation', label: 'Corporations', icon: Building2 },
                 { id: 'alliance', label: 'Alliances', icon: Globe },
+                { id: 'npc', label: 'NPC', icon: Shield },
                 { id: 'manual', label: 'In-App', icon: Shield }
               ] as const
             ).map((t) => {
@@ -276,7 +455,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
 
       {/* Filter Bar */}
       <div className="photon-panel flex flex-wrap items-center gap-2 px-4 py-2 text-xs">
-        {scopeTab === 'character' && (overview?.characters.length ?? 0) > 0 && (
+        {(scopeTab === 'character' || scopeTab === 'npc') && (overview?.characters.length ?? 0) > 0 && (
           <select
             value={selectedOwnerId === 'all' ? 'all' : String(selectedOwnerId)}
             onChange={(e) =>
@@ -327,18 +506,34 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
           </select>
         )}
 
-        <select
-          value={tierFilter}
-          onChange={(e) => setTierFilter(e.target.value as StandingTier)}
-          className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
-        >
-          <option value="all">All Standings ({overview?.entries.length ?? 0})</option>
-          <option value="excellent">Excellent (+5 to +10)</option>
-          <option value="good">Good (+0.1 to +4.9)</option>
-          <option value="neutral">Neutral (0)</option>
-          <option value="bad">Bad (-0.1 to -4.9)</option>
-          <option value="terrible">Terrible (-5 to -10)</option>
-        </select>
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setTierFilter('all')}
+            className={`border px-2 py-1 text-[11px] font-semibold ${
+              tierFilter === 'all'
+                ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+            }`}
+          >
+            All ({scopeTab === 'npc' ? npcEntries.length : (overview?.entries.length ?? 0)})
+          </button>
+          {EVE_STANDING_BUTTONS.map((b) => (
+            <button
+              key={b.tier}
+              type="button"
+              onClick={() => setTierFilter(b.tier)}
+              className={`border px-2 py-1 text-[11px] font-bold ${
+                tierFilter === b.tier ? b.activeCls : b.baseCls
+              }`}
+            >
+              {b.label}
+            </button>
+          ))}
+          {scopeTab === 'npc' && npcLoading && (
+            <span className="ml-1 text-[10px] text-eve-muted">Loading NPC...</span>
+          )}
+        </div>
 
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1.5 h-3.5 w-3.5 text-eve-muted" />
@@ -429,6 +624,9 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                             onClick={() => {
                               setEditingEntry(entry);
                               setEditNoteText(entry.notes);
+                              setEditStandingVal(entry.standing);
+                              setEditTargetName(entry.targetName);
+                              setSearchOpenFor(null);
                             }}
                             className="border border-eve-border p-1 text-eve-muted hover:border-eve-accent hover:text-eve-accent"
                             title="Edit Note"
@@ -478,7 +676,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
             </div>
 
             <form onSubmit={(e) => void handleSaveStanding(e)} className="space-y-2.5 text-xs">
-              <label className="block space-y-1">
+              <label className="relative block space-y-1">
                 <span className="text-[10px] uppercase text-eve-muted">
                   Target (Pilot / Corp / Alliance Name) *
                 </span>
@@ -486,10 +684,32 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                   type="text"
                   required
                   value={targetName}
-                  onChange={(e) => setTargetName(e.target.value)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setTargetName(v);
+                    void runEntityFuzzySearch(v, 'add');
+                  }}
                   placeholder="Exact character, corporation, or alliance name..."
                   className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
                 />
+                {searchOpenFor === 'add' && searchCandidates.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full z-50 mt-0.5 max-h-40 overflow-y-auto border border-eve-border bg-eve-panel shadow-xl">
+                    {searchCandidates.map((cand) => (
+                      <button
+                        key={`${cand.kind}-${cand.id}`}
+                        type="button"
+                        onClick={() => {
+                          setTargetName(cand.name);
+                          setSearchOpenFor(null);
+                        }}
+                        className="flex w-full items-center justify-between px-2.5 py-1 text-left text-xs hover:bg-eve-elevated"
+                      >
+                        <span className="text-eve-text">{cand.name}</span>
+                        <span className="text-[10px] text-eve-muted">{cand.kind}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </label>
 
               <div className="grid grid-cols-2 gap-2">
@@ -587,7 +807,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
           <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
-                Note: {editingEntry.targetName}
+                {editingEntry.source === 'manual' ? 'Edit In-App Standing' : 'Note'}: {editingEntry.targetName}
               </span>
               <button
                 type="button"
@@ -597,6 +817,58 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                 <X className="h-4 w-4" />
               </button>
             </div>
+            {editingEntry.source === 'manual' && (
+              <>
+                <label className="relative block space-y-1">
+                  <span className="text-[10px] uppercase text-eve-muted">Pilot / Corp / Alliance Name</span>
+                  <input
+                    type="text"
+                    value={editTargetName}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setEditTargetName(v);
+                      void runEntityFuzzySearch(v, 'edit');
+                    }}
+                    className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+                  />
+                  {searchOpenFor === 'edit' && searchCandidates.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full z-50 mt-0.5 max-h-40 overflow-y-auto border border-eve-border bg-eve-panel shadow-xl">
+                      {searchCandidates.map((cand) => (
+                        <button
+                          key={`${cand.kind}-${cand.id}`}
+                          type="button"
+                          onClick={() => {
+                            setEditTargetName(cand.name);
+                            setSearchOpenFor(null);
+                          }}
+                          className="flex w-full items-center justify-between px-2.5 py-1 text-left text-xs hover:bg-eve-elevated"
+                        >
+                          <span className="text-eve-text">{cand.name}</span>
+                          <span className="text-[10px] text-eve-muted">{cand.kind}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </label>
+                <div className="space-y-1">
+                  <div className="text-[10px] uppercase text-eve-muted">Standing</div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {EVE_STANDING_BUTTONS.map((b) => (
+                      <button
+                        key={b.tier}
+                        type="button"
+                        onClick={() => setEditStandingVal(b.value)}
+                        className={`border py-1.5 text-[11px] font-bold ${
+                          editStandingVal === b.value ? b.activeCls : b.baseCls
+                        }`}
+                      >
+                        {b.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
             <textarea
               rows={3}
               value={editNoteText}
@@ -617,7 +889,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                 onClick={() => void handleSaveNote()}
                 className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
               >
-                Save Note
+                Save
               </button>
             </div>
           </div>
