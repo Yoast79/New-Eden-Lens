@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Check, ClipboardPaste, Copy, Link2, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowUpDown, Check, ClipboardPaste, Copy, Link2, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import type { FleetCompositionDto, FleetMemberDto, SavedFittingRow } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
@@ -16,8 +16,45 @@ const FLEET_ROLES = [
   'Booster',
   'Scout',
   'Cyno',
-  'Hauler'
+  'Hauler',
+  'α Alpha',
+  'Ω Omega'
 ] as const;
+
+function getFleetLabelClass(label: string): string {
+  switch (label.trim().toLowerCase()) {
+    case 'dps':
+      return 'border-red-500 bg-red-600/80 text-white';
+    case 'fc':
+      return 'border-purple-500 bg-purple-600/80 text-white';
+    case 'logi':
+      return 'border-sky-300 bg-sky-300 text-slate-950';
+    case 'tackle':
+      return 'border-orange-400 bg-orange-500 text-slate-950';
+    case 'bridger':
+      return 'border-slate-600 bg-black text-slate-100';
+    case 'miner':
+      return 'border-cyan-300 bg-cyan-400 text-slate-950';
+    case 'salvager':
+      return 'border-indigo-400 bg-indigo-500 text-white';
+    case 'booster':
+      return 'border-emerald-400 bg-emerald-600 text-white';
+    case 'scout':
+      return 'border-blue-700 bg-blue-900 text-blue-100';
+    case 'cyno':
+      return 'border-zinc-500 bg-zinc-700 text-zinc-100';
+    case 'hauler':
+      return 'border-indigo-700 bg-indigo-950 text-indigo-100';
+    case 'α alpha':
+    case 'alpha':
+      return 'border-amber-600 bg-amber-700 text-white';
+    case 'ω omega':
+    case 'omega':
+      return 'border-yellow-300 bg-yellow-400 text-slate-950';
+    default:
+      return 'border-pink-400 bg-pink-500 text-slate-950';
+  }
+}
 
 export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
   const [fleets, setFleets] = useState<FleetCompositionDto[]>([]);
@@ -33,6 +70,9 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
   const [eftText, setEftText] = useState('');
   const [selectedRoles, setSelectedRoles] = useState<string[]>(['DPS']);
   const [customRole, setCustomRole] = useState('');
+  const [sortBy, setSortBy] = useState<'shipName' | 'roleLabel' | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [labelFilter, setLabelFilter] = useState<string>('all');
   const [quantity, setQuantity] = useState('5');
   const [notes, setNotes] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<{ kind: 'fleet' | 'member'; id: number } | null>(null);
@@ -408,7 +448,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Role notes..."
+                  placeholder="Label notes..."
                   className="w-36 border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
                 />
 
@@ -422,7 +462,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <span className="mr-1 text-[10px] uppercase text-eve-muted">Roles:</span>
+                <span className="mr-1 text-[10px] uppercase text-eve-muted">Labels:</span>
                 {FLEET_ROLES.map((r) => {
                   const active = selectedRoles.includes(r);
                   return (
@@ -432,7 +472,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
                       onClick={() => toggleRole(r, selectedRoles, setSelectedRoles)}
                       className={`border px-1.5 py-0.5 text-[10px] font-semibold ${
                         active
-                          ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                          ? getFleetLabelClass(r)
                           : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
                       }`}
                     >
@@ -452,23 +492,99 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
           )}
 
           <div className="flex-1 overflow-auto">
+            {activeFleet && activeFleet.members.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border bg-eve-panel/60 px-3 py-1.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] uppercase text-eve-muted">Filter Label:</span>
+                  <select
+                    value={labelFilter}
+                    onChange={(e) => setLabelFilter(e.target.value)}
+                    className="border border-eve-border bg-eve-bg px-2 py-0.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+                  >
+                    <option value="all">All Labels</option>
+                    {Array.from(
+                      new Set([
+                        ...FLEET_ROLES,
+                        ...activeFleet.members.flatMap((m) =>
+                          m.roleLabel
+                            .split(',')
+                            .map((r) => r.trim())
+                            .filter(Boolean)
+                        )
+                      ])
+                    ).map((lbl) => (
+                      <option key={lbl} value={lbl}>
+                        {lbl}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
             {!activeFleet || activeFleet.members.length === 0 ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-                Add saved ship fittings above and assign fleet roles (FC, DPS, Logi, Miner, Salvager, Tackle, etc.).
+                Add saved ship fittings above and assign fleet labels (FC, DPS, Logi, Alpha, Omega, etc.).
               </div>
             ) : (
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                   <tr className="border-b border-eve-border">
-                    <th className="px-3 py-2">Ship / Fit</th>
-                    <th className="px-3 py-2">Role</th>
+                    <th className="px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (sortBy === 'shipName') setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+                          else {
+                            setSortBy('shipName');
+                            setSortDir('asc');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 hover:text-eve-accent"
+                      >
+                        Ship / Fit
+                        <ArrowUpDown className="h-3 w-3" />
+                        {sortBy === 'shipName' && (sortDir === 'asc' ? '↑' : '↓')}
+                      </button>
+                    </th>
+                    <th className="px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (sortBy === 'roleLabel') setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+                          else {
+                            setSortBy('roleLabel');
+                            setSortDir('asc');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 hover:text-eve-accent"
+                      >
+                        Label
+                        <ArrowUpDown className="h-3 w-3" />
+                        {sortBy === 'roleLabel' && (sortDir === 'asc' ? '↑' : '↓')}
+                      </button>
+                    </th>
                     <th className="px-3 py-2 text-right">Count</th>
                     <th className="px-3 py-2">Notes</th>
                     <th className="px-3 py-2 text-right">Remove</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/50">
-                  {activeFleet.members.map((m) => (
+                  {activeFleet.members
+                    .filter((m) => {
+                      if (labelFilter === 'all') return true;
+                      return m.roleLabel
+                        .split(',')
+                        .map((r) => r.trim())
+                        .includes(labelFilter);
+                    })
+                    .slice()
+                    .sort((a, b) => {
+                      if (!sortBy) return 0;
+                      const mult = sortDir === 'asc' ? 1 : -1;
+                      if (sortBy === 'shipName') return a.shipName.localeCompare(b.shipName) * mult;
+                      return a.roleLabel.localeCompare(b.roleLabel) * mult;
+                    })
+                    .map((m) => (
                     <tr key={m.id} className="hover:bg-eve-elevated/50">
                       <td className="px-3 py-2">
                         <button
@@ -493,7 +609,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
                             .map((r) => (
                               <span
                                 key={r}
-                                className="border border-eve-accent/50 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-bold uppercase text-eve-accent"
+                                className={`border px-2 py-0.5 text-[10px] font-bold uppercase ${getFleetLabelClass(r)}`}
                               >
                                 {r}
                               </span>
@@ -522,7 +638,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
                               })
                             }
                             className="p-1 text-eve-muted hover:text-eve-accent"
-                            title="Edit ship role & count"
+                            title="Edit ship label & count"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -646,7 +762,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
                       }
                       className={`border px-1.5 py-0.5 text-[10px] font-semibold ${
                         active
-                          ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                          ? getFleetLabelClass(r)
                           : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
                       }`}
                     >

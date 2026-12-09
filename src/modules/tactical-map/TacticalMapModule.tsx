@@ -22,6 +22,8 @@ import type {
 } from '@shared/types/modules-data';
 import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { TacticalMap3D } from './TacticalMap3D';
+import { TacticalMapEve2D, type Eve2DStatToggles } from './TacticalMapEve2D';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { getSecurityColorClass } from '@/core/utils/format';
 
 function readMapPref<T>(key: string, fallback: T): T {
@@ -73,7 +75,7 @@ type OverlayMode =
   | 'fw'
   | 'incursions'
   | 'edencomTrig';
-type MapStyle = 'cluster' | 'schematic' | '3d';
+type MapStyle = 'cluster' | 'schematic' | 'eve2d' | '3d';
 
 function secHex(sec: number): string {
   if (sec >= 0.9) return '#2FEFEF';
@@ -143,6 +145,14 @@ function clampViewOffsets(
 }
 
 export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [mapCharId, setMapCharId] = useState<number | null>(() => activeCharacterId ?? null);
+  useEffect(() => {
+    if (mapCharId === null && characters.length > 0) {
+      setMapCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [mapCharId, characters, activeCharacterId]);
+
   const { activeRoute, pendingMapTarget, clearPendingMapTarget, cynoRangeOverlay } = useNavigationState();
   const [showCynoRange, setShowCynoRange] = useState(true);
   const [focus3dTarget, setFocus3dTarget] = useState<{ id: number; nonce: number }>({ id: 0, nonce: 0 });
@@ -169,7 +179,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   const [mapData, setMapData] = useState<MapDataDto>({ systems: [], edges: [] });
   const [mapStyle, setMapStyle] = useState<MapStyle>(() => {
     try {
-      return localStorage.getItem('eveLens:mapStyle') === 'schematic' ? 'schematic' : 'cluster';
+      const saved = localStorage.getItem('eveLens:mapStyle');
+      if (saved === '3d' || saved === 'cluster' || saved === 'eve2d') return saved;
+      if (saved === 'schematic') return 'eve2d';
+      return 'cluster';
     } catch {
       return 'cluster';
     }
@@ -191,6 +204,63 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     readMapPref('showFleetMembers', false)
   );
   const [fleetPanelOpen, setFleetPanelOpen] = useState(false);
+  const [myCharsPanelOpen, setMyCharsPanelOpen] = useState(false);
+  const [myCharLocations, setMyCharLocations] = useState<
+    Array<{ characterId: number; characterName: string; systemId: number | null; systemName: string }>
+  >([]);
+  const [myCharsLoading, setMyCharsLoading] = useState(false);
+
+  const loadMyCharLocations = useCallback(async () => {
+    if (characters.length === 0) {
+      setMyCharLocations([]);
+      return;
+    }
+    setMyCharsLoading(true);
+    try {
+      const allData = await window.eveLens.nav.getMapData(null);
+      const sysMap = new Map(allData.systems.map((s) => [s.solarSystemId, s.solarSystemName]));
+      const rows = await Promise.all(
+        characters.map(async (c) => {
+          try {
+            const loc = await window.eveLens.esi.request<{ solar_system_id: number }>(
+              `/characters/${c.characterId}/location`,
+              { characterId: c.characterId }
+            );
+            const sid = loc?.solar_system_id ?? null;
+            let sysName = sid ? sysMap.get(sid) : undefined;
+            if (sid && !sysName) {
+              try {
+                const sysInfo = await window.eveLens.esi.request<{ name?: string }>(`/universe/systems/${sid}/`);
+                sysName = sysInfo?.name ?? `System ${sid}`;
+              } catch {
+                sysName = `System ${sid}`;
+              }
+            }
+            return {
+              characterId: c.characterId,
+              characterName: c.characterName,
+              systemId: sid,
+              systemName: sysName ?? 'Unknown'
+            };
+          } catch {
+            return {
+              characterId: c.characterId,
+              characterName: c.characterName,
+              systemId: null,
+              systemName: 'Unavailable'
+            };
+          }
+        })
+      );
+      setMyCharLocations(rows);
+    } finally {
+      setMyCharsLoading(false);
+    }
+  }, [characters]);
+
+  useEffect(() => {
+    if (myCharsPanelOpen) void loadMyCharLocations();
+  }, [myCharsPanelOpen, loadMyCharLocations]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchHits, setSearchHits] = useState<SolarSystemRow[]>([]);
@@ -215,6 +285,16 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   const [chatAlerts, setChatAlerts] = useState<IntelTrackerAlertEvent[]>([]);
   const [fleetMembers, setFleetMembers] = useState<FleetMemberLocationDto[]>([]);
   const [fwSystems, setFwSystems] = useState<Map<number, { ownerFactionId: number; contested: string }>>(new Map());
+  const [eve2dStats, setEve2dStats] = useState<Eve2DStatToggles>({
+    jumps: false,
+    shipKills: false,
+    podKills: false,
+    npcKills: false
+  });
+  const [eve2dLabelZoom, setEve2dLabelZoom] = useState(4.0);
+  const [eve2dFocusRequest, setEve2dFocusRequest] = useState<{ systemId: number; nonce: number } | null>(null);
+  const [showIncursionsOverlay, setShowIncursionsOverlay] = useState(false);
+
   const [incursionSystems, setIncursionSystems] = useState<Map<number, string>>(new Map());
   const [allSystemNames, setAllSystemNames] = useState<Map<number, string>>(new Map());
   const [fleetJumpCounts, setFleetJumpCounts] = useState<Map<number, number>>(new Map());
@@ -238,8 +318,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   useEffect(() => {
     void window.eveLens.nav.listRegions().then(setRegions);
     void window.eveLens.app.getSettings().then((s) => {
-      if (s.tacticalMapStyle === 'schematic' || s.tacticalMapStyle === 'cluster') {
-        setMapStyle(s.tacticalMapStyle);
+      const localStyle = localStorage.getItem('eveLens:mapStyle');
+      if (!localStyle && (s.tacticalMapStyle === 'schematic' || s.tacticalMapStyle === 'cluster')) {
+        setMapStyle(s.tacticalMapStyle === 'schematic' ? 'eve2d' : s.tacticalMapStyle);
       }
       if (s.tacticalMapRegionId !== undefined) {
         setSelectedRegionId(s.tacticalMapRegionId);
@@ -268,14 +349,14 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
 
   // Poll active character location
   const refreshMyLocation = useCallback(async (): Promise<number | null> => {
-    if (!activeCharacterId) {
+    if (!mapCharId) {
       setCurrentSystemId(null);
       return null;
     }
     try {
       const loc = await window.eveLens.esi.request<{ solar_system_id: number }>(
-        `/characters/${activeCharacterId}/location`,
-        { characterId: activeCharacterId }
+        `/characters/${mapCharId}/location`,
+        { characterId: mapCharId }
       );
       if (loc?.solar_system_id) {
         setCurrentSystemId(loc.solar_system_id);
@@ -285,7 +366,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
       // ignore transient location errors
     }
     return null;
-  }, [activeCharacterId]);
+  }, [mapCharId]);
 
   useEffect(() => {
     try {
@@ -295,7 +376,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     }
     if (settingsHydratedRef.current) {
       void window.eveLens.app.updateSettings({
-        tacticalMapStyle: mapStyle === '3d' ? 'cluster' : mapStyle
+        tacticalMapStyle: mapStyle === '3d' || mapStyle === 'eve2d' ? 'cluster' : mapStyle
       });
     }
   }, [mapStyle]);
@@ -321,24 +402,57 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   useEffect(() => writeMapPref('showFleetMembers', showFleetMembers), [showFleetMembers]);
   useEffect(() => writeMapPref('gpsFollow', gpsFollow), [gpsFollow]);
 
+  const lastGpsSystemRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!gpsFollow || !currentSystemId) return;
+    if (lastGpsSystemRef.current === currentSystemId) return;
+    const hit = mapData.systems.find((s) => s.solarSystemId === currentSystemId && !s.isExternalGateway);
+    if (hit) {
+      lastGpsSystemRef.current = currentSystemId;
+      selectSystemObj(hit);
+      if (mapStyle === 'eve2d') {
+        setEve2dFocusRequest({ systemId: currentSystemId, nonce: Date.now() });
+      } else {
+        centerOnSystem(hit, Math.max(view.zoom, 3.2));
+      }
+      return;
+    }
+    if (selectedRegionId !== null) {
+      lastGpsSystemRef.current = currentSystemId;
+      void window.eveLens.nav.getMapData(null).then((allData) => {
+        const sysInfo = allData.systems.find((s) => s.solarSystemId === currentSystemId);
+        if (sysInfo?.regionId) {
+          pendingCenterSystemIdRef.current = currentSystemId;
+          setSelectedRegionId(sysInfo.regionId);
+        }
+      });
+    }
+  }, [gpsFollow, currentSystemId, mapData.systems, mapStyle, selectedRegionId]);
+
   useEffect(() => {
     void refreshMyLocation();
-    if (!activeCharacterId) return;
+    if (!mapCharId) return;
     const t = window.setInterval(() => void refreshMyLocation(), gpsFollow ? 8_000 : 20_000);
     return () => window.clearInterval(t);
-  }, [activeCharacterId, gpsFollow, refreshMyLocation]);
+  }, [mapCharId, gpsFollow, refreshMyLocation]);
 
-  // Subscribe to Live Chatlog Intel alerts
+  // Subscribe to Live Chatlog Intel alerts (with sync on dismiss)
   useEffect(() => {
     void window.eveLens.intelTracker.getRecentEvents().then(setChatAlerts).catch(() => {});
-    const unsub = window.eveLens.intelTracker.onEvent((ev) => {
+    const unsubEvent = window.eveLens.intelTracker.onEvent((ev) => {
       setChatAlerts((prev) => [ev, ...prev].slice(0, 60));
     });
-    return unsub;
+    const unsubSync = window.eveLens.intelTracker.onEventsSync((synced) => {
+      setChatAlerts(synced);
+    });
+    return () => {
+      unsubEvent();
+      unsubSync();
+    };
   }, []);
 
   useEffect(() => {
-    if (overlay === 'fw' && fwSystems.size === 0) {
+    if ((overlay === 'fw' || mapStyle === 'eve2d') && fwSystems.size === 0) {
       void window.eveLens.esi
         .request<Array<{ solar_system_id: number; owner_faction_id: number; contested: string }>>('/fw/systems/')
         .then((rows) => {
@@ -350,7 +464,8 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           setFwSystems(m);
         })
         .catch(() => {});
-    } else if (overlay === 'incursions' && incursionSystems.size === 0) {
+    }
+    if ((overlay === 'incursions' || mapStyle === 'eve2d') && incursionSystems.size === 0) {
       void window.eveLens.esi
         .request<Array<{ infested_solar_systems: number[]; state?: string }>>('/incursions/')
         .then((rows) => {
@@ -364,7 +479,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
         })
         .catch(() => {});
     }
-  }, [overlay, fwSystems.size, incursionSystems.size]);
+  }, [overlay, mapStyle, fwSystems.size, incursionSystems.size]);
 
   // Resolve system names & jump counts for Fleet List panel
   useEffect(() => {
@@ -412,28 +527,28 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
 
   // Poll fleet members when toggled on
   const refreshFleet = useCallback(async () => {
-    if (!activeCharacterId || !showFleetMembers) {
+    if (!mapCharId || !showFleetMembers) {
       setFleetMembers([]);
       return;
     }
-    const res = await window.eveLens.nav.getFleetLocations(activeCharacterId);
+    const res = await window.eveLens.nav.getFleetLocations(mapCharId);
     setFleetMembers(res.members);
     if (res.error && !res.error.includes('ESI 500')) {
       setStatusMsg(res.error);
     }
-  }, [activeCharacterId, showFleetMembers]);
+  }, [mapCharId, showFleetMembers]);
 
   useEffect(() => {
     void refreshFleet();
-    if (!showFleetMembers || !activeCharacterId) return;
+    if (!showFleetMembers || !mapCharId) return;
     const t = window.setInterval(() => void refreshFleet(), 15_000);
     return () => window.clearInterval(t);
-  }, [showFleetMembers, activeCharacterId, refreshFleet]);
+  }, [showFleetMembers, mapCharId, refreshFleet]);
 
   const alertBySystem = useMemo(() => {
     const map = new Map<number, IntelTrackerAlertEvent>();
     if (!showChatlogAlerts) return map;
-    const cutoff = Date.now() - 15 * 60 * 1000;
+    const cutoff = Date.now() - 10 * 60 * 1000;
     for (const ev of chatAlerts) {
       if (ev.solarSystemId && ev.timestamp >= cutoff && !map.has(ev.solarSystemId)) {
         map.set(ev.solarSystemId, ev);
@@ -1335,7 +1450,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     const hit = mapData.systems.find((s) => s.solarSystemId === sysId);
     if (hit) {
       selectSystemObj(hit);
-      centerOnSystem(hit, 3.2);
+      if (mapStyle === 'eve2d') {
+        setEve2dFocusRequest({ systemId: sysId, nonce: Date.now() });
+      } else {
+        centerOnSystem(hit, 3.2);
+      }
       setStatusMsg(`Centered on ${hit.solarSystemName}`);
       return;
     }
@@ -1360,7 +1479,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     if (hit) {
       pendingCenterSystemIdRef.current = null;
       selectSystemObj(hit);
-      centerOnSystem(hit, 3.2);
+      if (mapStyle === 'eve2d') {
+        setEve2dFocusRequest({ systemId: hit.solarSystemId, nonce: Date.now() });
+      } else {
+        centerOnSystem(hit, 3.2);
+      }
     }
   }, [mapData.systems]);
 
@@ -1553,7 +1676,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             }
             className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
           >
-            {(mapStyle === 'cluster' || mapStyle === '3d') && <option value="all">All New Eden (Cluster)</option>}
+            {(mapStyle === 'cluster' || mapStyle === '3d' || mapStyle === 'eve2d') && (
+              <option value="all">All New Eden</option>
+            )}
             {regions.map((r) => (
               <option key={r.regionId} value={r.regionId}>
                 {r.regionName}
@@ -1578,7 +1703,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               type="button"
               onClick={() => setMapStyle('cluster')}
               className={`px-2 py-1 text-[11px] ${
-                mapStyle === 'cluster'
+                mapStyle === '3d' ? 'schematic' : mapStyle === 'eve2d' ? 'schematic' : mapStyle === 'cluster'
                   ? 'bg-eve-accent-muted text-eve-accent font-semibold'
                   : 'text-eve-muted hover:text-eve-text'
               }`}
@@ -1587,22 +1712,14 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setMapStyle('schematic');
-                if (selectedRegionId === null) {
-                  const mySys = currentSystemId
-                    ? mapData.systems.find((s) => s.solarSystemId === currentSystemId)
-                    : null;
-                  setSelectedRegionId(mySys?.regionId ?? 10000043); // Pilot region or Domain
-                }
-              }}
+              onClick={() => setMapStyle('eve2d')}
               className={`px-2 py-1 text-[11px] ${
-                mapStyle === 'schematic'
+                mapStyle === 'eve2d' || mapStyle === 'schematic'
                   ? 'bg-eve-accent-muted text-eve-accent font-semibold'
                   : 'text-eve-muted hover:text-eve-text'
               }`}
             >
-              Flat Map
+              2D Map
             </button>
           </div>
 
@@ -1634,8 +1751,8 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                 if (e.key === 'Enter') void handleSearchJump();
                 if (e.key === 'Escape') setSearchHits([]);
               }}
-              placeholder="Find system..."
-              className="w-36 bg-transparent px-2 py-1 text-xs text-eve-text focus:outline-none"
+              placeholder="Search System or Region..."
+              className="w-52 bg-transparent px-2 py-1 text-xs text-eve-text focus:outline-none"
             />
             <button
               type="button"
@@ -1694,85 +1811,52 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             </button>
           </div>
 
-          {/* Overlays */}
-          <div className="flex items-center gap-1">
-            <select
-              value={overlay}
-              onChange={(e) => setOverlay(e.target.value as OverlayMode)}
-              className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text outline-none focus:border-eve-accent"
-              title="Map Overlay"
-            >
-              <option value="security">Overlay: Security</option>
-              <option value="shipKills">Overlay: Ship Kills (1h)</option>
-              <option value="podKills">Overlay: Pod Kills (1h)</option>
-              <option value="npcKills">Overlay: NPC Kills (1h)</option>
-              <option value="shipJumps">Overlay: Ship Jumps (1h)</option>
-              <option value="sov">Overlay: Sovereignty</option>
-              <option value="fw">Overlay: Factional Warfare</option>
-              <option value="incursions">Overlay: Active Incursions</option>
-              <option value="edencomTrig">Overlay: EDENCOM / Triglavian / Invaded</option>
-            </select>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setShowIceBelts((v) => !v)}
-            className={`inline-flex items-center gap-1 border px-2 py-1 text-[11px] ${
-              showIceBelts
-                ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
-                : 'border-eve-border bg-eve-bg text-eve-muted'
-            }`}
-          >
-            <Snowflake className="h-3 w-3" />
-            Ice Belts
-          </button>
 
-          <button
-            type="button"
-            onClick={() => setShowChatlogAlerts((v) => !v)}
-            title="Blinks systems named in a tracked chatlog"
-            className={`inline-flex items-center gap-1 border px-2 py-1 text-[11px] ${
-              showChatlogAlerts
-                ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
-                : 'border-eve-border bg-eve-bg text-eve-muted'
-            }`}
-          >
-            <AlertTriangle className="h-3 w-3" />
-            Chatlog Alerts
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowFleetMembers((v) => !v)}
-            className={`inline-flex items-center gap-1 border px-2 py-1 text-[11px] ${
-              showFleetMembers
-                ? 'border-purple-400/60 bg-purple-500/15 text-purple-300'
-                : 'border-eve-border bg-eve-bg text-eve-muted'
-            }`}
-          >
-            <Users className="h-3 w-3" />
-            Fleet Members
-          </button>
-
-          {showFleetMembers && (
             <button
               type="button"
               onClick={() => setFleetPanelOpen((v) => !v)}
-              className={`inline-flex items-center gap-1 border px-2 py-1 text-[11px] ${
+              className={`inline-flex cursor-pointer items-center gap-1 border px-2.5 py-1 text-[11px] font-semibold transition ${
                 fleetPanelOpen
-                  ? 'border-purple-400/60 bg-purple-500/20 text-purple-200 font-semibold'
-                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                  ? 'border-purple-400 bg-purple-500/30 text-purple-100 ring-1 ring-purple-400/60'
+                  : 'border-purple-400/60 bg-purple-500/15 text-purple-200 hover:bg-purple-500/25'
               }`}
             >
-              Fleet List ({fleetMembers.length})
+              Show fleet list ({fleetMembers.length})
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => setMyCharsPanelOpen((v) => !v)}
+              className={`inline-flex cursor-pointer items-center gap-1 border px-2.5 py-1 text-[11px] font-semibold transition ${
+                myCharsPanelOpen
+                  ? 'border-emerald-400 bg-emerald-500/30 text-emerald-100 ring-1 ring-emerald-400/60'
+                  : 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+              }`}
+            >
+              Show my Characters ({characters.length})
+            </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setGpsFollow((v) => !v)}
+          <div className="flex items-center gap-1.5">
+            <select
+              value={mapCharId === null ? '' : String(mapCharId)}
+              onChange={(e) => setMapCharId(e.target.value ? Number(e.target.value) : null)}
+              className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text outline-none focus:border-eve-accent"
+              title="Character for GPS, My Location, and Fleet"
+            >
+              {characters.length === 0 ? (
+                <option value="">No Characters</option>
+              ) : (
+                characters.map((c) => (
+                  <option key={c.characterId} value={String(c.characterId)}>
+                    {c.characterName}
+                  </option>
+                ))
+              )}
+            </select>
+            <button
+              type="button"
+              onClick={() => setGpsFollow((v) => !v)}
             className={`inline-flex items-center gap-1 border px-2 py-1 text-[11px] font-medium ${
               gpsFollow
                 ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
@@ -1810,6 +1894,90 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
             Sync ESI
           </button>
+        </div>
+
+        {/* Second Row: Jumps, Ship Kills, Pod Kills, NPC Kills, Incursions, Labels Zoom */}
+        <div className="flex w-full flex-wrap items-center gap-1.5 border-t border-eve-border/60 pt-1.5">
+          {mapStyle !== 'eve2d' &&
+            (
+              [
+                ['shipJumps', 'Jumps', 'border-sky-400/70 bg-sky-500/20 text-sky-300'],
+                ['shipKills', 'Ship Kills', 'border-red-400/70 bg-red-500/20 text-red-300'],
+                ['podKills', 'Pod Kills', 'border-orange-400/70 bg-orange-500/20 text-orange-300'],
+                ['npcKills', 'NPC Kills', 'border-yellow-400/70 bg-yellow-500/20 text-yellow-300']
+              ] as const
+            ).map(([overlayKey, label, activeCls]) => (
+              <button
+                key={overlayKey}
+                type="button"
+                onClick={() => setOverlay(overlay === overlayKey ? 'security' : overlayKey)}
+                className={`border px-2 py-1 text-[11px] font-semibold ${
+                  overlay === overlayKey
+                    ? activeCls
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          <button
+            type="button"
+            onClick={() => setShowIncursionsOverlay((v) => !v)}
+            className={`border px-2 py-1 text-[11px] font-semibold ${
+              showIncursionsOverlay
+                ? 'border-rose-400/70 bg-rose-500/20 text-rose-300'
+                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+            }`}
+          >
+            Incursions
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowIceBelts((v) => !v)}
+            className={`border px-2 py-1 text-[11px] font-semibold ${
+              showIceBelts
+                ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
+                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+            }`}
+          >
+            Ice Belts
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowChatlogAlerts((v) => !v)}
+            title="Blinks systems named in a tracked chatlog"
+            className={`border px-2 py-1 text-[11px] font-semibold ${
+              showChatlogAlerts
+                ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
+                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+            }`}
+          >
+            Chatlog Alerts
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowFleetMembers((v) => !v)}
+            className={`border px-2 py-1 text-[11px] font-semibold ${
+              showFleetMembers
+                ? 'border-purple-400/60 bg-purple-500/15 text-purple-300'
+                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+            }`}
+          >
+            Fleet Members
+          </button>
+          <div className="ml-auto flex items-center gap-1.5 text-[10px] text-eve-muted">
+            <span>Labels Zoom:</span>
+            <input
+              type="range"
+              min={1.5}
+              max={8.0}
+              step={0.2}
+              value={eve2dLabelZoom}
+              onChange={(e) => setEve2dLabelZoom(Number(e.target.value))}
+              className="w-20 accent-sky-400"
+            />
+            <span className="num-mono w-7 text-sky-300">{eve2dLabelZoom.toFixed(1)}x</span>
+          </div>
         </div>
       </div>
 
@@ -1912,7 +2080,33 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             });
           }}
         >
-          {mapStyle === '3d' ? (
+          {(mapStyle === 'eve2d' || mapStyle === 'schematic') ? (
+            <TacticalMapEve2D
+              systems={visibleSystems}
+              gates={mapData.edges}
+              currentSystemId={currentSystemId}
+              selectedSystemId={selectedSystem?.solarSystemId ?? null}
+              routeSystemIds={activeRoute?.jumps.map((j) => j.solarSystemId) ?? []}
+              showIceBelts={showIceBelts}
+              showChatlogAlerts={showChatlogAlerts}
+              alertSystemIds={new Set(alertBySystem.keys())}
+              showIncursions={showIncursionsOverlay}
+              incursionSystemIds={new Set(incursionSystems.keys())}
+              fwSystems={fwSystems}
+              showFleetMembers={showFleetMembers}
+              fleetMembers={fleetMembers}
+              stats={eve2dStats}
+              labelZoomThreshold={eve2dLabelZoom}
+              focusRequest={eve2dFocusRequest}
+              onSelectSystem={(sysId) => {
+                const found = mapData.systems.find((x) => x.solarSystemId === sysId) ?? null;
+                setSelectedSystem(found);
+                if (found && selectedRegionId !== null && found.regionId !== selectedRegionId) {
+                  setSelectedRegionId(found.regionId);
+                }
+              }}
+            />
+          ) : mapStyle === '3d' ? (
             <TacticalMap3D
               systems={visibleSystems}
               edges={mapData.edges}
@@ -1959,8 +2153,72 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <canvas ref={canvasRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
           )}
 
-          {fleetPanelOpen && showFleetMembers && (
-            <div className="photon-panel absolute left-3 top-3 z-20 w-72 max-h-80 flex flex-col shadow-xl">
+          {myCharsPanelOpen && (
+            <div className="photon-panel absolute left-3 top-3 z-20 flex max-h-[calc(100%-24px)] w-80 flex-col shadow-xl">
+              <div className="photon-header flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider">
+                <span>My Characters ({characters.length})</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void loadMyCharLocations()}
+                    className="text-[10px] text-eve-accent hover:underline"
+                  >
+                    {myCharsLoading ? '...' : 'Refresh'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMyCharsPanelOpen(false)}
+                    className="text-eve-muted hover:text-eve-text"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+              <div className="divide-y divide-eve-border/50 overflow-y-auto text-xs">
+                {myCharLocations.map((row) => (
+                  <button
+                    key={row.characterId}
+                    type="button"
+                    onClick={async () => {
+                      if (!row.systemId) {
+                        setStatusMsg(`${row.characterName} location is unavailable.`);
+                        return;
+                      }
+                      const hit = mapData.systems.find((s) => s.solarSystemId === row.systemId);
+                      if (hit) {
+                        selectSystemObj(hit);
+                        if (mapStyle === 'eve2d' || mapStyle === 'schematic') {
+                          setEve2dFocusRequest({ systemId: hit.solarSystemId, nonce: Date.now() });
+                        } else {
+                          centerOnSystem(hit, 3.2);
+                        }
+                        setStatusMsg(`Centered on ${row.characterName} in ${hit.solarSystemName}`);
+                        return;
+                      }
+                      const allData = await window.eveLens.nav.getMapData(null);
+                      const sysInfo = allData.systems.find((s) => s.solarSystemId === row.systemId);
+                      if (sysInfo?.regionId) {
+                        pendingCenterSystemIdRef.current = row.systemId;
+                        setSelectedRegionId(sysInfo.regionId);
+                        setStatusMsg(`Switched region to ${sysInfo.solarSystemName} (${row.characterName})`);
+                        return;
+                      }
+                      setStatusMsg(
+                        `${row.characterName} is in a wormhole or uncharted system (${row.systemName}) that cannot be displayed on this map.`
+                      );
+                    }}
+                    className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left hover:bg-eve-elevated/60"
+                  >
+                    <span className="font-medium text-eve-text">{row.characterName}</span>
+                    <span className="text-[11px] text-emerald-300">{row.systemName}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {fleetPanelOpen && (
+            <div className={`photon-panel absolute ${myCharsPanelOpen ? 'left-[340px]' : 'left-3'} top-3 z-20 flex max-h-[calc(100%-24px)] w-80 flex-col shadow-xl`}>
               <div className="photon-header flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider">
                 <span>Fleet Members ({fleetMembers.length})</span>
                 <button
@@ -2089,7 +2347,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           )}
 
           {statusMsg && (
-            <div className="absolute bottom-3 left-3 border border-eve-border bg-eve-panel/90 px-3 py-1.5 text-xs text-eve-accent">
+            <div className="absolute bottom-11 left-3 z-20 border border-eve-border bg-eve-panel/90 px-3 py-1.5 text-xs text-eve-accent">
               {statusMsg}
             </div>
           )}
@@ -2176,7 +2434,8 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                 'Osmon', 'Piekura', 'Samanuni', 'Sobaseki', 'Tama', 'Uemon', 'Urlen', 'Vylade'
               ].includes(selectedSystem.solarSystemName);
               const incursionState = incursionSystems.get(selectedSystem.solarSystemId);
-              if (!isTrig && !isEdencom && !selectedSystem.hasIceBelt && !incursionState) return null;
+              const hasIce = selectedSystem.hasIceBelt || KNOWN_ICE_SYSTEMS.has(selectedSystem.solarSystemName);
+              if (!isTrig && !isEdencom && !hasIce && !incursionState) return null;
               return (
                 <div className="mb-3 flex flex-wrap gap-1.5">
                   {isTrig && (
@@ -2189,9 +2448,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                       EDENCOM Minor Victory
                     </span>
                   )}
-                  {selectedSystem.hasIceBelt && (
+                  {hasIce && (
                     <span className="border border-cyan-500/50 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">
-                      Possible Ice Belt Spawn
+                      Possible Icebelt Spawn
                     </span>
                   )}
                   {incursionState && (

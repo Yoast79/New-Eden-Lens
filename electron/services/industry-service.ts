@@ -133,17 +133,20 @@ export class IndustryService {
   searchBlueprints(query: string, limit = 30): BlueprintSearchItemDto[] {
     const q = query.trim().toLowerCase();
     if (!q) return BLUEPRINTS.slice(0, limit).map(toSearchDto);
-    const hits: BlueprintSearchItemDto[] = [];
+    const hits: Array<{ b: (typeof BLUEPRINTS)[number]; score: number }> = [];
     for (const b of BLUEPRINTS) {
-      if (
-        b.productName.toLowerCase().includes(q) ||
-        b.blueprintName.toLowerCase().includes(q)
-      ) {
-        hits.push(toSearchDto(b));
-        if (hits.length >= limit) break;
+      const pLower = b.productName.toLowerCase();
+      const bLower = b.blueprintName.toLowerCase();
+      if (pLower.includes(q) || bLower.includes(q)) {
+        let score = 3;
+        if (pLower === q || bLower === q) score = 0;
+        else if (pLower.startsWith(q) || bLower.startsWith(q)) score = 1;
+        else if (pLower.split(/\s+/).includes(q)) score = 2;
+        hits.push({ b, score });
       }
     }
-    return hits;
+    hits.sort((a, b) => a.score - b.score || a.b.productName.length - b.b.productName.length);
+    return hits.slice(0, limit).map((h) => toSearchDto(h.b));
   }
 
   async getSystemCostIndex(solarSystemId: number): Promise<{

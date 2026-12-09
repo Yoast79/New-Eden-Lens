@@ -256,7 +256,7 @@ export class NavigationService {
     const [kills, jumps, sov] = await Promise.all([
       this.esiClient.request<EsiSystemKills[]>('/universe/system_kills').catch(() => [] as EsiSystemKills[]),
       this.esiClient.request<EsiSystemJumps[]>('/universe/system_jumps').catch(() => [] as EsiSystemJumps[]),
-      this.esiClient.request<EsiSovMap[]>('/sovereignty/map').catch(() => [] as EsiSovMap[])
+      this.esiClient.request<EsiSovMap[]>('/latest/sovereignty/map/').catch(() => [] as EsiSovMap[])
     ]);
 
     const merged = new Map<

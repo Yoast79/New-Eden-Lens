@@ -595,9 +595,11 @@ export class AnalyticsService {
       ref_type: string;
       amount: number;
       balance: number | null;
+      first_party_id: number | null;
+      second_party_id: number | null;
       reason: string | null;
     }>(
-      `SELECT w.journal_id, w.character_id, c.character_name, w.date, w.ref_type, w.amount, w.balance, w.reason
+      `SELECT w.journal_id, w.character_id, c.character_name, w.date, w.ref_type, w.amount, w.balance, w.first_party_id, w.second_party_id, w.reason
        FROM wallet_journal w
        LEFT JOIN characters c ON c.character_id = w.character_id
        WHERE w.character_id IN (${targetIds.map(() => '?').join(',')})
@@ -606,12 +608,48 @@ export class AnalyticsService {
       targetIds
     );
 
+    const partyIds = new Set<number>();
+    for (const j of rows) {
+      const otherId =
+        j.first_party_id && j.first_party_id !== j.character_id
+          ? j.first_party_id
+          : j.second_party_id && j.second_party_id !== j.character_id
+            ? j.second_party_id
+            : null;
+      if (otherId && otherId > 0) partyIds.add(otherId);
+    }
+
+    const partyNameMap = new Map<number, string>();
+    const idsArr = Array.from(partyIds);
+    for (let i = 0; i < idsArr.length; i += 500) {
+      const chunk = idsArr.slice(i, i + 500);
+      try {
+        const resolved = await this.esiClient.request<Array<{ id: number; name: string }>>(
+          '/universe/names/',
+          { method: 'POST', body: chunk }
+        );
+        if (Array.isArray(resolved)) {
+          for (const item of resolved) {
+            partyNameMap.set(item.id, item.name);
+          }
+        }
+      } catch {
+        // ignore transient name resolution error
+      }
+    }
+
     return rows.map((j) => {
       const rawReason = (j.reason ?? '').trim();
       const isBountyOrNumeric =
         j.ref_type === 'bounty_prizes' ||
         j.ref_type === 'bounty_prize' ||
         /^[\d\s,.:;-]+$/.test(rawReason);
+      const otherId =
+        j.first_party_id && j.first_party_id !== j.character_id
+          ? j.first_party_id
+          : j.second_party_id && j.second_party_id !== j.character_id
+            ? j.second_party_id
+            : null;
       return {
         journalId: j.journal_id,
         characterId: j.character_id,
@@ -620,6 +658,7 @@ export class AnalyticsService {
         refType: j.ref_type,
         amount: j.amount,
         balance: j.balance ?? null,
+        counterpartyName: otherId ? (partyNameMap.get(otherId) ?? `Entity #${otherId}`) : '',
         reason: isBountyOrNumeric ? '' : rawReason
       };
     });

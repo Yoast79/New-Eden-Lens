@@ -23,7 +23,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   tacticalMapStyle: 'cluster',
   tacticalMapRegionId: null,
   quickSetupCompleted: false,
-  closeToTray: false,
+  closeToTray: true,
   fullScreen: false,
   fontSizePx: 14,
   windowBounds: '',
@@ -75,7 +75,7 @@ export class AppRepository {
           ? Number(map.get('tacticalMapRegionId'))
           : null,
       quickSetupCompleted: map.get('quickSetupCompleted') === 'true',
-      closeToTray: map.get('closeToTray') === 'true',
+      closeToTray: map.has('closeToTray') ? map.get('closeToTray') === 'true' : true,
       fullScreen: map.get('fullScreen') === 'true',
       fontSizePx: Math.min(18, Math.max(12, Number(map.get('fontSizePx')) || 14)),
       windowBounds: map.get('windowBounds') ?? '',

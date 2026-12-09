@@ -295,8 +295,8 @@ export class PkceAuthService {
         const ssoIcon = ssoIconPath ? nativeImage.createFromPath(ssoIconPath) : undefined;
 
         authWindow = new BrowserWindow({
-          width: 520,
-          height: 760,
+          width: 980,
+          height: 840,
           parent: parent ?? undefined,
           modal: false,
           autoHideMenuBar: true,

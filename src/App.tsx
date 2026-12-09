@@ -21,6 +21,7 @@ import { SettingsModal } from './core/components/SettingsModal';
 import { TopBar } from './core/components/TopBar';
 import { useTheme } from './core/contexts/ThemeContext';
 import { parseEveClipboard } from './core/parsers/eveClipboard';
+import { playAlertSound } from './core/utils/alertSounds';
 import { CalendarReminderOverlay } from './modules/calendar/CalendarReminderOverlay';
 
 function LensWorkspace() {
@@ -33,12 +34,33 @@ function LensWorkspace() {
   const [accountManagerOpen, setAccountManagerOpen] = useState(false);
   const [moduleManagerOpen, setModuleManagerOpen] = useState(false);
   const [quickSetupOpen, setQuickSetupOpen] = useState(false);
+
+  // Global killboard alert sound listener (fires regardless of active module/tab)
+  useEffect(() => {
+    const unsub = window.eveLens.killboard.onNewKill((kill) => {
+      if (!kill.matchedGroupIds || kill.matchedGroupIds.length === 0) return;
+      try {
+        const soundMap = JSON.parse(localStorage.getItem('eveLens:kbTrackerSounds') || '{}') as Record<string, Parameters<typeof playAlertSound>[0]>;
+        for (const gid of kill.matchedGroupIds) {
+          const soundId = soundMap[String(gid)] ?? 'ping';
+          if (soundId && soundId !== 'none') {
+            playAlertSound(soundId, 75);
+            break;
+          }
+        }
+      } catch {
+        playAlertSound('ping', 75);
+      }
+    });
+    return () => unsub();
+  }, []);
   const [quickSetupAutoChecked, setQuickSetupAutoChecked] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [moduleHelpOpen, setModuleHelpOpen] = useState(false);
   const [donateOpen, setDonateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sdeStatus, setSdeStatus] = useState<SdeStatusSnapshot | null>(null);
+  const [sdeRevision, setSdeRevision] = useState(0);
   const [esiStatus, setEsiStatus] = useState<EsiStatusSnapshot | null>(null);
   const [bootReady, setBootReady] = useState(false);
   const [visitedModuleIds, setVisitedModuleIds] = useState<Set<string>>(() => new Set());
@@ -225,7 +247,7 @@ function LensWorkspace() {
               if (!isActive && !visitedModuleIds.has(definition.id)) return null;
               const ModComponent = definition.component;
               return (
-                <div key={definition.id} className={isActive ? 'h-full w-full' : 'hidden'}>
+                <div key={`${definition.id}:${sdeRevision}`} className={isActive ? 'h-full w-full' : 'hidden'}>
                   <ModuleErrorBoundary moduleId={definition.id} moduleName={definition.name}>
                     <ModComponent
                       activeCharacterId={activeCharacterId}
@@ -265,7 +287,13 @@ function LensWorkspace() {
       {quickSetupOpen && (
         <QuickSetupModal
           sdeStatus={sdeStatus}
-          onSdeUpdated={(next) => setSdeStatus(next)}
+          onSdeUpdated={(next) => {
+            setSdeStatus(next);
+            if (next.installed) {
+              setSdeRevision((r) => r + 1);
+              setVisitedModuleIds(activeModule ? new Set([activeModule.definition.id]) : new Set());
+            }
+          }}
           onClose={() => setQuickSetupOpen(false)}
         />
       )}

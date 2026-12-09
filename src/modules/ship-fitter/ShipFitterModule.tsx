@@ -178,7 +178,45 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const [fitName, setFitName] = useState(activeTab.fitName);
   const [shipTypeId, setShipTypeId] = useState<number>(activeTab.shipTypeId);
   const [items, setItems] = useState<FittingSlotItem[]>(activeTab.items);
-  const [stats, setStats] = useState<FittingStatsDto | null>(null);
+  const [rawStats, setRawStats] = useState<FittingStatsDto | null>(null);
+  const [t3dMode, setT3dMode] = useState<'defense' | 'travel' | 'sniper'>('defense');
+  const T3D_TYPE_IDS = useMemo(() => new Set([34317, 34562, 34828, 35683]), []);
+  const isT3D = T3D_TYPE_IDS.has(shipTypeId);
+
+  const stats = useMemo<FittingStatsDto | null>(() => {
+    if (!rawStats || !isT3D) return rawStats;
+    if (t3dMode === 'defense') {
+      const boostResist = (arr: [number, number, number, number]): [number, number, number, number] =>
+        arr.map((r) => Math.min(99.9, +(100 - (100 - r) * 0.667).toFixed(1))) as [
+          number,
+          number,
+          number,
+          number
+        ];
+      return {
+        ...rawStats,
+        ehp: Math.round(rawStats.ehp * 1.333),
+        shieldHp: Math.round(rawStats.shieldHp * 1.333),
+        armorHp: Math.round(rawStats.armorHp * 1.333),
+        resists: {
+          shield: boostResist(rawStats.resists.shield),
+          armor: boostResist(rawStats.resists.armor),
+          hull: rawStats.resists.hull
+        }
+      };
+    }
+    if (t3dMode === 'travel') {
+      return {
+        ...rawStats,
+        maxVelocity: Math.round(rawStats.maxVelocity * 1.667),
+        alignTimeSec: +(rawStats.alignTimeSec * 0.5).toFixed(2)
+      };
+    }
+    return {
+      ...rawStats,
+      targetingRangeKm: +(rawStats.targetingRangeKm * 1.333).toFixed(1)
+    };
+  }, [rawStats, isT3D, t3dMode]);
   const [savedFits, setSavedFits] = useState<SavedFittingRow[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -339,7 +377,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
       implantTypeIds: simImplants.map((i) => i.typeId),
       priceRegionId
     });
-    setStats(s);
+    setRawStats(s);
   }, [shipTypeId, items, activeCharacterId, skillMode, simImplants, priceRegionId]);
 
   useEffect(() => {
@@ -1299,10 +1337,11 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   setSavedFits(list);
                   setStatusMsg(`Synced ${list.length} fittings from ESI.`);
                 }}
-                className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-eve-text"
+                title="Download saved fittings from your character's EVE Online ESI account"
+                className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-eve-text hover:border-eve-accent"
               >
                 <Download className="h-3 w-3" />
-                ESI
+                Pull ESI
               </button>
               <button
                 type="button"
@@ -1315,10 +1354,11 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   });
                   setStatusMsg('Pushed fitting to EVE client.');
                 }}
-                className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-eve-text"
+                title="Upload this fitting to your character's in-game EVE Online fittings via ESI"
+                className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-eve-text hover:border-eve-accent"
               >
                 <Upload className="h-3 w-3" />
-                Push
+                Push to EVE
               </button>
             </>
           )}
@@ -1916,6 +1956,36 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             </div>
             <span className="text-[10px] text-eve-muted">Click slot: On/Heat/Off · Right-click: Ammo</span>
           </div>
+
+          {isT3D && (
+            <div className="flex items-center justify-between gap-2 border border-eve-border bg-eve-bg/60 px-2.5 py-1.5 text-[11px]">
+              <span className="font-semibold uppercase tracking-wider text-eve-muted">
+                Tactical Mode
+              </span>
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['defense', 'Defense'],
+                    ['travel', 'Travel'],
+                    ['sniper', 'Sniper']
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setT3dMode(mode)}
+                    className={`border px-2.5 py-0.5 text-[11px] font-semibold ${
+                      t3dMode === mode
+                        ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                        : 'border-eve-border bg-eve-panel text-eve-muted hover:text-eve-text'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* In-Game Style Ship Traits & Bonuses Window (Screenshot 1) */}
           {bonusOpen && (
@@ -2596,6 +2666,19 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                         <StatRow label="Warp Speed" value={`${col.stats.warpSpeedAu} AU/s`} valueClassName={cmpColor(col.stats.warpSpeedAu, (s) => s.warpSpeedAu, true)} />
                         <StatRow label="Volume" value={`${(col.stats.volumeM3 ?? 0).toLocaleString()} m3`} valueClassName={cmpColor(col.stats.volumeM3 ?? 0, (s) => s.volumeM3 ?? 0, false)} />
                         <StatRow label="Est. Value" value={formatIsk(col.stats.estimatedValue, true)} valueClassName={cmpColor(col.stats.estimatedValue, (s) => s.estimatedValue, false)} />
+                      </div>
+                      <div className="space-y-1 border-t border-eve-border/60 pt-2">
+                        <div className="grid grid-cols-[24px_repeat(4,minmax(0,1fr))_46px] gap-1 text-center text-[9px] uppercase text-eve-muted">
+                          <span />
+                          <span>EM</span>
+                          <span>TH</span>
+                          <span>KI</span>
+                          <span>EX</span>
+                          <span className="text-right">EHP</span>
+                        </div>
+                        <ResistRow label="SH" resists={col.stats.resists.shield} ehp={col.stats.shieldHp} />
+                        <ResistRow label="AR" resists={col.stats.resists.armor} ehp={col.stats.armorHp} />
+                        <ResistRow label="HU" resists={col.stats.resists.hull} ehp={col.stats.hullHp} />
                       </div>
                     </div>
                     );

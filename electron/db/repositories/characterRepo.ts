@@ -243,9 +243,17 @@ export class CharacterRepository {
   }
 
   setMainCharacter(characterId: number): void {
+    const row = this.db.get<{ account_id: number | null }>(
+      'SELECT account_id FROM characters WHERE character_id = ?',
+      [characterId]
+    );
     this.db.transaction((raw) => {
-      raw.run('UPDATE characters SET is_main = 0, is_default = 0');
-      raw.run('UPDATE characters SET is_main = 1, is_default = 1 WHERE character_id = ?', [characterId]);
+      if (row && row.account_id !== null) {
+        raw.run('UPDATE characters SET is_main = 0 WHERE account_id = ?', [row.account_id]);
+      } else {
+        raw.run('UPDATE characters SET is_main = 0 WHERE account_id IS NULL');
+      }
+      raw.run('UPDATE characters SET is_main = 1 WHERE character_id = ?', [characterId]);
     });
   }
 

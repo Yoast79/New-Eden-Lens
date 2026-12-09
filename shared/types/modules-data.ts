@@ -533,6 +533,7 @@ export interface PilotAnalyticsDto {
     refType: string;
     amount: number;
     balance?: number | null;
+    counterpartyName?: string;
     reason: string;
   }>;
   clones: {
@@ -601,6 +602,9 @@ export type AlertSoundId =
 export interface IntelTrackerWatchRuleDto {
   id: string;
   keyword: string;
+  keyword2?: string;
+  operator?: 'AND' | 'OR';
+  wholeWord?: boolean;
   sound: AlertSoundId;
 }
 
@@ -617,6 +621,7 @@ export interface IntelTrackerSetupDto {
   rangeSystemId?: number | null;
   rangeSystemName?: string;
   rangeCharacterId?: number | null;
+  rangeCharacterIds?: number[];
   showInOverlay: boolean;
   systemAlertSound: AlertSoundId;
   alertOnNameCall?: boolean;

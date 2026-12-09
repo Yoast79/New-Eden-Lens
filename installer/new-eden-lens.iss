@@ -1,5 +1,5 @@
 #define MyAppName "New Eden Lens"
-#define MyAppVersion "0.8.8"
+#define MyAppVersion "0.8.9"
 #define MyAppPublisher "New Eden Lens"
 #define MyAppURL "https://new-eden-lens.com"
 #define MyAppExeName "New Eden Lens.exe"

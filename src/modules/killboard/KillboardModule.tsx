@@ -9,12 +9,15 @@ import {
   Search,
   Trash2,
   User,
+  Volume2,
   X
 } from 'lucide-react';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { ALERT_SOUND_OPTIONS, playAlertSound } from '@/core/utils/alertSounds';
 import type { InvTypeRow, SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type {
+  AlertSoundId,
   HistoricalKillEntityKind,
   KillClassification,
   KillEntityKind,
@@ -269,6 +272,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
   const [gEntityMatchMode, setGEntityMatchMode] = useState<'any' | 'all'>('any');
   const [gMinIskM, setGMinIskM] = useState('');
   const [gNotify, setGNotify] = useState(true);
+  const [gSound, setGSound] = useState<AlertSoundId>('ping');
   const [gShowInOverlay, setGShowInOverlay] = useState(true);
   const [gRules, setGRules] = useState<KillTrackerRuleDto[]>([]);
 
@@ -369,6 +373,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
     setGEntityMatchMode('any');
     setGMinIskM('');
     setGNotify(true);
+    setGSound('ping');
     setGRules([]);
     setLocQuery('');
     setLocSysHits([]);
@@ -394,6 +399,12 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
     setGEntityMatchMode(g.entityMatchMode ?? 'any');
     setGMinIskM(g.minIsk > 0 ? String(Math.round(g.minIsk / 1_000_000)) : '');
     setGNotify(g.desktopNotify);
+    try {
+      const map = JSON.parse(localStorage.getItem('eveLens:kbTrackerSounds') || '{}') as Record<string, AlertSoundId>;
+      setGSound(map[String(g.id)] ?? (g.audioAlert ? 'ping' : 'none'));
+    } catch {
+      setGSound(g.audioAlert ? 'ping' : 'none');
+    }
     setGRules(g.rules);
     setLocQuery('');
     setLocSysHits([]);
@@ -485,11 +496,23 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
       activityFilter: gActivity,
       entityMatchMode: gEntityMatchMode,
       minIsk,
-      audioAlert: true,
+      audioAlert: gSound !== 'none',
       desktopNotify: gNotify,
       enabled: true,
       rules: gRules
     });
+    try {
+      const map = JSON.parse(localStorage.getItem('eveLens:kbTrackerSounds') || '{}') as Record<string, AlertSoundId>;
+      const targetId =
+        editingGroupId ??
+        (updated.length > 0 ? updated[updated.length - 1].id : null);
+      if (targetId !== null) {
+        map[String(targetId)] = gSound;
+        localStorage.setItem('eveLens:kbTrackerSounds', JSON.stringify(map));
+      }
+    } catch {
+      // ignore
+    }
     setGroups(updated);
     setModalOpen(false);
   };
@@ -1011,6 +1034,30 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                       placeholder="Leave empty for all values"
                       className="num-mono flex-1 border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
                     />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-28 shrink-0 text-[10px] uppercase text-eve-muted">Alert Sound</span>
+                    <select
+                      value={gSound}
+                      onChange={(e) => setGSound(e.target.value as AlertSoundId)}
+                      className="flex-1 border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text"
+                    >
+                      {ALERT_SOUND_OPTIONS.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => playAlertSound(gSound, 75)}
+                      disabled={gSound === 'none'}
+                      title="Test sound"
+                      className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent disabled:opacity-40"
+                    >
+                      <Volume2 className="h-3 w-3" />
+                      Test
+                    </button>
                   </div>
                 </div>
 

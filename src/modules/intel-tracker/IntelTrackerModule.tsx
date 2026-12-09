@@ -74,6 +74,9 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
   const [modalDraft, setModalDraft] = useState<IntelTrackerSetupDto | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newWatchText, setNewWatchText] = useState('');
+  const [newWatchText2, setNewWatchText2] = useState('');
+  const [newWatchOp, setNewWatchOp] = useState<'AND' | 'OR'>('OR');
+  const [newWatchWholeWord, setNewWatchWholeWord] = useState(false);
   const [newWatchSound, setNewWatchSound] = useState<AlertSoundId>('ping');
   const [showCommonTriggers, setShowCommonTriggers] = useState(false);
 
@@ -251,19 +254,49 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
 
   const addWatchToModalDraft = () => {
     if (!modalDraft) return;
-    const kw = newWatchText.trim();
-    if (!kw) return;
-    if (modalDraft.watches.some((w) => w.keyword.toLowerCase() === kw.toLowerCase())) {
-      setNewWatchText('');
-      return;
-    }
+    const kw1 = newWatchText.trim();
+    const kw2 = newWatchText2.trim();
+    if (!kw1 && !kw2) return;
     updateModalDraft({
       watches: [
         ...modalDraft.watches,
-        { id: `w-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, keyword: kw, sound: newWatchSound }
+        {
+          id: `w-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          keyword: kw1,
+          keyword2: kw2 || undefined,
+          operator: newWatchOp,
+          wholeWord: newWatchWholeWord,
+          sound: newWatchSound
+        }
       ]
     });
     setNewWatchText('');
+    setNewWatchText2('');
+  };
+
+  const addRegisteredCharacterKeywords = () => {
+    if (!modalDraft) return;
+    const existing = new Set(modalDraft.watches.map((w) => w.keyword.toLowerCase()));
+    const additions: typeof modalDraft.watches = [];
+    for (const c of characters) {
+      const full = c.characterName.trim();
+      const parts = full.split(/\s+/).filter(Boolean);
+      const candidates = [full, ...(parts.length > 1 ? [parts[0], parts[parts.length - 1]] : [])];
+      for (const kw of candidates) {
+        if (kw && !existing.has(kw.toLowerCase())) {
+          existing.add(kw.toLowerCase());
+          additions.push({
+            id: `w-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            keyword: kw,
+            operator: 'OR',
+            sound: newWatchSound
+          });
+        }
+      }
+    }
+    if (additions.length > 0) {
+      updateModalDraft({ watches: [...modalDraft.watches, ...additions] });
+    }
   };
 
   const activeSetups = setups.filter((s) => s.enabled);
@@ -649,12 +682,16 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                 </label>
 
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] uppercase text-eve-muted">Channel/System Sound:</span>
+                  <span className="text-[10px] uppercase text-eve-muted">Alert Sound:</span>
                   <select
                     value={modalDraft.systemAlertSound}
                     onChange={(e) => {
                       const s = e.target.value as AlertSoundId;
-                      updateModalDraft({ systemAlertSound: s });
+                      setNewWatchSound(s);
+                      updateModalDraft({
+                        systemAlertSound: s,
+                        watches: modalDraft.watches.map((w) => ({ ...w, sound: s }))
+                      });
                       playAlertSound(s, volumePct);
                     }}
                     className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-eve-text outline-none focus:border-eve-accent"
@@ -695,9 +732,8 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                       }
                       className="border border-eve-border bg-eve-bg px-2 py-0.5 text-xs text-eve-text outline-none focus:border-eve-accent"
                     >
-                      <option value="live">Live Location (Active Pilot)</option>
                       <option value="system">Specific Solar System</option>
-                      <option value="character">Other Character Location</option>
+                      <option value="character">Character Location</option>
                     </select>
                   </div>
 
@@ -838,43 +874,62 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                   Keyword / Pilot Alerts (leave empty to show all messages from selected channels):
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <input
-                  type="text"
-                  value={newWatchText}
-                  onChange={(e) => setNewWatchText(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && addWatchToModalDraft()}
-                  placeholder="Optional keyword or pilot name (empty = show all channel messages)..."
-                  className="flex-1 min-w-[180px] border border-eve-border bg-eve-bg px-2.5 py-1 text-xs outline-none focus:border-eve-accent"
-                />
-                <select
-                  value={newWatchSound}
-                  onChange={(e) => {
-                    const s = e.target.value as AlertSoundId;
-                    setNewWatchSound(s);
-                    playAlertSound(s, volumePct);
-                  }}
-                  className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-                >
-                  {ALERT_SOUND_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={addWatchToModalDraft}
-                  className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs text-eve-accent"
-                >
-                  <Plus className="h-3 w-3" /> Add Alert
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowCommonTriggers((v) => !v)}
                   className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-muted hover:border-eve-accent/60 hover:text-eve-accent"
                 >
                   {showCommonTriggers ? 'Hide Common' : 'Common Triggers'}
+                </button>
+                <button
+                  type="button"
+                  onClick={addRegisteredCharacterKeywords}
+                  className="inline-flex items-center gap-1 border border-sky-500/50 bg-sky-500/15 px-2.5 py-1 text-xs text-sky-300 hover:bg-sky-500/25"
+                >
+                  My registered characters
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-eve-border/60 pt-2">
+                <input
+                  type="text"
+                  value={newWatchText}
+                  onChange={(e) => setNewWatchText(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addWatchToModalDraft()}
+                  placeholder="Trigger word..."
+                  className="min-w-[120px] flex-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs outline-none focus:border-eve-accent"
+                />
+                <button
+                  type="button"
+                  onClick={() => setNewWatchOp((op) => (op === 'AND' ? 'OR' : 'AND'))}
+                  className="inline-flex items-center gap-1.5 px-1 py-0.5 text-[10px] font-bold"
+                  title="Toggle AND / OR"
+                >
+                  <span className={newWatchOp === 'AND' ? 'text-amber-300' : 'text-eve-muted'}>AND</span>
+                  <span className="relative inline-flex h-4 w-8 items-center rounded-full border border-eve-border bg-eve-panel transition-colors">
+                    <span
+                      className={`inline-block h-2.5 w-2.5 rounded-full transition-transform ${
+                        newWatchOp === 'AND' ? 'translate-x-1 bg-amber-400' : 'translate-x-4 bg-eve-accent'
+                      }`}
+                    />
+                  </span>
+                  <span className={newWatchOp === 'OR' ? 'text-eve-accent' : 'text-eve-muted'}>OR</span>
+                </button>
+                <input
+                  type="text"
+                  value={newWatchText2}
+                  onChange={(e) => setNewWatchText2(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addWatchToModalDraft()}
+                  placeholder="Trigger word (optional)..."
+                  className="min-w-[120px] flex-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs outline-none focus:border-eve-accent"
+                />
+                <button
+                  type="button"
+                  onClick={addWatchToModalDraft}
+                  className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs text-eve-accent"
+                >
+                  <Plus className="h-3 w-3" /> Add
                 </button>
               </div>
               {showCommonTriggers && (
@@ -914,45 +969,91 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                 </div>
               )}
 
-              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pt-1">
-                {modalDraft.watches.map((rule) => (
-                  <span
-                    key={rule.id}
-                    className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px]"
-                  >
-                    <span className="font-semibold text-eve-text">{rule.keyword}</span>
-                    <select
-                      value={rule.sound}
-                      onChange={(e) => {
-                        const s = e.target.value as AlertSoundId;
-                        updateModalDraft({
-                          watches: modalDraft.watches.map((w) =>
-                            w.id === rule.id ? { ...w, sound: s } : w
-                          )
-                        });
-                        playAlertSound(s, volumePct);
-                      }}
-                      className="border-l border-eve-border bg-transparent pl-1 text-[10px] text-eve-accent outline-none"
+              <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto pt-1">
+                {modalDraft.watches.map((rule) => {
+                  const op = rule.operator ?? 'OR';
+                  return (
+                    <div
+                      key={rule.id}
+                      className="grid grid-cols-[1fr_auto_1fr_auto_auto] items-center gap-1.5 border border-eve-border bg-eve-bg px-2 py-1 text-[11px]"
                     >
-                      {ALERT_SOUND_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id} className="bg-eve-panel text-eve-text">
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateModalDraft({
-                          watches: modalDraft.watches.filter((w) => w.id !== rule.id)
-                        })
-                      }
-                      className="text-eve-muted hover:text-eve-danger"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
+                      <input
+                        type="text"
+                        value={rule.keyword}
+                        onChange={(e) =>
+                          updateModalDraft({
+                            watches: modalDraft.watches.map((w) =>
+                              w.id === rule.id ? { ...w, keyword: e.target.value } : w
+                            )
+                          })
+                        }
+                        placeholder="Trigger word..."
+                        className="min-w-0 border border-eve-border/70 bg-eve-panel px-2 py-0.5 text-[11px] font-semibold text-eve-text outline-none focus:border-eve-accent"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateModalDraft({
+                            watches: modalDraft.watches.map((w) =>
+                              w.id === rule.id ? { ...w, operator: op === 'AND' ? 'OR' : 'AND' } : w
+                            )
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-1 py-0.5 text-[10px] font-bold"
+                        title="Toggle AND / OR"
+                      >
+                        <span className={op === 'AND' ? 'text-amber-300' : 'text-eve-muted'}>AND</span>
+                        <span className="relative inline-flex h-4 w-8 items-center rounded-full border border-eve-border bg-eve-panel transition-colors">
+                          <span
+                            className={`inline-block h-2.5 w-2.5 rounded-full transition-transform ${
+                              op === 'AND' ? 'translate-x-1 bg-amber-400' : 'translate-x-4 bg-eve-accent'
+                            }`}
+                          />
+                        </span>
+                        <span className={op === 'OR' ? 'text-eve-accent' : 'text-eve-muted'}>OR</span>
+                      </button>
+                      <input
+                        type="text"
+                        value={rule.keyword2 ?? ''}
+                        onChange={(e) =>
+                          updateModalDraft({
+                            watches: modalDraft.watches.map((w) =>
+                              w.id === rule.id ? { ...w, keyword2: e.target.value || undefined } : w
+                            )
+                          })
+                        }
+                        placeholder="Trigger word (optional)..."
+                        className="min-w-0 border border-eve-border/70 bg-eve-panel px-2 py-0.5 text-[11px] text-eve-text outline-none focus:border-eve-accent"
+                      />
+                      <label className="inline-flex cursor-pointer items-center gap-1 px-1 text-[10px] text-eve-muted" title="Match whole word only">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(rule.wholeWord)}
+                          onChange={(e) =>
+                            updateModalDraft({
+                              watches: modalDraft.watches.map((w) =>
+                                w.id === rule.id ? { ...w, wholeWord: e.target.checked } : w
+                              )
+                            })
+                          }
+                          className="accent-eve-accent"
+                        />
+                        <span>Whole</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateModalDraft({
+                            watches: modalDraft.watches.filter((w) => w.id !== rule.id)
+                          })
+                        }
+                        className="text-eve-muted hover:text-eve-danger"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

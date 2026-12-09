@@ -13,6 +13,7 @@ function extractChannelName(filename: string): string {
 export class IntelTrackerService {
   private timer: NodeJS.Timeout | null = null;
   private fileOffsets = new Map<string, number>();
+  private fileLocalSystem = new Map<string, string>();
   private watches: string[] = [];
   private setups: IntelTrackerSetupDto[] = [];
   private selectedChannels = new Set<string>();
@@ -195,7 +196,15 @@ export class IntelTrackerService {
           // EVE chat logs are UTF-16LE
           const chunk = buf.toString('utf16le');
           for (const rawLine of chunk.split(/\r?\n/)) {
-            this.processChatLine(channelName, rawLine);
+            if (channelName === 'Local') {
+              const localMatch = /Channel changed to Local\s*:\s*(.+)$/i.exec(rawLine);
+              if (localMatch && localMatch[1]) {
+                this.fileLocalSystem.set(full, localMatch[1].trim());
+              }
+            }
+            const localSys = channelName === 'Local' ? this.fileLocalSystem.get(full) : undefined;
+            const effectiveChannel = localSys ? `${localSys} Local` : channelName;
+            this.processChatLine(effectiveChannel, rawLine);
           }
         } finally {
           fs.closeSync(fd);
@@ -310,9 +319,24 @@ export class IntelTrackerService {
           }
         } else {
           for (const rule of setup.watches) {
-            const kw = rule.keyword.trim();
-            if (kw && (lowerMsg.includes(kw.toLowerCase()) || lowerSender.includes(kw.toLowerCase()))) {
-              matchedWatchesSet.add(kw);
+            const kw1 = rule.keyword.trim();
+            const kw2 = (rule.keyword2 ?? '').trim();
+            const op = rule.operator ?? 'OR';
+            const matchText = (kw: string): boolean => {
+              if (!kw) return false;
+              if (rule.wholeWord) {
+                const esc = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const re = new RegExp(`\\b${esc}\\b`, 'i');
+                return re.test(message) || re.test(sender);
+              }
+              const lkw = kw.toLowerCase();
+              return lowerMsg.includes(lkw) || lowerSender.includes(lkw);
+            };
+            const m1 = matchText(kw1);
+            const m2 = matchText(kw2);
+            const isMatch = kw1 && kw2 ? (op === 'AND' ? m1 && m2 : m1 || m2) : kw1 ? m1 : m2;
+            if (isMatch) {
+              matchedWatchesSet.add(kw1 && kw2 ? `${kw1} ${op} ${kw2}` : kw1 || kw2);
               setupMatched = true;
               if (setupInRange && !chosenSound && rule.sound && rule.sound !== 'none') {
                 chosenSound = rule.sound;

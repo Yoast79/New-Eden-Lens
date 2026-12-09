@@ -606,6 +606,12 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
                         <button
                           type="button"
                           onClick={() => {
+                            setCynoRangeOverlay({
+                              centerSystemId: h.solarSystemId,
+                              maxRangeLy,
+                              shipName: ship.name,
+                              regionIds: h.regionId ? [h.regionId] : []
+                            });
                             navigateToMapSystem(h.solarSystemId, undefined, true);
                             setRouteModalOpen(false);
                           }}

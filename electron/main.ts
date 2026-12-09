@@ -101,6 +101,18 @@ function parseSavedBounds(
   }
 }
 
+function resolveSplashImagePath(): string | null {
+  const candidates = [
+    path.join(process.resourcesPath ?? '', 'splash_landscape.jpg'),
+    path.join(app.getAppPath(), 'resources', 'splash_landscape.jpg'),
+    path.join(__dirname, '../../resources/splash_landscape.jpg')
+  ];
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
 export function loadAppIcon(): Electron.NativeImage {
   const candidates =
     process.platform === 'win32'
@@ -171,6 +183,30 @@ function createWindow(appRepo: AppRepository): void {
   const bounds = parseSavedBounds(settings.windowBounds);
   const appIcon = loadAppIcon();
 
+  const splashPath = resolveSplashImagePath();
+  let splashWindow: BrowserWindow | null = null;
+  if (splashPath) {
+    splashWindow = new BrowserWindow({
+      width: 680,
+      height: 382,
+      frame: false,
+      resizable: false,
+      movable: false,
+      center: true,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      backgroundColor: '#0B0E14',
+      icon: appIcon,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false
+      }
+    });
+    const base64Img = fs.readFileSync(splashPath).toString('base64');
+    const html = `<!doctype html><html><body style="margin:0;padding:0;background:#0B0E14;overflow:hidden;"><img src="data:image/jpeg;base64,${base64Img}" style="width:100vw;height:100vh;object-fit:cover;display:block;" /></body></html>`;
+    void splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  }
+
   mainWindow = new BrowserWindow({
     x: bounds.x,
     y: bounds.y,
@@ -178,6 +214,7 @@ function createWindow(appRepo: AppRepository): void {
     height: bounds.height,
     minWidth: 1120,
     minHeight: 720,
+    show: !splashWindow,
     backgroundColor: '#0B0E14',
     title: 'New Eden Lens',
     icon: appIcon,
@@ -192,7 +229,37 @@ function createWindow(appRepo: AppRepository): void {
   Menu.setApplicationMenu(null);
   mainWindow.setIcon(appIcon);
 
-  if (bounds.maximized && !settings.fullScreen) {
+  if (splashWindow) {
+    let minTimeElapsed = false;
+    let mainReady = false;
+    const finishSplash = () => {
+      if (!minTimeElapsed || !mainReady) return;
+      if (splashWindow && !splashWindow.isDestroyed()) {
+        splashWindow.close();
+        splashWindow = null;
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (bounds.maximized && !settings.fullScreen) {
+          mainWindow.maximize();
+        }
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    };
+    setTimeout(() => {
+      minTimeElapsed = true;
+      finishSplash();
+    }, 2000);
+    mainWindow.once('ready-to-show', () => {
+      mainReady = true;
+      finishSplash();
+    });
+    setTimeout(() => {
+      mainReady = true;
+      minTimeElapsed = true;
+      finishSplash();
+    }, 12000);
+  } else if (bounds.maximized && !settings.fullScreen) {
     mainWindow.maximize();
   }
 

@@ -3,6 +3,7 @@ import { Boxes, ChevronDown, ChevronRight, CornerDownRight, Navigation, RefreshC
 import type { ModuleProps } from '@shared/types/module';
 import type { AssetItemDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { formatIsk } from '@/core/utils/format';
@@ -147,7 +148,8 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   };
 
   return (
-    <div className="flex h-full flex-col gap-3 p-4 overflow-hidden">
+    <div className="relative flex h-full flex-col gap-3 p-4 overflow-hidden">
+      {loading && <LoadingOverlay label="Syncing assets from ESI..." />}
       <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
           <Boxes className="h-4 w-4 text-eve-accent" />

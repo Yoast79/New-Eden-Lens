@@ -3,10 +3,7 @@ export type PageId = 'home' | 'modules' | 'gallery' | 'changelog' | 'faq' | 'hel
 export const MODULE_LABELS = [
   { id: 'general', label: 'General / Overview' },
   { id: 'tactical-map', label: 'Navigation & Maps' },
-  { id: 'local-intel', label: 'Local & D-Scan Intel' },
-  { id: 'intel-tracker', label: 'Live Chatlog Intel' },
-  { id: 'killboard', label: 'Killboard' },
-  { id: 'standings', label: 'Standings' },
+  { id: 'intel-hub', label: 'Intel' },
   { id: 'skill-planner', label: 'Skills & Training' },
   { id: 'market-tracker', label: 'Finance' },
   { id: 'pilot-analytics', label: 'Statistics' },

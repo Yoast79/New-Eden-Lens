@@ -4,6 +4,7 @@ import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type { StationServiceInfoDto } from '@shared/types/modules-data';
 import { getSecurityColorClass } from '@/core/utils/format';
+import { useAccounts } from '@/core/contexts/AccountContext';
 
 const SERVICE_FILTERS: Array<{ id: string; label: string; match: string[] }> = [
   { id: 'all', label: 'All Services', match: [] },
@@ -33,6 +34,14 @@ const SERVICE_BADGE_LABELS: Record<string, string> = {
 };
 
 export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) {
+      setSelectedCharId(activeCharacterId);
+    }
+  }, [activeCharacterId, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId;
   const [regions, setRegions] = useState<Array<{ regionId: number; regionName: string }>>([]);
   const [selectedRegionId, setSelectedRegionId] = useState<number>(10000043); // Domain
   const [sysQuery, setSysQuery] = useState('');
@@ -52,13 +61,13 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
     async (regionId: number) => {
       setLoading(true);
       try {
-        const data = await window.eveLens.nav.scanRegionStations(regionId, activeCharacterId);
+        const data = await window.eveLens.nav.scanRegionStations(regionId, effectiveCharId);
         setStations(data);
       } finally {
         setLoading(false);
       }
     },
-    [activeCharacterId]
+    [effectiveCharId]
   );
 
   const loadSystem = async (sys: SolarSystemRow) => {
@@ -149,11 +158,25 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
             Station &amp; Structure Service Browser
           </h1>
           <p className="text-xs text-slate-400">
-            Find NPC stations and corporation Upwell structures with Clone Bays, Reprocessing Plants, Research Labs, Factories, and LP Stores.
+            Find NPC stations with Clone Bays, Reprocessing Plants, Research Labs, Factories, and LP Stores.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {characters.length > 0 && (
+            <select
+              value={effectiveCharId ?? ''}
+              onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
+              aria-label="Select character"
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200"
+            >
+              {characters.map((c) => (
+                <option key={c.characterId} value={c.characterId}>
+                  {c.characterName}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="inline-flex items-center gap-1">
             <button
               type="button"

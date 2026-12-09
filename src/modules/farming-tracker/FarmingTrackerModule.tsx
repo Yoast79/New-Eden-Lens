@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Flame, FolderOpen, Pencil, Play, Square, Trash2, TrendingUp } from 'lucide-react';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { MultiboxGridBar } from '@/core/components/MultiboxGridBar';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { getGamelogsDir, setGlobalEveLogsFolder, subscribeEveLogsRoot } from '@/core/utils/eveLogs';
 import { IncomeGraph, type IncomePoint } from './IncomeGraph';
@@ -46,6 +47,20 @@ interface FarmingSession {
   totalJumps?: number;
   history: IncomePoint[];
   topLootItems?: Array<{ typeId?: number; name: string; quantity: number; totalIsk: number }>;
+  multiboxPilots?: Array<{
+    characterId: number;
+    characterName: string;
+    netIsk: number;
+    bountiesIsk: number;
+    missionRewardIsk: number;
+    lpEarned: number;
+    lootIsk: number;
+    runsCount: number;
+    highestHitDealt: number;
+    highestHitReceived: number;
+    shipsKilled: number;
+    totalJumps: number;
+  }>;
 }
 
 const MISSION_REWARD_REF_TYPES = new Set([
@@ -82,6 +97,23 @@ function formatDuration(sec: number): string {
 
 export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId: number | null }) {
   const { characters } = useAccounts();
+  const [trackerTab, setTrackerTab] = useState<'solo' | 'multibox' | 'saved'>(() => {
+    try {
+      const s = localStorage.getItem('eveLens:farmingTab');
+      if (s === 'solo' || s === 'multibox' || s === 'saved') return s;
+    } catch {
+      // ignore
+    }
+    return 'solo';
+  });
+  const [soloCharacterId, setSoloCharacterId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    try {
+      localStorage.setItem('eveLens:farmingTab', trackerTab);
+    } catch {
+      // ignore
+    }
+  }, [trackerTab]);
   const characterIds = useMemo(() => {
     const ids = new Set<number>();
     for (const char of characters) {
@@ -138,6 +170,22 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
   const [editExtraLoot, setEditExtraLoot] = useState('');
   const [viewingSession, setViewingSession] = useState<FarmingSession | null>(null);
   const [namePromptOpen, setNamePromptOpen] = useState(false);
+  const [perPilotStats, setPerPilotStats] = useState<
+    Record<
+      number,
+      {
+        bountiesIsk: number;
+        missionRewardIsk: number;
+        lpEarned: number;
+        lootIsk: number;
+        runsCount: number;
+        highestHitDealt: number;
+        highestHitReceived: number;
+        shipsKilled: number;
+        totalJumps: number;
+      }
+    >
+  >({});
   const [gamelogsFolder, setGamelogsFolder] = useState(() => getGamelogsDir());
 
   useEffect(() => {
@@ -622,6 +670,108 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
     [activityType, elapsedSec, esiBountyIsk, missionRewardIsk, filamentCostIsk]
   );
 
+  // Per-pilot ESI wallet journal (bounties + mission rewards) and LP polling for Multibox mode
+  const multiboxLpBaselineRef = useRef<Map<number, number>>(new Map());
+  useEffect(() => {
+    if (!running) {
+      multiboxLpBaselineRef.current.clear();
+      return;
+    }
+    let cancelled = false;
+    const pollMultibox = async () => {
+      let ids: number[] = [];
+      try {
+        const raw = localStorage.getItem('eveLens:farmingMultibox');
+        if (raw) {
+          const parsed = JSON.parse(raw) as { enabled?: boolean; slots?: Array<number | null> };
+          if ((parsed.enabled || trackerTab === 'multibox') && Array.isArray(parsed.slots)) {
+            ids = Array.from(new Set(parsed.slots.filter((id): id is number => typeof id === 'number')));
+          }
+        }
+      } catch {
+        // ignore
+      }
+      if (ids.length === 0 || !startedAt) return;
+
+      await Promise.all(
+        ids.map(async (cid) => {
+          try {
+            const [journal, lpRows] = await Promise.all([
+              window.eveLens.esi
+                .request<Array<{ date: string; ref_type: string; amount?: number }>>(
+                  `/characters/${cid}/wallet/journal/`,
+                  { characterId: cid }
+                )
+                .catch(() => []),
+              window.eveLens.esi
+                .request<Array<{ corporation_id: number; loyalty_points: number }>>(
+                  `/characters/${cid}/loyalty/points/`,
+                  { characterId: cid }
+                )
+                .catch(() => [])
+            ]);
+            if (cancelled) return;
+
+            let bounties = 0;
+            let missions = 0;
+            if (Array.isArray(journal)) {
+              for (const row of journal) {
+                const ts = Date.parse(row.date);
+                if (!Number.isFinite(ts) || ts < startedAt) continue;
+                const amt = Number(row.amount ?? 0);
+                if (amt <= 0) continue;
+                if (row.ref_type === 'bounty_prizes') bounties += amt;
+                else if (MISSION_REWARD_REF_TYPES.has(row.ref_type)) missions += amt;
+              }
+            }
+
+            let lpDelta = 0;
+            if (Array.isArray(lpRows)) {
+              const totalLp = lpRows.reduce((sum, r) => sum + (r.loyalty_points || 0), 0);
+              if (!multiboxLpBaselineRef.current.has(cid)) {
+                multiboxLpBaselineRef.current.set(cid, totalLp);
+              } else {
+                lpDelta = Math.max(0, totalLp - (multiboxLpBaselineRef.current.get(cid) ?? totalLp));
+              }
+            }
+
+            setPerPilotStats((prev) => {
+              const cur = prev[cid] ?? {
+                bountiesIsk: 0,
+                missionRewardIsk: 0,
+                lpEarned: 0,
+                lootIsk: 0,
+                runsCount: 0,
+                highestHitDealt: 0,
+                highestHitReceived: 0,
+                shipsKilled: 0,
+                totalJumps: 0
+              };
+              return {
+                ...prev,
+                [cid]: {
+                  ...cur,
+                  bountiesIsk: bounties,
+                  missionRewardIsk: missions,
+                  lpEarned: lpDelta
+                }
+              };
+            });
+          } catch {
+            // ignore
+          }
+        })
+      );
+    };
+
+    void pollMultibox();
+    const timer = window.setInterval(() => void pollMultibox(), 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [running, startedAt, trackerTab]);
+
   const handleStart = useCallback(() => {
     const now = Date.now();
     // Stop LP reconciliation on older sessions once a new session starts to prevent double-counting
@@ -682,6 +832,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       } catch {
         localStorage.setItem('eveLens:farmingPasteResult', JSON.stringify({ ok: false, error: 'Appraisal failed', at: Date.now() }));
       }
+      localStorage.setItem('eveLens:farmingPasteResultNonce', String(Date.now()));
       window.dispatchEvent(new Event('nel:farming-paste-result'));
     };
 
@@ -745,9 +896,41 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       shipsKilled,
       totalJumps,
       history: finalHistory,
-      topLootItems: [...lootItems].sort((a, b) => b.totalIsk - a.totalIsk).slice(0, 5)
+      topLootItems: [...lootItems].sort((a, b) => b.totalIsk - a.totalIsk).slice(0, 5),
+      multiboxPilots: (() => {
+        try {
+          const mbRaw = localStorage.getItem('eveLens:farmingMultibox');
+          if (!mbRaw) return undefined;
+          const mb = JSON.parse(mbRaw) as { enabled?: boolean; slots?: Array<number | null> };
+          if (trackerTab !== 'multibox' || !Array.isArray(mb.slots)) return undefined;
+          const ids = mb.slots.filter((id): id is number => typeof id === 'number');
+          if (ids.length === 0) return undefined;
+          return ids.map((id) => {
+            const ch = characters.find((c) => c.characterId === id);
+            const ps = perPilotStats[id];
+            const pNet = ps ? ps.bountiesIsk + ps.missionRewardIsk + ps.lootIsk : 0;
+            return {
+              characterId: id,
+              characterName: ch?.characterName ?? `Pilot #${id}`,
+              netIsk: ps ? pNet : 0,
+              bountiesIsk: ps?.bountiesIsk ?? 0,
+              missionRewardIsk: ps?.missionRewardIsk ?? 0,
+              lpEarned: ps?.lpEarned ?? 0,
+              lootIsk: ps?.lootIsk ?? 0,
+              runsCount: ps?.runsCount ?? 0,
+              highestHitDealt: ps?.highestHitDealt ?? 0,
+              highestHitReceived: ps?.highestHitReceived ?? 0,
+              shipsKilled: ps?.shipsKilled ?? 0,
+              totalJumps: ps?.totalJumps ?? 0
+            };
+          });
+        } catch {
+          return undefined;
+        }
+      })()
     };
     setSessions((prev) => [saved, ...prev]);
+    setPerPilotStats({});
     const clonedBaseline = new Map<number, Map<number, number>>();
     for (const [cid, m] of lpBaselineRef.current.entries()) {
       clonedBaseline.set(cid, new Map(m));
@@ -781,6 +964,146 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3">
+      {/* Tab Bar */}
+      <div className="flex items-center gap-1.5 border-b border-eve-border pb-2">
+        {(
+          [
+            { id: 'solo', label: 'Solo Tracker' },
+            { id: 'multibox', label: 'Multibox Tracker' },
+            { id: 'saved', label: `Saved Sessions (${sessions.length})` }
+          ] as const
+        ).map((t) => {
+          const isPulsing = running && trackerTab === t.id && (t.id === 'solo' || t.id === 'multibox');
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTrackerTab(t.id)}
+              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold ${
+                trackerTab === t.id
+                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              } ${isPulsing ? 'animate-pulse border-emerald-400 text-emerald-300' : ''}`}
+            >
+              {isPulsing && <span className="h-2 w-2 rounded-full bg-emerald-400" />}
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {trackerTab === 'multibox' && (
+        <div className="space-y-3">
+          <div className="photon-panel flex items-center justify-between gap-2 px-3 py-2">
+            <span className="text-xs font-semibold text-eve-text">Multibox Farming Session</span>
+            <div className="flex items-center gap-2">
+              <select
+                value={activityType}
+                onChange={(e) => setActivityType(e.target.value as FarmingActivityType)}
+                disabled={running}
+                className="border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent disabled:opacity-60"
+              >
+                {FARMING_ACTIVITY_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              {!running ? (
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  className="inline-flex shrink-0 items-center gap-1.5 border border-emerald-500/60 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Start Session
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStopAndSave}
+                  className="inline-flex shrink-0 items-center gap-1.5 border border-eve-danger/60 bg-eve-danger/15 px-3 py-1.5 text-xs font-semibold text-eve-danger hover:bg-eve-danger/25"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                  Stop &amp; Save
+                </button>
+              )}
+            </div>
+          </div>
+          <MultiboxGridBar
+            storageKey="eveLens:farmingMultibox"
+            activeCharacterId={activeCharacterId}
+            modeLabel="Farmer"
+            isRunning={running}
+            onAppraiseLoot={async (text) => (await parseAndAppraiseText(text)).total}
+            onAddLoot={(charId, isk) => {
+              const nextLoot = lootIsk + isk;
+              setLootIsk(nextLoot);
+              addHistoryPoint(esiBountyIsk + missionRewardIsk + nextLoot - filamentCostIsk);
+              if (charId) {
+                setPerPilotStats((prev) => {
+                  const cur = prev[charId] ?? {
+                    bountiesIsk: 0,
+                    missionRewardIsk: 0,
+                    lpEarned: 0,
+                    lootIsk: 0,
+                    runsCount: 0,
+                    highestHitDealt: 0,
+                    highestHitReceived: 0,
+                    shipsKilled: 0,
+                    totalJumps: 0
+                  };
+                  return { ...prev, [charId]: { ...cur, lootIsk: cur.lootIsk + isk } };
+                });
+              }
+            }}
+            onAdjustRuns={(charId, delta) => {
+              if (!charId) return;
+              setPerPilotStats((prev) => {
+                const cur = prev[charId] ?? {
+                  bountiesIsk: 0,
+                  missionRewardIsk: 0,
+                  lpEarned: 0,
+                  lootIsk: 0,
+                  runsCount: 0,
+                  highestHitDealt: 0,
+                  highestHitReceived: 0,
+                  shipsKilled: 0,
+                  totalJumps: 0
+                };
+                return { ...prev, [charId]: { ...cur, runsCount: Math.max(0, cur.runsCount + delta) } };
+              });
+            }}
+            slotStats={Object.fromEntries(
+              Object.entries(perPilotStats).map(([cid, st]) => {
+                const net = st.bountiesIsk + st.missionRewardIsk + st.lootIsk;
+                const hrs = Math.max(1 / 3600, elapsedSec / 3600);
+                const rate = Math.round(net / hrs);
+                return [
+                  Number(cid),
+                  {
+                    net: formatIsk(net),
+                    rate: `${formatIsk(rate)}/hr`,
+                    hoursToPlex: rate > 0 && plexPrice > 0 ? `${((plexPrice * 500) / rate).toFixed(1)}h` : '-',
+                    bounties: formatIsk(st.bountiesIsk),
+                    missions: formatIsk(st.missionRewardIsk),
+                    lp: `${st.lpEarned.toLocaleString()} LP`,
+                    loot: formatIsk(st.lootIsk),
+                    runs: String(st.runsCount),
+                    maxHit: String(st.highestHitDealt),
+                    maxTaken: String(st.highestHitReceived),
+                    kills: String(st.shipsKilled),
+                    jumps: String(st.totalJumps)
+                  }
+                ];
+              })
+            )}
+          />
+        </div>
+      )}
+
+      {trackerTab === 'solo' && (
+        <>
       {/* Header Bar */}
       <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <p className="text-[11px] text-eve-muted">
@@ -883,6 +1206,21 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
           <div className="text-[11px] font-semibold uppercase tracking-wider text-eve-accent">
             Session Details
           </div>
+          {characters.length > 0 && (
+            <select
+              value={soloCharacterId ?? activeCharacterId ?? ''}
+              disabled={running}
+              onChange={(e) => setSoloCharacterId(e.target.value ? Number(e.target.value) : null)}
+              aria-label="Select pilot for solo session"
+              className="w-full border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text outline-none focus:border-eve-accent disabled:opacity-60"
+            >
+              {characters.map((c) => (
+                <option key={c.characterId} value={c.characterId}>
+                  {c.characterName}
+                </option>
+              ))}
+            </select>
+          )}
           <input
             type="text"
             value={sessionName}
@@ -1057,6 +1395,11 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
         </div>
       </div>
 
+      </>
+      )}
+
+      {trackerTab === 'saved' && (
+        <>
       {/* Saved Sessions History */}
       <div className="photon-panel flex min-h-0 flex-1 flex-col">
         <div className="photon-header flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wider">
@@ -1066,15 +1409,15 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
               <tr className="border-b border-eve-border">
-                <th className="px-3 py-1.5">Session</th>
+                <th className="px-3 py-1.5">Session Name</th>
                 <th className="px-3 py-1.5">Activity</th>
                 <th className="px-3 py-1.5">Recorded</th>
+                <th className="px-3 py-1.5">Date</th>
                 <th className="px-3 py-1.5">Duration</th>
                 <th className="px-3 py-1.5 text-right">Sites</th>
                 <th className="px-3 py-1.5 text-right">Net ISK</th>
-                <th className="px-3 py-1.5 text-right">ISK / Hr</th>
-                <th className="px-3 py-1.5">Note</th>
-                <th className="w-16 px-3 py-1.5"></th>
+                <th className="px-3 py-1.5 text-right">ISK/H</th>
+                <th className="w-16 px-3 py-1.5 text-right"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-eve-border/50">
@@ -1088,6 +1431,17 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                     className="cursor-pointer hover:bg-eve-elevated/60"
                   >
                     <td className="px-3 py-1.5 font-medium text-eve-text">{s.name}</td>
+                    <td className="px-3 py-1.5">
+                      <span
+                        className={`border px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                          s.multiboxPilots && s.multiboxPilots.length > 0
+                            ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
+                            : 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+                        }`}
+                      >
+                        {s.multiboxPilots && s.multiboxPilots.length > 0 ? 'Multibox' : 'Solo'}
+                      </span>
+                    </td>
                     <td className="px-3 py-1.5 text-[11px] text-eve-accent">{getSessionActivityLabel(s)}</td>
                     <td className="num-mono px-3 py-1.5 text-[11px] text-eve-muted">
                       {new Date(s.startedAt).toLocaleString()}
@@ -1096,7 +1450,6 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                     <td className="num-mono px-3 py-1.5 text-right text-eve-text">{s.runsCount ?? 0}</td>
                     <td className="num-mono px-3 py-1.5 text-right text-eve-accent">{formatIsk(net)}</td>
                     <td className="num-mono px-3 py-1.5 text-right text-emerald-300">{formatIsk(hr)}/hr</td>
-                    <td className="px-3 py-1.5 text-eve-muted">{s.note || '-'}</td>
                     <td className="px-3 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-2">
                         <button
@@ -1127,6 +1480,9 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
           </table>
         </div>
       </div>
+
+      </>
+      )}
 
       <ConfirmModal
         open={confirmDeleteId !== null}
@@ -1228,6 +1584,21 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
             <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
               <button
                 type="button"
+                onClick={() => {
+                  setNamePromptOpen(false);
+                  setRunning(false);
+                  setStartedAt(null);
+                  setElapsedSec(0);
+                  setSessionName('');
+                  setSessionNote('');
+                  setPerPilotStats({});
+                }}
+                className="border border-rose-500/50 bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-300"
+              >
+                Don&apos;t Save
+              </button>
+              <button
+                type="button"
                 onClick={() => setNamePromptOpen(false)}
                 className="border border-eve-border bg-eve-bg px-3 py-1 text-xs text-eve-muted"
               >
@@ -1306,6 +1677,43 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                 <div className="text-[10px] text-eve-muted">Loot ISK</div>
               </div>
             </div>
+            {viewingSession.multiboxPilots && viewingSession.multiboxPilots.length > 0 && (
+              <div className="border border-purple-500/40 bg-purple-500/5 p-2.5 text-xs">
+                <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-purple-300">
+                  Multibox Per-Pilot Breakdown ({viewingSession.multiboxPilots.length} Pilots)
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {viewingSession.multiboxPilots.map((p) => (
+                    <div key={p.characterId} className="border border-eve-border bg-eve-bg p-2 text-[11px]">
+                      <div className="font-semibold text-eve-text">{p.characterName}</div>
+                      <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-[10px]">
+                        <div><div className="text-[9px] text-eve-muted">Net ISK</div><div className="whitespace-nowrap font-mono font-bold text-eve-accent">{formatIsk(p.netIsk)}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Bounties</div><div className="whitespace-nowrap font-mono font-bold text-emerald-300">{formatIsk(p.bountiesIsk)}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Loot Box</div><div className="whitespace-nowrap font-mono font-bold text-sky-300">{formatIsk(p.lootIsk)}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">LP</div><div className="whitespace-nowrap font-mono font-bold text-amber-300">{p.lpEarned.toLocaleString()}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Runs</div><div className="whitespace-nowrap font-mono font-bold text-eve-text">{p.runsCount}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Kills</div><div className="whitespace-nowrap font-mono font-bold text-eve-accent">{p.shipsKilled}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Max Hit</div><div className="whitespace-nowrap font-mono font-bold text-emerald-300">{p.highestHitDealt}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Max Taken</div><div className="whitespace-nowrap font-mono font-bold text-rose-300">{p.highestHitReceived}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Jumps</div><div className="whitespace-nowrap font-mono font-bold text-eve-text">{p.totalJumps}</div></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 border border-eve-accent/40 bg-eve-bg p-2 text-[11px]">
+                  <div className="font-semibold text-eve-accent">Grand Total</div>
+                  <div className="mt-1 grid grid-cols-3 gap-1 text-[10px] text-eve-muted">
+                    <span>Net ISK: <strong className="text-eve-accent">{formatIsk(viewingSession.multiboxPilots.reduce((s, p) => s + p.netIsk, 0))}</strong></span>
+                    <span>Bounties: <strong className="text-emerald-300">{formatIsk(viewingSession.multiboxPilots.reduce((s, p) => s + p.bountiesIsk, 0))}</strong></span>
+                    <span>Loot Box: <strong className="text-sky-300">{formatIsk(viewingSession.multiboxPilots.reduce((s, p) => s + p.lootIsk, 0))}</strong></span>
+                    <span>LP: <strong className="text-amber-300">{viewingSession.multiboxPilots.reduce((s, p) => s + p.lpEarned, 0).toLocaleString()}</strong></span>
+                    <span>Runs: <strong className="text-eve-text">{viewingSession.multiboxPilots.reduce((s, p) => s + p.runsCount, 0)}</strong></span>
+                    <span>Kills: <strong className="text-eve-accent">{viewingSession.multiboxPilots.reduce((s, p) => s + p.shipsKilled, 0)}</strong></span>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {viewingSession.lpBreakdown && viewingSession.lpBreakdown.length > 0 && (
               <div className="border border-eve-border bg-eve-bg p-2 text-xs">
                 <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
@@ -1358,11 +1766,13 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                 <div className="text-[10px] text-eve-muted">Total Jumps</div>
               </div>
             </div>
-            {viewingSession.history && viewingSession.history.length >= 2 && (
-              <div className="h-32 w-full">
-                <IncomeGraph history={viewingSession.history} />
-              </div>
-            )}
+            {!(viewingSession.multiboxPilots && viewingSession.multiboxPilots.length > 0) &&
+              viewingSession.history &&
+              viewingSession.history.length >= 2 && (
+                <div className="h-32 w-full">
+                  <IncomeGraph history={viewingSession.history} />
+                </div>
+              )}
             <div className="border border-eve-border bg-eve-bg p-2 text-xs text-eve-muted">
               Note: <span className="text-eve-text">{viewingSession.note || '-'}</span>
             </div>

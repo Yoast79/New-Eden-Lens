@@ -21,7 +21,19 @@ export const MODULE_HELP: Record<string, ModuleHelpEntry> = {
       'Route ETA & Live GPS: Open ETA Settings to enter your ship align time, warp speed, and whether you warp manually or autopilot. Your settings are remembered automatically. The route bar shows your total travel time, and the table shows each jump time plus the running total. Toggle GPS On to automatically remove systems from the route as you enter them (if you take a detour, it waits and picks back up when you rejoin the route).',
       'zKill & Threat Warnings: Systems with recent PvP activity show Low, Medium, High, or Ganker threat warnings, or "Mentioned in Live Chatlog!". Click the zKill button on any warned system to open its zKillboard page in your browser.',
       'Cyno Jump Planner Tab: Pick your jump ship, set your Jump Drive Calibration and Fuel Conservation skills (or sync them from your active pilot), and set your starting system (remembered for next time). Highsec systems are hidden automatically since jump drives cannot cyno into highsec. Click any reachable system to open the dedicated 2.5D Cyno Range Map showing only the reachable regions with your jump circle and system names.',
-      'Thera / Turnur & Wormhole Mapper Tabs: Check live EVE-Scout wormhole connections into Thera and Turnur, or auto-track your J-space wormhole chain as you jump between systems.'
+      'Thera / Turnur & Wormhole Mapper Tabs: Check live EVE-Scout wormhole connections into Thera and Turnur, or auto-track your J-space wormhole chain as you jump between systems.',
+      'Agent Finder Tab: Search all 10,800+ reachable NPC mission agents by level (L1-L5), faction, corporation, division, Locator, or Special Missions (Epic Arc, Story Line, Cosmos, Data Center). Select a character in "Show jumps from" to check jump distances, see eligible characters for Epic Arcs and Locator agents, and click Set Destination.'
+    ]
+  },
+  'intel-hub': {
+    title: 'Intel',
+    summary:
+      'Combined intelligence hub housing Local & D-Scan Intel, Live Chatlog Intel, Killboard Tracker, and Standings in one sidebar item.',
+    steps: [
+      'Local & D-Scan Tab: Paste Local or D-Scan results to see ship classes, killboard danger, and personal/corp standings.',
+      'Live Chatlog Intel Tab: Monitor EVE chatlogs in real time for hostile system mentions and trigger map/audio alerts.',
+      'Killboard Tab: Track live zKillboard feeds with custom alert groups and global audio alerts.',
+      'Standings Tab: View and filter Player, Corporation, Alliance, NPC (Factions, Corporations, Agents), and In-App standings.'
     ]
   },
   'local-intel': {
@@ -161,14 +173,16 @@ export const MODULE_HELP: Record<string, ModuleHelpEntry> = {
     ]
   },
   'industry-calculator': {
-    title: 'Industry Calculator',
+    title: 'Industry',
     summary:
-      'Plan manufacturing, reactions, and invention runs with accurate material lists, structure bonuses, and craft-vs-buy profit comparisons.',
+      'Plan manufacturing, reactions, and invention runs with recursive bill-of-materials trees, structure/rig/implant bonuses, owned-asset deduction, and live craft-vs-buy optimization.',
     steps: [
-      'Pick a Blueprint: Search for any ship, module, structure, or component to load its bill of materials.',
-      'Set Facility & Skills: Enter blueprint ME/TE, structure type, rigs, system cost index, facility tax, market hub, and your pilot industry implants.',
-      'Craft vs Buy Decisions: Switch between Cheapest, Fastest, or customize each sub-component individually (Craft vs Buy, Mine vs Buy). You can also deduct materials you already own in your hangars.',
-      'Export Lists & Track Jobs: Copy Multibuy shopping lists into EVE, check your owned BPOs/BPCs across all alts, and monitor live industry job completion timers.'
+      'Blueprint & Runs: Search for any blueprint or load one directly from the Blueprint Browser (with Name, ME, TE, and Runs sorting). Set Runs, ME (0–10%), and TE (0–20%).',
+      'Facility, Taxes & Market Hub: Choose your structure (Station, Raitaru, Azbel, Sotiyo, Athanor, Tatara), rig bonus, system cost index, facility tax %, market hub (e.g. Jita), and manufacturing implants.',
+      'Optimization Modes (Cheapest / Fastest / Custom): Cheapest recursively compares Buy ISK vs Craft ISK for every sub-component; Fastest buys all sub-components directly; Custom lets you toggle Craft vs Buy or Mine vs Buy per node.',
+      'Collapsible Material Tree & Suggestions: Expand or collapse sub-components with the ▸/▾ buttons (all collapsed by default). The Suggestion column shows Craft Cheaper or Buy Cheaper pills comparing total buy vs craft cost.',
+      'Character Selector & Own Materials: Pick a specific pilot or All Characters and enable Use Own Materials to deduct hangar/container assets from your required buy quantities and see Owned savings.',
+      'Shopping, Gathering & Crafting Queue: Switch tabs on the right to view aggregated Shopping Lists (with Copy Multibuy), Gathering/Mining targets, and step-by-step Crafting Queues.'
     ]
   },
   'farming-tracker': {

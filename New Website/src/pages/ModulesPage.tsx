@@ -14,10 +14,17 @@ export interface PreviewItem {
 
 const MODULE_DETAILS: Record<string, { headline: string; body: string[] }> = {
   'tactical-map': {
-    headline: 'Explore New Eden in 2.5D, 3D, and Flat Views',
+    headline: 'Explore New Eden in 2D, 2.5D, and 3D Views + Agent Finder',
     body: [
-      'Switch between the 2.5D cluster view, full 3D star map, and clean regional Flat Maps (including the Pochven triangle). Color systems by security status, ship kills, pod kills, NPC kills, jumps, sovereignty, Factional Warfare, or active Incursions.',
-      'Plan shortest, safest, or custom routes with live GPS tracking, check Thera and Turnur wormhole connections, calculate capital Cyno jump ranges, browse 5,200+ NPC stations, or follow the New Eden Sightseeing Tour.'
+      'Switch between the reworked in-game-style 2D map, 2.5D cluster view, and full 3D star map. Toggle live Jumps, Ship Kills, Pod Kills, NPC Kills, Ice Belts, Incursions, Chatlog Alerts, Fleet Members, and My Characters directly from the dual toolbar.',
+      'Plan shortest, safest, or custom routes with live GPS tracking, check Thera and Turnur wormhole connections, calculate capital Cyno jump ranges, browse 5,200+ NPC stations, search 10,800+ reachable NPC mission agents (including Epic Arcs, Story Line, Cosmos, Data Centers & Locator agents) in the Agent Finder, or follow the New Eden Sightseeing Tour.'
+    ]
+  },
+  'intel-hub': {
+    headline: 'Unified Intel Hub (Local, Chatlog, Killboard & Standings)',
+    body: [
+      'All four intel modules are now consolidated under one Intel sidebar item with instant tabs: Local & D-Scan, Live Chatlog Intel, Killboard (with global alert sounds across any tab), and Standings.',
+      'View Player, Corporation, Alliance, NPC (with color-coded Corporation and Faction hierarchy pills), and In-App standings in one place.'
     ]
   },
   'local-intel': {

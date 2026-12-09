@@ -23,6 +23,7 @@ import type {
   PilotAnalyticsDto
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
@@ -31,13 +32,13 @@ import { formatDate, formatIsk, formatVolume } from '@/core/utils/format';
 import { WalletTab } from './WalletTab';
 
 interface MarketTrackerProps extends ModuleProps {
-  forcedTab?: 'market' | 'wallet' | 'orders' | 'contracts' | 'journal';
+  forcedTab?: 'market' | 'wallet' | 'corpWallet' | 'orders' | 'contracts' | 'journal';
 }
 
 export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrackerProps) {
   const { characters } = useAccounts();
   const { settings } = useTheme();
-  const [internalTab, setInternalTab] = useState<'market' | 'wallet' | 'orders' | 'contracts' | 'journal'>('market');
+  const [internalTab, setInternalTab] = useState<'market' | 'wallet' | 'corpWallet' | 'orders' | 'contracts' | 'journal'>('market');
   const activeTab = forcedTab ?? internalTab;
   const setActiveTab = setInternalTab;
   const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId ?? null);
@@ -279,7 +280,18 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   const latestVelocity = history.length > 0 ? history[history.length - 1] : null;
 
   return (
-    <div className="flex h-full flex-col gap-3 p-4 overflow-hidden">
+    <div className="relative flex h-full flex-col gap-3 p-4 overflow-hidden">
+      {(ordersLoading || contractsLoading || journalLoading) && (
+        <LoadingOverlay
+          label={
+            ordersLoading
+              ? 'Loading active market orders...'
+              : contractsLoading
+                ? 'Loading contracts from ESI...'
+                : 'Loading wallet journal...'
+          }
+        />
+      )}
       {/* Module Sub-Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border pb-2">
         {!forcedTab ? (

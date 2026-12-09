@@ -20,6 +20,15 @@ export interface CharacterRecord {
   addedAt: number;
 }
 
+export interface EsiEndpointHealth {
+  endpoint: string;
+  status: 'ok' | 'degraded' | 'error';
+  lastStatus: number | null;
+  lastLatencyMs: number | null;
+  lastCheckedAt: number;
+  lastError?: string | null;
+}
+
 export interface EsiStatusSnapshot {
   compatibilityDate: string;
   errorLimitRemain: number | null;
@@ -27,6 +36,7 @@ export interface EsiStatusSnapshot {
   rateLimitedUntil: number | null;
   activeRequests: number;
   lastError: string | null;
+  endpoints?: EsiEndpointHealth[];
 }
 
 export interface SdeStatusSnapshot {

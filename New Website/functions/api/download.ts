@@ -9,10 +9,33 @@ export const onRequestGet = async (context: { request: Request; env: Env }): Pro
 
   if (context.env.LENS_KV) {
     try {
-      const currentRaw = await context.env.LENS_KV.get('downloads');
-      const current = Number(currentRaw || '0');
-      const next = Number.isFinite(current) ? current + 1 : 1;
-      await context.env.LENS_KV.put('downloads', String(next));
+      const today = new Date().toISOString().slice(0, 10);
+      const dayKey = `downloads_day:${today}`;
+      const [currentRaw, dayRaw, recentRaw] = await Promise.all([
+        context.env.LENS_KV.get('downloads'),
+        context.env.LENS_KV.get(dayKey),
+        context.env.LENS_KV.get('downloads:recent')
+      ]);
+      const next = (Number(currentRaw || '0') || 0) + 1;
+      const nextDay = (Number(dayRaw || '0') || 0) + 1;
+      let recent: Array<{ at: number; version: string; file: string }> = [];
+      try {
+        if (recentRaw) recent = JSON.parse(recentRaw);
+      } catch {
+        recent = [];
+      }
+      recent.unshift({
+        at: Date.now(),
+        version: latest?.version || 'unknown',
+        file: (r2Key || 'redirect').split('/').pop() || 'installer'
+      });
+      recent = recent.slice(0, 25);
+
+      await Promise.all([
+        context.env.LENS_KV.put('downloads', String(next)),
+        context.env.LENS_KV.put(dayKey, String(nextDay), { expirationTtl: 86400 * 90 }),
+        context.env.LENS_KV.put('downloads:recent', JSON.stringify(recent))
+      ]);
     } catch {
       // do not block download on KV write error
     }

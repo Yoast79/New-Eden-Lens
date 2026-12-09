@@ -13,6 +13,7 @@ import {
 import type { ModuleProps } from '@shared/types/module';
 import type { SkillMonitorDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatSp } from '@/core/utils/format';
 
@@ -52,7 +53,15 @@ function LevelPips({ level, trainingTo }: { level: number; trainingTo: number | 
 }
 
 export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
   const { settings } = useTheme();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && (activeCharacterId !== null || characters.length > 0)) {
+      setSelectedCharId(activeCharacterId ?? characters[0]?.characterId ?? null);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
   const [data, setData] = useState<SkillMonitorDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,21 +73,21 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
   const [search, setSearch] = useState('');
 
   const loadMonitor = useCallback(async () => {
-    if (!activeCharacterId) {
+    if (!effectiveCharId) {
       setData(null);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const res = await window.eveLens.skills.getSkillMonitor(activeCharacterId);
+      const res = await window.eveLens.skills.getSkillMonitor(effectiveCharId);
       setData(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load skill monitor.');
     } finally {
       setLoading(false);
     }
-  }, [activeCharacterId]);
+  }, [effectiveCharId]);
 
   useEffect(() => {
     void loadMonitor();
@@ -127,10 +136,10 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
     });
   }, [data, filterMode, groupFilter, search]);
 
-  if (!activeCharacterId) {
+  if (!effectiveCharId) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-xs text-slate-400">
-        Select a pilot in the top bar to monitor their trained skills, active queue, and implants.
+        Add a pilot in Account Management to monitor their trained skills, active queue, and implants.
       </div>
     );
   }
@@ -148,15 +157,31 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadMonitor()}
-          disabled={loading}
-          className="flex items-center gap-1.5 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Sync Skills &amp; Queue
-        </button>
+        <div className="flex items-center gap-2">
+          {characters.length > 0 && (
+            <select
+              value={effectiveCharId ?? ''}
+              onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
+              aria-label="Select character"
+              className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+            >
+              {characters.map((c) => (
+                <option key={c.characterId} value={c.characterId}>
+                  {c.characterName}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadMonitor()}
+            disabled={loading}
+            className="flex items-center gap-1.5 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Sync Skills &amp; Queue
+          </button>
+        </div>
       </div>
 
       {error && (

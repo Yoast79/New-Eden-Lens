@@ -1,10 +1,8 @@
 import type { ModuleDefinition } from '@shared/types/module';
 import { assetsBrowserModule } from './assets-browser';
 import { fleetPlannerModule } from './fleet-planner';
-import { killboardModule } from './killboard';
-import { localIntelModule } from './local-intel';
+import { intelHubModule } from './intel-hub';
 import { marketTrackerModule } from './market-tracker';
-import { intelTrackerModule } from './intel-tracker';
 import { pilotAnalyticsModule } from './pilot-analytics';
 import { shipFitterModule } from './ship-fitter';
 import { skillPlannerModule } from './skill-planner';
@@ -16,15 +14,11 @@ import { industryCalculatorModule } from './industry-calculator';
 import { mailModule } from './mail';
 import { planetaryInteractionModule } from './planetary-interaction';
 import { calendarModule } from './calendar';
-import { standingsModule } from './standings';
 
 export const MODULE_REGISTRY: readonly ModuleDefinition[] = Object.freeze([
   tacticalMapModule,          // 1. Navigation & Maps
-  localIntelModule,           // 2. Local & D-scan
-  intelTrackerModule,         // 3. Chat Log Intel
-  killboardModule,            // 4. Killboard
-  standingsModule,            // 5. Standings
-  skillPlannerModule,         // 6. Skills & Training
+  intelHubModule,             // 2. Intel (Local & D-scan, Live Chatlog Intel, Killboard, Standings)
+  skillPlannerModule,         // 3. Skills & Training
   marketTrackerModule,
   farmingTrackerModule,        // 7. Finance
   pilotAnalyticsModule,       // 8. Statistics

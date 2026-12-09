@@ -49,12 +49,24 @@ export interface LiveMiningStatusDto {
   totalRawIsk: number;
   totalCompressedIsk: number;
   ores: LiveMiningOreRow[];
+  byCharacter?: Record<
+    string,
+    {
+      totalUnits: number;
+      totalVolumeM3: number;
+      totalRawIsk: number;
+      totalCompressedIsk: number;
+      ores: LiveMiningOreRow[];
+    }
+  >;
 }
 
 export class MiningService {
   private logTimer: NodeJS.Timeout | null = null;
   private fileOffsets = new Map<string, number>();
+  private fileListeners = new Map<string, string>();
   private liveOres = new Map<string, LiveMiningOreRow>();
+  private liveOresByChar = new Map<string, Map<string, LiveMiningOreRow>>();
   private livePriceCache = new Map<number, { raw: number; comp: number }>();
   private logDir: string = path.join(os.homedir(), 'Documents', 'EVE', 'logs', 'Gamelogs');
   private startedAt: number | null = null;
@@ -68,6 +80,17 @@ export class MiningService {
 
   getLiveStatus(): LiveMiningStatusDto {
     const ores = Array.from(this.liveOres.values()).sort((a, b) => b.volumeM3 - a.volumeM3);
+    const byCharacter: LiveMiningStatusDto['byCharacter'] = {};
+    for (const [charName, charMap] of this.liveOresByChar.entries()) {
+      const cOres = Array.from(charMap.values()).sort((a, b) => b.volumeM3 - a.volumeM3);
+      byCharacter[charName] = {
+        totalUnits: cOres.reduce((s, o) => s + o.quantity, 0),
+        totalVolumeM3: Number(cOres.reduce((s, o) => s + o.volumeM3, 0).toFixed(1)),
+        totalRawIsk: Math.round(cOres.reduce((s, o) => s + o.rawValueIsk, 0)),
+        totalCompressedIsk: Math.round(cOres.reduce((s, o) => s + o.compressedValueIsk, 0)),
+        ores: cOres
+      };
+    }
     return {
       running: this.logTimer !== null,
       logDir: this.logDir,
@@ -77,7 +100,8 @@ export class MiningService {
       totalVolumeM3: Number(ores.reduce((s, o) => s + o.volumeM3, 0).toFixed(1)),
       totalRawIsk: Math.round(ores.reduce((s, o) => s + o.rawValueIsk, 0)),
       totalCompressedIsk: Math.round(ores.reduce((s, o) => s + o.compressedValueIsk, 0)),
-      ores
+      ores,
+      byCharacter
     };
   }
 
@@ -95,6 +119,7 @@ export class MiningService {
       this.logTimer = null;
     }
     this.liveOres.clear();
+    this.liveOresByChar.clear();
     this.startedAt = Date.now();
     void this.pollLogs();
     this.logTimer = setInterval(() => void this.pollLogs(), 1500);
@@ -113,6 +138,7 @@ export class MiningService {
 
   clearLiveLog(): LiveMiningStatusDto {
     this.liveOres.clear();
+    this.liveOresByChar.clear();
     this.startedAt = null;
     this.broadcastLiveUpdate();
     return this.getLiveStatus();
@@ -154,6 +180,7 @@ export class MiningService {
       .map(([k, v]) => `${k}:${v.quantity}:${v.rawValueIsk}`)
       .join('|');
     this.liveOres.clear();
+    this.liveOresByChar.clear();
     try {
       const files = fs
         .readdirSync(this.logDir)
@@ -173,8 +200,16 @@ export class MiningService {
       for (const file of files) {
         try {
           const content = fs.readFileSync(file.full, 'utf8');
+          let listener = this.fileListeners.get(file.full);
+          if (!listener) {
+            const lm = /^\s*Listener:\s*(.+)$/im.exec(content.slice(0, 1200));
+            if (lm) {
+              listener = lm[1].trim();
+              this.fileListeners.set(file.full, listener);
+            }
+          }
           for (const line of content.split(/\r?\n/)) {
-            this.parseMiningLine(line, sinceMs);
+            this.parseMiningLine(line, sinceMs, listener);
           }
         } catch {
           // ignore locked files
@@ -246,7 +281,7 @@ export class MiningService {
     }
   }
 
-  private parseMiningLine(rawLine: string, sinceMs?: number): boolean {
+  private parseMiningLine(rawLine: string, sinceMs?: number, listenerName?: string): boolean {
     if (!rawLine.toLowerCase().includes('(mining)')) return false;
     if (sinceMs !== undefined) {
       const tsMatch = rawLine.match(/^\[\s*(\d{4})\.(\d{2})\.(\d{2})\s+(\d{2}):(\d{2}):(\d{2})\s*\]/);
@@ -298,6 +333,31 @@ export class MiningService {
         compressedValueIsk: Math.round(qty * compUnitIsk),
         lastUpdatedAt: Date.now()
       });
+    }
+    if (listenerName) {
+      let charMap = this.liveOresByChar.get(listenerName);
+      if (!charMap) {
+        charMap = new Map<string, LiveMiningOreRow>();
+        this.liveOresByChar.set(listenerName, charMap);
+      }
+      const cEx = charMap.get(key);
+      if (cEx) {
+        cEx.quantity += qty;
+        cEx.volumeM3 = Number((cEx.volumeM3 + qty * unitVol).toFixed(1));
+        cEx.rawValueIsk = Math.round(cEx.quantity * rawUnitIsk);
+        cEx.compressedValueIsk = Math.round(cEx.quantity * compUnitIsk);
+        cEx.lastUpdatedAt = Date.now();
+      } else {
+        charMap.set(key, {
+          typeId,
+          typeName,
+          quantity: qty,
+          volumeM3: Number((qty * unitVol).toFixed(1)),
+          rawValueIsk: Math.round(qty * rawUnitIsk),
+          compressedValueIsk: Math.round(qty * compUnitIsk),
+          lastUpdatedAt: Date.now()
+        });
+      }
     }
     return true;
   }

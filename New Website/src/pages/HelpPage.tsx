@@ -5,11 +5,21 @@ const HELP_GUIDES: Record<string, { title: string; steps: string[] }> = {
   'tactical-map': {
     title: 'Navigation & Maps',
     steps: [
-      'Switching Map Views (2.5D, 3D & Flat Map): Choose 2.5D or 3D Map when you want to view all of New Eden or see multiple regions for cyno jumps. Switch to Flat Map when inspecting a single region (including the Pochven triangle).',
-      'Using Map Overlays: Open the Overlay dropdown to color systems by Security Status, Ship Kills, Pod Kills, NPC Kills, Ship Jumps, Sovereignty, Factional Warfare, Active Incursions, or EDENCOM / Triglavian systems.',
+      'Switching Map Views (2D, 2.5D & 3D Map): Use the reworked 2D map for an in-game-style regional or All New Eden view with sovereignty/FW/EDENCOM logos, or switch to 2.5D / 3D Map for full-galaxy and Cyno Range views.',
+      'Using Map Overlays & Toggles: Toggle Jumps, Ship Kills, Pod Kills, NPC Kills, Ice Belts, Incursions, Chatlog Alerts, Fleet Members, and My Characters from the dual toolbar.',
       'Route Planner & Live GPS: Pick your Origin and Destination, choose Shortest, Safest, Avoid Low/Null, or Most Dangerous, and click Calculate Route. Toggle GPS On to automatically remove systems as you jump through them.',
       'Cyno Jump Planner: Pick your jump ship, set your Jump Drive Calibration and Fuel Conservation skills, and click any reachable system to open the Cyno Range Map.',
-      'Thera / Turnur & Wormhole Mapper: Check live wormhole connections into Thera and Turnur, or auto-track your J-space wormhole chain as you jump.'
+      'Thera / Turnur & Wormhole Mapper: Check live wormhole connections into Thera and Turnur, or auto-track your J-space wormhole chain as you jump.',
+      'Agent Finder Tab: Search 10,800+ reachable NPC mission agents by level (L1-L5), faction, corporation, division, Locator, or Special Missions (Epic Arc, Story Line, Cosmos, Data Center). Check jump distances from any character, see eligible characters for Epic Arcs and Locator agents, and click Set Destination.'
+    ]
+  },
+  'intel-hub': {
+    title: 'Intel',
+    steps: [
+      'Local & D-Scan Tab: Paste Local or D-Scan results to see ship classes, killboard danger, and personal/corp standings.',
+      'Live Chatlog Intel Tab: Monitor EVE chatlogs in real time for hostile system mentions and trigger map/audio alerts.',
+      'Killboard Tab: Track live zKillboard feeds with custom alert groups and global audio alerts that fire regardless of which tab is open.',
+      'Standings Tab: View and filter Player, Corporation, Alliance, NPC (Factions, Corporations, Agents with hierarchy pills), and In-App standings.'
     ]
   },
   'local-intel': {

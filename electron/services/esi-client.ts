@@ -1,5 +1,5 @@
 import { ESI_BASE_URL } from '@shared/constants/eve';
-import type { EsiStatusSnapshot } from '@shared/types/esi';
+import type { EsiEndpointHealth, EsiStatusSnapshot } from '@shared/types/esi';
 import type { EsiRequestOptions } from '@shared/types/ipc';
 import type { AppRepository } from '../db/repositories/appRepo';
 import type { PkceAuthService } from './auth-pkce';
@@ -15,6 +15,30 @@ export class EsiClient {
   private lastError: string | null = null;
   private lastDispatchAt = 0;
   private waitQueue: Array<() => void> = [];
+  private endpointHealth = new Map<string, EsiEndpointHealth>();
+
+  private recordEndpoint(
+    normalizedPath: string,
+    statusCode: number | null,
+    latencyMs: number,
+    errorMsg?: string | null
+  ): void {
+    const endpoint = normalizedPath.replace(/\/\d+(?=\/|$)/g, '/{id}');
+    const health: 'ok' | 'degraded' | 'error' =
+      statusCode !== null && statusCode >= 200 && statusCode < 400
+        ? 'ok'
+        : statusCode === 429
+          ? 'degraded'
+          : 'error';
+    this.endpointHealth.set(endpoint, {
+      endpoint,
+      status: health,
+      lastStatus: statusCode,
+      lastLatencyMs: Math.round(latencyMs),
+      lastCheckedAt: Date.now(),
+      lastError: errorMsg ?? null
+    });
+  }
 
   constructor(
     private readonly appRepo: AppRepository,
@@ -69,7 +93,10 @@ export class EsiClient {
       errorLimitReset: this.errorLimitReset,
       rateLimitedUntil: activeCooldown ? this.rateLimitedUntil : null,
       activeRequests: this.activeRequests,
-      lastError: activeCooldown ? this.lastError : null
+      lastError: activeCooldown ? this.lastError : null,
+      endpoints: Array.from(this.endpointHealth.values()).sort(
+        (a, b) => b.lastCheckedAt - a.lastCheckedAt
+      )
     };
   }
 
@@ -83,9 +110,19 @@ export class EsiClient {
       }
     }
 
+    if (/^\/(universe\/stations|alliances|corporations|characters)\/\d{12,}/.test(normalizedPath)) {
+      throw new Error(`Skipped invalid 64-bit structure ID on ${normalizedPath}`);
+    }
+    let requestBody = options.body;
+    if (normalizedPath.startsWith('/universe/names') && Array.isArray(requestBody)) {
+      const validIds = requestBody.filter((id) => typeof id === 'number' && id > 0 && id <= 2_147_483_647);
+      if (validIds.length === 0) return [] as unknown as never;
+      requestBody = validIds;
+    }
+
     const headers: Record<string, string> = {
       Accept: 'application/json',
-      'X-Compatibility-Date': settings.esiCompatibilityDate,
+      ...(normalizedPath.startsWith('/latest/') ? {} : { 'X-Compatibility-Date': settings.esiCompatibilityDate }),
       'User-Agent': 'NewEdenLens/0.1.0 (Local Desktop Omni-Tool)'
     };
 
@@ -102,12 +139,14 @@ export class EsiClient {
     let shouldRetry429 = false;
     let shouldRetry401 = false;
     let retryWaitMs = 0;
+    const startedAt = Date.now();
     try {
       const res = await fetch(url.toString(), {
         method: options.method ?? 'GET',
         headers,
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+        body: requestBody !== undefined ? JSON.stringify(requestBody) : undefined
       });
+      const latencyMs = Date.now() - startedAt;
 
       const remainHeader = res.headers.get('X-ESI-Error-Limit-Remain');
       const resetHeader = res.headers.get('X-ESI-Error-Limit-Reset');
@@ -118,6 +157,7 @@ export class EsiClient {
         const retryAfterSec = Math.max(5, Number(res.headers.get('Retry-After') ?? '15') || 15);
         this.rateLimitedUntil = Date.now() + retryAfterSec * 1000;
         this.lastError = `429 Too Many Requests (cooldown ${retryAfterSec}s)`;
+        this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
         if (retryCount < 1 && retryAfterSec <= 30 && (!options.method || options.method === 'GET')) {
           shouldRetry429 = true;
           retryWaitMs = retryAfterSec * 1000;
@@ -129,13 +169,20 @@ export class EsiClient {
       } else if (!res.ok) {
         const errBody = await res.text();
         this.lastError = `ESI ${res.status} on ${normalizedPath}: ${errBody.slice(0, 200)}`;
+        this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
         throw new Error(this.lastError);
       } else {
         this.lastError = null;
         this.rateLimitedUntil = null;
+        this.recordEndpoint(normalizedPath, res.status, latencyMs, null);
         if (res.status === 204) return undefined as T;
         return (await res.json()) as T;
       }
+    } catch (err) {
+      if (err instanceof Error && !this.endpointHealth.has(normalizedPath.replace(/\/\d+(?=\/|$)/g, '/{id}'))) {
+        this.recordEndpoint(normalizedPath, null, Date.now() - startedAt, err.message);
+      }
+      throw err;
     } finally {
       this.releaseSlot();
     }
@@ -160,9 +207,19 @@ export class EsiClient {
       if (v !== undefined) url.searchParams.set(k, String(v));
     }
 
+    if (/^\/(universe\/stations|alliances|corporations|characters)\/\d{12,}/.test(normalizedPath)) {
+      throw new Error(`Skipped invalid 64-bit structure ID on ${normalizedPath}`);
+    }
+    let requestBody = options.body;
+    if (normalizedPath.startsWith('/universe/names') && Array.isArray(requestBody)) {
+      const validIds = requestBody.filter((id) => typeof id === 'number' && id > 0 && id <= 2_147_483_647);
+      if (validIds.length === 0) return [] as unknown as never;
+      requestBody = validIds;
+    }
+
     const headers: Record<string, string> = {
       Accept: 'application/json',
-      'X-Compatibility-Date': settings.esiCompatibilityDate,
+      ...(normalizedPath.startsWith('/latest/') ? {} : { 'X-Compatibility-Date': settings.esiCompatibilityDate }),
       'User-Agent': 'NewEdenLens/0.1.0 (Local Desktop Omni-Tool)'
     };
     if (options.characterId) {
@@ -176,8 +233,10 @@ export class EsiClient {
     let shouldRetry429 = false;
     let shouldRetry401 = false;
     let retryWaitMs = 0;
+    const startedAt = Date.now();
     try {
       const res = await fetch(url.toString(), { method: 'GET', headers });
+      const latencyMs = Date.now() - startedAt;
       const remainHeader = res.headers.get('X-ESI-Error-Limit-Remain');
       const resetHeader = res.headers.get('X-ESI-Error-Limit-Reset');
       if (remainHeader !== null) this.errorLimitRemain = Number(remainHeader);
@@ -187,6 +246,7 @@ export class EsiClient {
         const retryAfterSec = Math.max(5, Number(res.headers.get('Retry-After') ?? '15') || 15);
         this.rateLimitedUntil = Date.now() + retryAfterSec * 1000;
         this.lastError = `429 Too Many Requests (cooldown ${retryAfterSec}s)`;
+        this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
         if (retryCount < 1 && retryAfterSec <= 30) {
           shouldRetry429 = true;
           retryWaitMs = retryAfterSec * 1000;
@@ -198,12 +258,14 @@ export class EsiClient {
       } else if (!res.ok) {
         const errBody = await res.text();
         this.lastError = `ESI ${res.status} on ${normalizedPath}: ${errBody.slice(0, 200)}`;
+        this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
         throw new Error(this.lastError);
       } else {
         totalPages = Math.max(1, Number(res.headers.get('X-Pages') ?? '1') || 1);
         firstPageItems = (await res.json()) as T[];
         this.lastError = null;
         this.rateLimitedUntil = null;
+        this.recordEndpoint(normalizedPath, res.status, latencyMs, null);
       }
     } finally {
       this.releaseSlot();

@@ -29,8 +29,12 @@ export function SettingsModal({
   onOpenQuickSetup: () => void;
 }) {
   const { settings, theme, setTheme, updateSettings } = useTheme();
-  const [autoWatch, setAutoWatch] = useState(settings?.clipboardAutoWatch ?? false);
-  const [closeToTray, setCloseToTray] = useState(settings?.closeToTray ?? false);
+  const [closeToTray, setCloseToTray] = useState(settings?.closeToTray ?? true);
+  const [sdeInstalled, setSdeInstalled] = useState(false);
+
+  useEffect(() => {
+    void window.eveLens.sde.getStatus().then((s) => setSdeInstalled(Boolean(s?.installed))).catch(() => {});
+  }, []);
   const [fullScreen, setFullScreen] = useState(settings?.fullScreen ?? false);
   const [fontSizePx, setFontSizePx] = useState(settings?.fontSizePx ?? 14);
   const [dateFormat, setDateFormat] = useState<DateFormatOption>(settings?.dateFormat ?? 'dd/mm/yyyy');
@@ -43,7 +47,7 @@ export function SettingsModal({
 
   const handleSave = async () => {
     await updateSettings({
-      clipboardAutoWatch: autoWatch,
+      clipboardAutoWatch: false,
       closeToTray,
       fullScreen,
       fontSizePx,
@@ -71,16 +75,6 @@ export function SettingsModal({
         <div className="space-y-4 p-4">
           {/* Window & Behavior Options */}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <label className="flex cursor-pointer items-center justify-between border border-eve-border bg-eve-bg px-3 py-2 text-xs text-eve-text">
-              <span>Auto-watch EVE Clipboard</span>
-              <input
-                type="checkbox"
-                checked={autoWatch}
-                onChange={(e) => setAutoWatch(e.target.checked)}
-                className="accent-[var(--eve-accent)]"
-              />
-            </label>
-
             <label className="flex cursor-pointer items-center justify-between border border-eve-border bg-eve-bg px-3 py-2 text-xs text-eve-text">
               <span>Close to System Tray</span>
               <input
@@ -218,17 +212,29 @@ export function SettingsModal({
           </div>
 
           <div className="flex items-center justify-between gap-2 border-t border-eve-border pt-3">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenQuickSetup();
-              }}
-              className="inline-flex items-center gap-1.5 border border-eve-border-strong bg-eve-elevated px-3 py-1.5 text-xs text-eve-text hover:border-eve-accent"
-            >
-              <Rocket className="h-3.5 w-3.5 text-eve-accent" />
-              Launch Quick Setup
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenQuickSetup();
+                }}
+                className="inline-flex items-center gap-1.5 border border-eve-border-strong bg-eve-elevated px-3 py-1.5 text-xs text-eve-text hover:border-eve-accent"
+              >
+                <Rocket className="h-3.5 w-3.5 text-eve-accent" />
+                Launch Quick Setup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenQuickSetup();
+                }}
+                className="inline-flex items-center gap-1.5 border border-eve-border-strong bg-eve-elevated px-3 py-1.5 text-xs text-eve-text hover:border-eve-accent"
+              >
+                {sdeInstalled ? 'Re-Download SDE' : 'Download SDE'}
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => void handleSave()}

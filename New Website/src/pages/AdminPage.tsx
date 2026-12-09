@@ -94,6 +94,17 @@ function RichTextEditor({
 
 export function AdminPage() {
   const [authed, setAuthed] = useState(false);
+  const [siteStats, setSiteStats] = useState<{
+    downloads: number;
+    downloadsToday?: number;
+    downloadsWeek?: number;
+    recentDownloads?: Array<{ at: number; version: string; file: string }>;
+    pageViews: number;
+    uniqueTotal: number;
+    uniqueToday: number;
+    releasesCount: number;
+    latestRelease: { version?: string } | null;
+  } | null>(null);
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -123,6 +134,18 @@ export function AdminPage() {
   const [shotBusy, setShotBusy] = useState(false);
   const [shots, setShots] = useState<PreviewItem[]>([]);
   const shotFileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!authed) return;
+    void fetch('/api/stats')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data === 'object') {
+          setSiteStats(data);
+        }
+      })
+      .catch(() => undefined);
+  }, [authed]);
 
   const loadShots = async () => {
     try {
@@ -344,6 +367,74 @@ export function AdminPage() {
           Logout
         </button>
       </div>
+
+      {/* Site Analytics */}
+      {siteStats && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="nel-glass rounded-xl p-4">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Unique Visitors</div>
+            <div className="mt-1 font-mono text-xl font-bold text-sky-300">
+              {siteStats.uniqueTotal.toLocaleString()}
+            </div>
+          </div>
+          <div className="nel-glass rounded-xl p-4">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Unique Today</div>
+            <div className="mt-1 font-mono text-xl font-bold text-cyan-300">
+              {siteStats.uniqueToday.toLocaleString()}
+            </div>
+          </div>
+          <div className="nel-glass rounded-xl p-4">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Page Views</div>
+            <div className="mt-1 font-mono text-xl font-bold text-slate-200">
+              {siteStats.pageViews.toLocaleString()}
+            </div>
+          </div>
+          <div className="nel-glass rounded-xl p-4">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Downloads Total</div>
+            <div className="mt-1 font-mono text-xl font-bold text-emerald-300">
+              {siteStats.downloads.toLocaleString()}
+            </div>
+          </div>
+          <div className="nel-glass rounded-xl p-4">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Downloads Today</div>
+            <div className="mt-1 font-mono text-xl font-bold text-emerald-200">
+              {(siteStats.downloadsToday ?? 0).toLocaleString()}
+            </div>
+          </div>
+          <div className="nel-glass rounded-xl p-4">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Downloads (7d)</div>
+            <div className="mt-1 font-mono text-xl font-bold text-teal-300">
+              {(siteStats.downloadsWeek ?? 0).toLocaleString()}
+            </div>
+          </div>
+          <div className="nel-glass rounded-xl p-4">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Latest Version</div>
+            <div className="mt-1 font-mono text-xl font-bold text-amber-300">
+              {siteStats.latestRelease?.version ?? '-'} ({siteStats.releasesCount})
+            </div>
+          </div>
+        </div>
+      )}
+
+      {siteStats?.recentDownloads && siteStats.recentDownloads.length > 0 && (
+        <div className="nel-glass rounded-2xl p-4">
+          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+            Recent Downloads (Latest {siteStats.recentDownloads.length})
+          </div>
+          <div className="max-h-40 space-y-1 overflow-y-auto text-xs">
+            {siteStats.recentDownloads.map((d, i) => (
+              <div
+                key={`${d.at}-${i}`}
+                className="flex items-center justify-between gap-2 border-b border-slate-800/70 py-1 text-[11px]"
+              >
+                <span className="font-mono text-slate-400">{new Date(d.at).toLocaleString()}</span>
+                <span className="font-mono text-sky-300">{d.version}</span>
+                <span className="truncate text-slate-300">{d.file}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 1. Publish Release */}
       <form onSubmit={(e) => void handleReleaseSubmit(e)} className="nel-glass space-y-4 rounded-2xl p-6">

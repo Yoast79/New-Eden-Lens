@@ -21,6 +21,8 @@ import type { ModuleProps } from '@shared/types/module';
 import type { MiningLedgerSummaryDto } from '@shared/types/modules-data';
 import { formatIsk } from '@/core/utils/format';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { MultiboxGridBar } from '@/core/components/MultiboxGridBar';
+import { useAccounts } from '@/core/contexts/AccountContext';
 
 type MiningTab = 'ledger' | 'rates' | 'fleet';
 
@@ -40,6 +42,7 @@ const HULL_PRESETS: HullPreset[] = [
   { id: 'pioneer', name: 'Pioneer', role: 'Mining Destroyer', baseM3PerMin: 560, oreHoldM3: 10000 },
   { id: 'pioneer_ci', name: 'Pioneer Consortium Issue', role: 'Faction Mining Destroyer', baseM3PerMin: 640, oreHoldM3: 12000 },
   { id: 'outrider', name: 'Outrider', role: 'Command Mining Destroyer', baseM3PerMin: 720, oreHoldM3: 16000 },
+  { id: 'perseverance', name: 'Perseverance', role: 'Faction Mining Destroyer', baseM3PerMin: 820, oreHoldM3: 28000 },
   { id: 'procurer', name: 'Procurer', role: 'Tank Barge', baseM3PerMin: 980, oreHoldM3: 15000 },
   { id: 'retriever', name: 'Retriever', role: 'Ore Hold Barge', baseM3PerMin: 1080, oreHoldM3: 27500 },
   { id: 'covetor', name: 'Covetor', role: 'Max Yield Barge', baseM3PerMin: 1320, oreHoldM3: 9000 },
@@ -104,6 +107,23 @@ interface PayoutSession {
 }
 
 export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [miningTab, setMiningTab] = useState<'solo' | 'multibox' | 'saved'>(() => {
+    try {
+      const s = localStorage.getItem('eveLens:miningTab');
+      if (s === 'solo' || s === 'multibox' || s === 'saved') return s;
+    } catch {
+      // ignore
+    }
+    return 'solo';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('eveLens:miningTab', miningTab);
+    } catch {
+      // ignore
+    }
+  }, [miningTab]);
   const savedSettings = (() => {
     try {
       return JSON.parse(localStorage.getItem('eveLens:miningSettings') || '{}');
@@ -332,6 +352,17 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
         rawValueIsk: number;
         compressedValueIsk: number;
       }>;
+      multiboxPilots?: Array<{
+        characterId: number;
+        characterName: string;
+        shipName: string;
+        durationSec: number;
+        totalVolumeM3: number;
+        totalUnits: number;
+        rawIsk: number;
+        compressedIsk: number;
+        ores: Array<{ typeName: string; quantity: number; volumeM3: number }>;
+      }>;
     }>
   >(() => {
     try {
@@ -341,6 +372,8 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
     }
   });
   const [selectedSession, setSelectedSession] = useState<(typeof miningSessions)[number] | null>(null);
+  const [stopPromptOpen, setStopPromptOpen] = useState(false);
+  const [pendingStopState, setPendingStopState] = useState<typeof liveMining | null>(null);
   const [editingSession, setEditingSession] = useState<{ id: string; name: string; description: string } | null>(null);
 
   useEffect(() => {
@@ -375,17 +408,46 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
     setLiveElapsedSec(0);
   };
 
-  const handleStopLiveSession = async () => {
-    const st = await window.eveLens.mining.stopLogWatcher();
-    setLiveMining(st);
+  const finalizeMiningSave = (finalName: string, finalDesc: string, st: NonNullable<typeof liveMining>) => {
     const endedAt = Date.now();
     const startedAt = st.startedAt ?? endedAt;
     const durationSec = Math.max(1, Math.floor((endedAt - startedAt) / 1000));
     const hubName = TRADE_HUBS.find((h) => h.regionId === hubRegionId)?.shortName ?? 'Jita';
+    let multiboxPilots: (typeof miningSessions)[number]['multiboxPilots'] | undefined;
+    try {
+      const mbRaw = localStorage.getItem('eveLens:miningMultibox');
+      const mb = mbRaw ? (JSON.parse(mbRaw) as { enabled?: boolean; slots?: Array<number | null> }) : null;
+      if ((mb?.enabled || miningTab === 'multibox') && Array.isArray(mb?.slots)) {
+        const ids = mb.slots.filter((id): id is number => typeof id === 'number');
+        if (ids.length > 0) {
+          const hulls = JSON.parse(localStorage.getItem('eveLens:miningPilotHulls') || '{}') as Record<string, string>;
+          const byChar = (st as { byCharacter?: Record<string, { totalUnits: number; totalVolumeM3: number; totalRawIsk: number; totalCompressedIsk: number; ores: Array<{ typeName: string; quantity: number; volumeM3: number }> }> }).byCharacter;
+          multiboxPilots = ids.map((id) => {
+            const ch = characters.find((c) => c.characterId === id);
+            const cName = ch?.characterName ?? `Pilot #${id}`;
+            const cs = byChar?.[cName];
+            return {
+              characterId: id,
+              characterName: cName,
+              shipName: hulls[`char:${id}`] ?? activeHull.name,
+              durationSec,
+              totalVolumeM3: cs?.totalVolumeM3 ?? 0,
+              totalUnits: cs?.totalUnits ?? 0,
+              rawIsk: cs?.totalRawIsk ?? 0,
+              compressedIsk: cs?.totalCompressedIsk ?? 0,
+              ores: (cs?.ores ?? []).map((o) => ({ typeName: o.typeName, quantity: o.quantity, volumeM3: o.volumeM3 }))
+            };
+          });
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     const entry = {
       id: `${endedAt}-${Math.random().toString(36).slice(2, 7)}`,
-      name: liveSessionName.trim() || `Mining Session`,
-      description: liveSessionDesc.trim(),
+      name: finalName.trim() || 'Mining Session',
+      description: finalDesc.trim(),
       shipName: activeHull.name,
       hubName,
       startedAt,
@@ -396,13 +458,23 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
       totalRawIsk: st.totalRawIsk,
       totalCompressedIsk: st.totalCompressedIsk,
       oresSummary: st.ores.map((o: { typeName: string; volumeM3: number }) => `${o.typeName}: ${o.volumeM3.toLocaleString()} m³`).join(', '),
-      ores: st.ores
+      ores: st.ores,
+      multiboxPilots
     };
     const next = [entry, ...miningSessions].slice(0, 50);
     setMiningSessions(next);
     localStorage.setItem('eveLens:miningSessions', JSON.stringify(next));
     setLiveSessionName('');
     setLiveSessionDesc('');
+    setStopPromptOpen(false);
+    setPendingStopState(null);
+  };
+
+  const handleStopLiveSession = async () => {
+    const st = await window.eveLens.mining.stopLogWatcher();
+    setLiveMining(st);
+    setPendingStopState(st);
+    setStopPromptOpen(true);
   };
   const liveSessionM3PerHour = sessionHours > 0 ? liveSessionM3 / sessionHours : effectiveM3PerHour;
   const liveSessionIskPerHour =
@@ -430,7 +502,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
   };
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden p-4">
+    <div className="flex h-full flex-col gap-3 overflow-y-auto p-4">
       {/* Header Bar */}
       <div className="photon-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div className="flex items-center gap-4">
@@ -770,6 +842,106 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
       )}
 
       {activeTab === 'rates' && (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+          <div className="flex items-center gap-1.5 border-b border-eve-border pb-2">
+            {(
+              [
+                { id: 'solo', label: 'Solo Tracker' },
+                { id: 'multibox', label: 'Multibox Tracker' },
+                { id: 'saved', label: `Saved Sessions (${miningSessions.length})` }
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setMiningTab(t.id)}
+                className={`border px-3 py-1.5 text-xs font-semibold ${
+                  miningTab === t.id
+                    ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {miningTab === 'multibox' ? (
+            <div className="space-y-3 overflow-y-auto">
+              <div className="photon-panel flex items-center justify-between gap-2 px-3 py-2">
+                <span className="text-xs font-semibold text-eve-text">Multibox Mining Session</span>
+                {!liveMining?.running ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartLiveSession()}
+                    className="inline-flex items-center gap-1.5 border border-eve-success/60 bg-eve-success/10 px-3 py-1.5 text-xs font-semibold text-eve-success"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Start Session
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleStopLiveSession()}
+                    className="inline-flex items-center gap-1.5 border border-rose-500/60 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300"
+                  >
+                    Stop Session
+                  </button>
+                )}
+              </div>
+              <MultiboxGridBar
+                storageKey="eveLens:miningMultibox"
+                activeCharacterId={activeCharacterId}
+                modeLabel="Miner"
+                isRunning={Boolean(liveMining?.running)}
+                slotStats={(() => {
+                  try {
+                    const raw = localStorage.getItem('eveLens:miningMultibox');
+                    const parsed = raw ? (JSON.parse(raw) as { slots?: Array<number | null> }) : null;
+                    const ids = (parsed?.slots ?? []).filter((id): id is number => typeof id === 'number');
+                    if (ids.length === 0 || !liveMining) return undefined;
+                    const durHrs = liveMining.startedAt ? Math.max(1 / 3600, (Date.now() - liveMining.startedAt) / 3600000) : 1 / 3600;
+                    const m3Hr = Math.round(liveMining.totalVolumeM3 / durHrs);
+                    const iskHr = Math.round((liveMining.totalCompressedIsk || liveMining.totalRawIsk) / durHrs);
+                    return Object.fromEntries(
+                      ids.map((id) => {
+                        const ch = characters.find((c) => c.characterId === id);
+                        const charStats = ch?.characterName
+                          ? (liveMining as { byCharacter?: Record<string, { totalUnits: number; totalVolumeM3: number; totalRawIsk: number; totalCompressedIsk: number; ores: Array<{ typeName: string; volumeM3: number; quantity: number }> }> }).byCharacter?.[ch.characterName]
+                          : undefined;
+                        const vol = charStats?.totalVolumeM3 ?? 0;
+                        const units = charStats?.totalUnits ?? 0;
+                        const rawIsk = charStats?.totalRawIsk ?? 0;
+                        const compIsk = charStats?.totalCompressedIsk ?? 0;
+                        const cM3Hr = Math.round(vol / durHrs);
+                        const cRawHr = Math.round(rawIsk / durHrs);
+                        const cCompHr = Math.round(compIsk / durHrs);
+                        return [
+                          id,
+                          {
+                            rate: `${cM3Hr.toLocaleString()} m³/hr`,
+                            bounties: `${vol.toLocaleString()} m³`,
+                            runs: units.toLocaleString(),
+                            loot: formatIsk(rawIsk),
+                            missions: formatIsk(compIsk),
+                            rawIskHr: `${formatIsk(cRawHr)}/hr`,
+                            compIskHr: `${formatIsk(cCompHr)}/hr`,
+                            ores: (charStats?.ores ?? []).map((o) => ({
+                              typeName: o.typeName,
+                              volumeM3: o.volumeM3,
+                              quantity: o.quantity
+                            }))
+                          }
+                        ];
+                      })
+                    );
+                  } catch {
+                    return undefined;
+                  }
+                })()}
+              />
+            </div>
+          ) : miningTab === 'solo' ? (
         <>
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-12">
           <div className="photon-panel space-y-3 p-4 text-xs lg:col-span-6">
@@ -799,18 +971,6 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
               </label>
 
               <label className="space-y-1">
-                <span className="text-[10px] uppercase text-eve-muted">Unboosted m³/min</span>
-                <input
-                  type="number"
-                  min={50}
-                  max={10000}
-                  value={customM3PerMin}
-                  onChange={(e) => setCustomM3PerMin(Math.max(1, Number(e.target.value) || 0))}
-                  className="num-mono w-full border border-eve-border bg-eve-bg px-2 py-1.5 text-xs"
-                />
-              </label>
-
-              <label className="space-y-1">
                 <span className="text-[10px] uppercase text-eve-muted">Foreman Burst Boost</span>
                 <select
                   value={boostPct}
@@ -822,25 +982,6 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
                       {b.label}
                     </option>
                   ))}
-                </select>
-              </label>
-
-              <label className="space-y-1">
-                <span className="text-[10px] uppercase text-eve-muted">Target Ore (from Ledger)</span>
-                <select
-                  value={activeOre?.typeId ?? 0}
-                  onChange={(e) => setSelectedOreTypeId(Number(e.target.value))}
-                  className="w-full border border-eve-border bg-eve-bg px-2 py-1.5 text-xs"
-                >
-                  {uniqueOres.length === 0 ? (
-                    <option value={0}>Sync ledger first for live ore prices</option>
-                  ) : (
-                    uniqueOres.map((o) => (
-                      <option key={o.typeId} value={o.typeId}>
-                        {o.typeName}
-                      </option>
-                    ))
-                  )}
                 </select>
               </label>
             </div>
@@ -857,15 +998,6 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
                 </div>
               </div>
 
-              <div className="border border-eve-border bg-eve-bg/60 p-2.5">
-                <div className="text-[10px] uppercase text-eve-muted">Estimated ISK/hr</div>
-                <div className="num-mono text-base font-bold text-eve-success">
-                  {formatIsk(Math.max(compressedIskPerHour, reprocessedIskPerHour))}/hr
-                </div>
-                <div className="text-[10px] text-eve-muted">
-                  Comp: {formatIsk(compressedIskPerHour)} | Reproc: {formatIsk(reprocessedIskPerHour)}
-                </div>
-              </div>
             </div>
           </div>
 
@@ -1002,9 +1134,8 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
             )}
           </div>
         </div>
-
-        <hr className="border-eve-border" />
-
+        </>
+          ) : (
         <div className="photon-panel p-3 text-xs">
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-eve-muted">
             Saved Mining Sessions ({miningSessions.length})
@@ -1014,53 +1145,84 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
               No saved sessions yet. Click Start Session and Stop Session to record a run.
             </div>
           ) : (
-            <div className="max-h-56 space-y-1 overflow-y-auto">
-              {miningSessions.map((s) => {
-                const m3PerHr = s.durationSec > 0 ? Math.round((s.totalVolumeM3 / s.durationSec) * 3600) : 0;
-                const iskPerHr = s.durationSec > 0 ? ((s.totalRawIsk ?? 0) * 3600) / s.durationSec : 0;
-                return (
-                  <div
-                    key={s.id}
-                    className="flex flex-wrap items-center justify-between gap-2 border border-eve-border/40 bg-eve-bg/50 px-2.5 py-1.5 text-[11px] hover:border-eve-accent/50"
-                  >
-                    <button type="button" onClick={() => setSelectedSession(s)} className="min-w-0 flex-1 text-left">
-                      <span className="font-semibold text-eve-text hover:text-eve-accent">{s.name}</span>
-                      {s.description && <span className="ml-2 text-eve-muted">— {s.description}</span>}
-                      {s.oresSummary && <div className="truncate text-[10px] text-eve-muted">{s.oresSummary}</div>}
-                    </button>
-                    <div className="flex items-center gap-3">
-                      <span className="num-mono text-eve-muted">
-                        {Math.floor(s.durationSec / 60)}m {s.durationSec % 60}s
-                      </span>
-                      <span className="num-mono font-semibold text-emerald-300">
-                        {s.totalVolumeM3.toLocaleString()} m³ ({m3PerHr.toLocaleString()} m³/h)
-                      </span>
-                      <span className="num-mono text-eve-accent">{formatIsk(iskPerHr)}/h</span>
-                      <button
-                        type="button"
-                        onClick={() => setEditingSession({ id: s.id, name: s.name, description: s.description })}
-                        className="p-1 text-eve-muted hover:text-eve-accent"
-                        title="Edit session"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteTarget({ kind: 'mining', id: s.id, name: s.name })}
-                        className="p-1 text-eve-muted hover:text-eve-danger"
-                        title="Delete session"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="border-b border-eve-border text-[10px] uppercase text-eve-muted">
+                  <tr>
+                    <th className="px-2 py-1.5 font-medium">Save name</th>
+                    <th className="px-2 py-1.5 font-medium">Mode</th>
+                    <th className="px-2 py-1.5 font-medium">Duration</th>
+                    <th className="px-2 py-1.5 font-medium">M3 mined (m3/h)</th>
+                    <th className="px-2 py-1.5 font-medium">est ISK unprocessed</th>
+                    <th className="px-2 py-1.5 font-medium">est ISK processed</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Edit / Delete</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-eve-border/40">
+                  {miningSessions.map((s) => {
+                    const m3PerHr = s.durationSec > 0 ? Math.round((s.totalVolumeM3 / s.durationSec) * 3600) : 0;
+                    const isMb = Boolean(s.multiboxPilots && s.multiboxPilots.length > 0);
+                    return (
+                      <tr key={s.id} className="hover:bg-eve-elevated/40">
+                        <td className="px-2 py-1.5">
+                          <button type="button" onClick={() => setSelectedSession(s)} className="text-left font-semibold text-eve-text hover:text-eve-accent">
+                            {s.name}
+                          </button>
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <span
+                            className={`border px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                              isMb
+                                ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
+                                : 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+                            }`}
+                          >
+                            {isMb ? 'Multibox' : 'Solo'}
+                          </span>
+                        </td>
+                        <td className="num-mono px-2 py-1.5 text-eve-muted">
+                          {Math.floor(s.durationSec / 60)}m {s.durationSec % 60}s
+                        </td>
+                        <td className="num-mono px-2 py-1.5 font-semibold text-emerald-300">
+                          {s.totalVolumeM3.toLocaleString()} m³ ({m3PerHr.toLocaleString()} m³/h)
+                        </td>
+                        <td className="num-mono px-2 py-1.5 text-eve-text">
+                          {formatIsk(s.totalRawIsk ?? 0)}
+                        </td>
+                        <td className="num-mono px-2 py-1.5 text-eve-accent">
+                          {formatIsk(s.totalCompressedIsk ?? 0)}
+                        </td>
+                        <td className="px-2 py-1.5 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingSession({ id: s.id, name: s.name, description: s.description })}
+                              className="p-1 text-eve-muted hover:text-eve-accent"
+                              title="Edit session"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteTarget({ kind: 'mining', id: s.id, name: s.name })}
+                              className="p-1 text-eve-muted hover:text-eve-danger"
+                              title="Delete session"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
 
-        </>
+          )}
+        </div>
       )}
 
       {activeTab === 'fleet' && (
@@ -1435,7 +1597,11 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
           onClick={() => setSelectedSession(null)}
         >
           <div
-            className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl"
+            className={`photon-panel w-full space-y-3 p-4 shadow-2xl ${
+              selectedSession.multiboxPilots && selectedSession.multiboxPilots.length > 0
+                ? 'max-h-[85vh] max-w-4xl overflow-y-auto'
+                : 'max-w-md'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
@@ -1450,6 +1616,94 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
                 ×
               </button>
             </div>
+            {selectedSession.multiboxPilots && selectedSession.multiboxPilots.length > 0 && (() => {
+              const pilots = selectedSession.multiboxPilots!;
+              const totVol = pilots.reduce((s, p) => s + p.totalVolumeM3, 0);
+              const totUnits = pilots.reduce((s, p) => s + p.totalUnits, 0);
+              const totRaw = pilots.reduce((s, p) => s + p.rawIsk, 0);
+              const totComp = pilots.reduce((s, p) => s + p.compressedIsk, 0);
+              const durHrs = Math.max(1 / 3600, selectedSession.durationSec / 3600);
+              return (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                    {pilots.map((p) => {
+                      const pHrs = Math.max(1 / 3600, p.durationSec / 3600);
+                      const pM3Hr = Math.round(p.totalVolumeM3 / pHrs);
+                      const pRawHr = Math.round(p.rawIsk / pHrs);
+                      const pCompHr = Math.round(p.compressedIsk / pHrs);
+                      return (
+                        <div key={p.characterId} className="space-y-1.5 border border-eve-border bg-eve-bg p-2.5 text-[11px]">
+                          <div className="flex items-center justify-between border-b border-eve-border/50 pb-1">
+                            <span className="font-semibold text-eve-text">{p.characterName}</span>
+                            <span className="num-mono text-eve-muted">{Math.floor(p.durationSec / 60)}m {p.durationSec % 60}s</span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                            <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
+                              <div className="text-[9px] text-eve-muted">Ship Used</div>
+                              <div className="font-semibold text-eve-text">{p.shipName}</div>
+                            </div>
+                            <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
+                              <div className="text-[9px] text-eve-muted">Boost Received</div>
+                              <div className="font-semibold text-eve-text">-</div>
+                            </div>
+                            <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
+                              <div className="text-[9px] text-eve-muted">Total Mined</div>
+                              <div className="whitespace-nowrap font-mono font-bold text-eve-text">{p.totalVolumeM3.toLocaleString()} m³ ({p.totalUnits.toLocaleString()} units)</div>
+                            </div>
+                            <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
+                              <div className="text-[9px] text-eve-muted">Total Mined / HR</div>
+                              <div className="whitespace-nowrap font-mono font-bold text-emerald-300">{pM3Hr.toLocaleString()} m³/hr</div>
+                            </div>
+                            <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
+                              <div className="text-[9px] text-eve-muted">Total Est ISK (Uncompressed)</div>
+                              <div className="whitespace-nowrap font-mono font-bold text-eve-text">{formatIsk(p.rawIsk)}</div>
+                            </div>
+                            <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
+                              <div className="text-[9px] text-eve-muted">Total Est ISK (Compressed)</div>
+                              <div className="whitespace-nowrap font-mono font-bold text-eve-accent">{formatIsk(p.compressedIsk)}</div>
+                            </div>
+                            <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
+                              <div className="text-[9px] text-eve-muted">Total Est ISK/HR (Uncompressed)</div>
+                              <div className="whitespace-nowrap font-mono font-bold text-eve-text">{formatIsk(pRawHr)}/hr</div>
+                            </div>
+                            <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
+                              <div className="text-[9px] text-eve-muted">Total Est ISK/HR (Compressed)</div>
+                              <div className="whitespace-nowrap font-mono font-bold text-eve-accent">{formatIsk(pCompHr)}/hr</div>
+                            </div>
+                          </div>
+                          <div className="border-t border-eve-border/50 pt-1 text-[10px]">
+                            <div className="mb-0.5 text-[9px] font-semibold uppercase text-eve-muted">Resources Mined</div>
+                            {p.ores.length > 0 ? (
+                              p.ores.map((o) => (
+                                <div key={o.typeName} className="flex items-center justify-between">
+                                  <span className="text-eve-text">{o.typeName}</span>
+                                  <span className="num-mono text-emerald-300">{o.volumeM3.toLocaleString()} m³ ({o.quantity.toLocaleString()} units)</span>
+                                </div>
+                              ))
+                            ) : (
+                              <span className="text-eve-muted">No ore mined</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="border-t border-eve-border pt-2">
+                    <div className="border border-eve-accent/40 bg-eve-bg p-2.5 text-[11px]">
+                      <div className="mb-1.5 font-semibold text-eve-accent">Grand Total (All Participants)</div>
+                      <div className="grid grid-cols-3 gap-2 text-[10px]">
+                        <div><div className="text-[9px] text-eve-muted">Total Mined</div><div className="whitespace-nowrap font-mono font-bold text-eve-text">{totVol.toLocaleString()} m³ ({totUnits.toLocaleString()} units)</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Total Mined / HR</div><div className="whitespace-nowrap font-mono font-bold text-emerald-300">{Math.round(totVol / durHrs).toLocaleString()} m³/hr</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Total Est ISK (Uncompressed)</div><div className="whitespace-nowrap font-mono font-bold text-eve-text">{formatIsk(totRaw)}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Total Est ISK (Compressed)</div><div className="whitespace-nowrap font-mono font-bold text-eve-accent">{formatIsk(totComp)}</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Total Est ISK/HR (Uncompressed)</div><div className="whitespace-nowrap font-mono font-bold text-eve-text">{formatIsk(Math.round(totRaw / durHrs))}/hr</div></div>
+                        <div><div className="text-[9px] text-eve-muted">Total Est ISK/HR (Compressed)</div><div className="whitespace-nowrap font-mono font-bold text-eve-accent">{formatIsk(Math.round(totComp / durHrs))}/hr</div></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
             {selectedSession.description && (
               <p className="text-xs text-eve-muted">{selectedSession.description}</p>
             )}
@@ -1840,6 +2094,56 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
           </form>
         </div>
       )}
+      {stopPromptOpen && pendingStopState && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
+            <h3 className="text-sm font-semibold text-eve-text">Save Mining Session</h3>
+            <input
+              type="text"
+              value={liveSessionName}
+              onChange={(e) => setLiveSessionName(e.target.value)}
+              placeholder="Session Name..."
+              className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+            />
+            <input
+              type="text"
+              value={liveSessionDesc}
+              onChange={(e) => setLiveSessionDesc(e.target.value)}
+              placeholder="Description (optional)..."
+              className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+            />
+            <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setStopPromptOpen(false);
+                  setPendingStopState(null);
+                  setLiveSessionName('');
+                  setLiveSessionDesc('');
+                }}
+                className="border border-rose-500/50 bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-300"
+              >
+                Don&apos;t Save
+              </button>
+              <button
+                type="button"
+                onClick={() => setStopPromptOpen(false)}
+                className="border border-eve-border bg-eve-bg px-3 py-1 text-xs text-eve-muted"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => finalizeMiningSave(liveSessionName, liveSessionDesc, pendingStopState)}
+                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent"
+              >
+                Save Session
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmModal
         open={confirmDeleteTarget !== null}
         title={

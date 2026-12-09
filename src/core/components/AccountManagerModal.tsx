@@ -33,6 +33,28 @@ import { ConfirmModal } from './ConfirmModal';
 const PKCE_CALLBACK = 'http://127.0.0.1:14580/callback';
 const CHAR_COLORS = ['#00F0FF', '#E5A93C', '#2EE59D', '#E8683C', '#A855F7', '#F43F5E', ''];
 const ACCOUNT_ORDER_STORAGE_KEY = 'nel:account-order:v1';
+const OMEGA_STORAGE_KEY = 'eveLens:omegaExpiries';
+
+function fuzzyMatch(query: string, target: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const t = target.toLowerCase();
+  if (t.includes(q)) return true;
+  let qi = 0;
+  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+    if (t[ti] === q[qi]) qi++;
+  }
+  return qi === q.length;
+}
+
+function loadOmegaExpiries(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(OMEGA_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
 
 function loadSavedAccountOrder(): number[] {
   try {
@@ -76,12 +98,37 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
   // Popup state for adding a new character / account via EVE SSO
   const [addPopupAccountId, setAddPopupAccountId] = useState<number | null | undefined>(undefined);
   const [confirmDeleteAccountId, setConfirmDeleteAccountId] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [postAddChar, setPostAddChar] = useState<CharacterRecord | null>(null);
+  const [postAddMode, setPostAddMode] = useState<'existing' | 'new'>('existing');
+  const [postAddExistingId, setPostAddExistingId] = useState<number | ''>('');
+  const [postAddNewName, setPostAddNewName] = useState('');
+  const [postAddNewDesc, setPostAddNewDesc] = useState('');
+  const [accountDescriptions, setAccountDescriptions] = useState<Record<number, string>>(() => {
+    try {
+      const raw = window.localStorage.getItem('eveLens:accountDescriptions');
+      return raw ? (JSON.parse(raw) as Record<number, string>) : {};
+    } catch {
+      return {};
+    }
+  });
 
   // Account drag-and-drop sorting with live displacement
   const [accountOrder, setAccountOrder] = useState<number[]>(() => loadSavedAccountOrder());
   const [dragAccountId, setDragAccountId] = useState<number | null>(null);
   const [dragAccountOrder, setDragAccountOrder] = useState<number[] | null>(null);
   const [orgMap, setOrgMap] = useState<Record<number, OrgSummaryDto>>({});
+  const [omegaDates, setOmegaDates] = useState<Record<string, string>>(() => loadOmegaExpiries());
+
+  const updateOmegaExpiry = (accountLabel: string, value: string) => {
+    setOmegaDates((prev) => {
+      const next = { ...prev, [accountLabel]: value };
+      if (!value) delete next[accountLabel];
+      window.localStorage.setItem(OMEGA_STORAGE_KEY, JSON.stringify(next));
+      window.dispatchEvent(new Event('eveLens:omegaExpiriesUpdated'));
+      return next;
+    });
+  };
 
   useEffect(() => {
     void window.eveLens.analytics
@@ -199,6 +246,59 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
   const firstOpenAccountId =
     orderedAccounts.find((a) => (accountCharCounts[a.id] ?? 0) < 3)?.id ?? null;
 
+  const handleDirectAddCharacter = async () => {
+    if (!hasClientId) {
+      setAddPopupAccountId(firstOpenAccountId);
+      return;
+    }
+    const added = await loginCharacter(undefined, null);
+    if (added) {
+      const availableAcc = orderedAccounts.find((a) => (accountCharCounts[a.id] ?? 0) < 3);
+      setPostAddMode(availableAcc ? 'existing' : 'new');
+      setPostAddExistingId(availableAcc ? availableAcc.id : '');
+      setPostAddNewName('');
+      setPostAddNewDesc('');
+      setPostAddChar(added);
+    }
+  };
+
+  const handleConfirmPostAdd = async () => {
+    if (!postAddChar) return;
+    if (postAddMode === 'existing') {
+      if (postAddExistingId !== '') {
+        await assignCharacterAccount(postAddChar.characterId, Number(postAddExistingId));
+      }
+      setPostAddChar(null);
+      return;
+    }
+    const label = postAddNewName.trim() || `Account ${accounts.length + 1}`;
+    const created = await createAccount(label);
+    if (postAddNewDesc.trim()) {
+      setAccountDescriptions((prev) => {
+        const next = { ...prev, [created.id]: postAddNewDesc.trim() };
+        window.localStorage.setItem('eveLens:accountDescriptions', JSON.stringify(next));
+        return next;
+      });
+    }
+    await assignCharacterAccount(postAddChar.characterId, created.id);
+    setPostAddChar(null);
+  };
+
+  const filteredAccounts = useMemo(() => {
+    if (!searchQuery.trim()) return orderedAccounts;
+    return orderedAccounts.filter((acc) => {
+      if (fuzzyMatch(searchQuery, acc.label)) return true;
+      return characters.some(
+        (c) => c.accountId === acc.id && fuzzyMatch(searchQuery, c.characterName)
+      );
+    });
+  }, [orderedAccounts, characters, searchQuery]);
+
+  const filteredUnassignedChars = useMemo(() => {
+    if (!searchQuery.trim()) return unassignedChars;
+    return unassignedChars.filter((c) => fuzzyMatch(searchQuery, c.characterName));
+  }, [unassignedChars, searchQuery]);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="photon-panel relative flex h-[88vh] w-full max-w-5xl flex-col shadow-2xl">
@@ -209,20 +309,34 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
             <span className="text-xs font-semibold uppercase tracking-wider">
               Account &amp; Character Manager
             </span>
+            <span className="num-mono ml-2 text-[11px] text-eve-muted">
+              Accounts: <strong className="text-eve-text">{accounts.length}</strong> | Characters:{' '}
+              <strong className="text-eve-text">{characters.length}</strong>
+            </span>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAddPopupAccountId(firstOpenAccountId)}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              Add Character
-            </button>
-            <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+          <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Static Search & Add Character Bar */}
+        <div className="flex shrink-0 items-center gap-2 border-b border-eve-border bg-eve-panel/90 px-4 py-2.5">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search characters or accounts..."
+            className="flex-1 border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => void handleDirectAddCharacter()}
+            disabled={isAuthenticating}
+            className="inline-flex shrink-0 items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            {isAuthenticating ? 'Opening EVE SSO...' : 'Add Character'}
+          </button>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -235,43 +349,23 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {/* Clean Add Account Bar (no inline login button) */}
-          <form
-            onSubmit={(e) => void handleCreateAccount(e)}
-            className="flex items-center gap-2 border border-eve-border bg-eve-bg/60 p-3"
-          >
-            <input
-              type="text"
-              value={newAccountLabel}
-              onChange={(e) => setNewAccountLabel(e.target.value)}
-              placeholder="New Account Name (e.g. Main Account, Alt / Dread)..."
-              className="flex-1 border border-eve-border bg-eve-panel px-2.5 py-1.5 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 border border-eve-border-strong bg-eve-elevated px-3 py-1.5 text-xs font-medium text-eve-text hover:border-eve-accent"
-            >
-              <FolderPlus className="h-3.5 w-3.5 text-eve-accent" />
-              Add Account
-            </button>
-          </form>
-
           {/* Account Groups */}
           {accounts.length === 0 && characters.length === 0 ? (
             <div className="border border-eve-border bg-eve-bg/40 p-8 text-center">
               <div className="text-sm font-medium text-eve-text">No EVE Accounts Linked Yet</div>
               <p className="mx-auto mt-1 max-w-md text-xs text-eve-muted">
-                Create an account group above or click <strong className="text-eve-accent">Add Character</strong> to authorize your pilots via EVE SSO.
+                Click <strong className="text-eve-accent">Add Character</strong> above to authorize your pilots via EVE SSO.
               </p>
             </div>
           ) : (
             <div className="space-y-3">
-              {orderedAccounts.map((account) => {
+              {filteredAccounts.map((account) => {
                 const accountChars = characters.filter((c) => c.accountId === account.id);
                 return (
                   <AccountGroupCard
                     key={account.id}
                     account={account}
+                    accountDescription={accountDescriptions[account.id]}
                     characters={accountChars}
                     allAccounts={orderedAccounts}
                     accountCharCounts={accountCharCounts}
@@ -281,6 +375,8 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
                     isDragging={dragAccountId === account.id}
                     isEditing={editingAccountId === account.id}
                     editingLabel={editingLabel}
+                    omegaExpiry={omegaDates[account.label] ?? ''}
+                    onChangeOmegaExpiry={(val) => updateOmegaExpiry(account.label, val)}
                     onDragStart={() => {
                       setDragAccountId(account.id);
                       setDragAccountOrder(orderedAccounts.map((a) => a.id));
@@ -316,15 +412,15 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
                 );
               })}
 
-              {unassignedChars.length > 0 && (
+              {filteredUnassignedChars.length > 0 && (
                 <div className="border-2 border-eve-border-strong bg-eve-bg/60">
                   <div className="flex items-center justify-between border-b border-eve-border bg-eve-panel px-3 py-2">
                     <span className="text-xs font-semibold uppercase tracking-wider text-eve-muted">
-                      Unassigned Characters ({unassignedChars.length})
+                      Unassigned Characters ({filteredUnassignedChars.length})
                     </span>
                     <button
                       type="button"
-                      onClick={() => setAddPopupAccountId(null)}
+                      onClick={() => void handleDirectAddCharacter()}
                       className="inline-flex items-center gap-1 border border-eve-border px-2 py-1 text-[11px] text-eve-accent hover:border-eve-accent"
                     >
                       <UserPlus className="h-3 w-3" />
@@ -332,7 +428,7 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
                     </button>
                   </div>
                   <div className="divide-y divide-eve-border">
-                    {unassignedChars.map((char) => (
+                    {filteredUnassignedChars.map((char) => (
                       <CharacterRow
                         key={char.characterId}
                         char={char}
@@ -365,6 +461,120 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
             </div>
           )}
         </div>
+
+        {/* Post-Login Account Assignment Popup */}
+        {postAddChar && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+            <div className="photon-panel w-full max-w-md space-y-4 p-4 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-eve-border pb-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
+                  Assign {postAddChar.characterName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPostAddChar(null)}
+                  className="text-eve-muted hover:text-eve-text"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPostAddMode('existing')}
+                  className={`border px-2.5 py-1.5 text-xs font-semibold ${
+                    postAddMode === 'existing'
+                      ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                      : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                  }`}
+                >
+                  Add to Existing Account
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPostAddMode('new')}
+                  className={`border px-2.5 py-1.5 text-xs font-semibold ${
+                    postAddMode === 'new'
+                      ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                      : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                  }`}
+                >
+                  Create New Account
+                </button>
+              </div>
+
+              {postAddMode === 'existing' ? (
+                <div className="space-y-1.5">
+                  <label className="text-[11px] uppercase tracking-wider text-eve-muted">
+                    Select Account
+                  </label>
+                  <select
+                    value={postAddExistingId}
+                    onChange={(e) => setPostAddExistingId(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text"
+                  >
+                    <option value="">Unassigned</option>
+                    {orderedAccounts.map((a) => {
+                      const cnt = accountCharCounts[a.id] ?? 0;
+                      const full = cnt >= 3;
+                      return (
+                        <option key={a.id} value={a.id} disabled={full}>
+                          {a.label} ({cnt}/3{full ? ' - Full' : ''})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] uppercase tracking-wider text-eve-muted">
+                      Account Name
+                    </label>
+                    <input
+                      type="text"
+                      autoFocus
+                      value={postAddNewName}
+                      onChange={(e) => setPostAddNewName(e.target.value)}
+                      placeholder="e.g. Main Account, Dread Alt..."
+                      className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] uppercase tracking-wider text-eve-muted">
+                      Description (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={postAddNewDesc}
+                      onChange={(e) => setPostAddNewDesc(e.target.value)}
+                      placeholder="e.g. Subcap PvP / Mining / Cyno..."
+                      className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 border-t border-eve-border pt-3">
+                <button
+                  type="button"
+                  onClick={() => setPostAddChar(null)}
+                  className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
+                >
+                  Skip
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmPostAdd()}
+                  className="border border-eve-accent/60 bg-eve-accent-muted px-4 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+                >
+                  Okay
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Popup Modal for Adding Character / EVE SSO Login */}
         {addPopupAccountId !== undefined && (
@@ -522,6 +732,7 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
 
 function AccountGroupCard({
   account,
+  accountDescription,
   characters,
   allAccounts,
   accountCharCounts,
@@ -531,6 +742,8 @@ function AccountGroupCard({
   isDragging,
   isEditing,
   editingLabel,
+  omegaExpiry,
+  onChangeOmegaExpiry,
   onDragStart,
   onDragOver,
   onDragEnd,
@@ -550,6 +763,7 @@ function AccountGroupCard({
   onRemoveCharacter
 }: {
   account: EveAccountRecord;
+  accountDescription?: string;
   characters: CharacterRecord[];
   allAccounts: EveAccountRecord[];
   accountCharCounts: Record<number, number>;
@@ -559,6 +773,8 @@ function AccountGroupCard({
   isDragging: boolean;
   isEditing: boolean;
   editingLabel: string;
+  omegaExpiry: string;
+  onChangeOmegaExpiry: (val: string) => void;
   onDragStart: () => void;
   onDragOver: () => void;
   onDragEnd: () => void;
@@ -627,6 +843,9 @@ function AccountGroupCard({
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
                 {account.label}
               </span>
+              {accountDescription && (
+                <span className="text-[10px] text-eve-muted">— {accountDescription}</span>
+              )}
               <span className="num-mono text-[10px] text-eve-muted">
                 ({characters.length} / 3)
               </span>
@@ -643,6 +862,15 @@ function AccountGroupCard({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <label className="flex items-center gap-1.5 text-[10px] text-eve-muted">
+            <span>{omegaExpiry ? 'Omega Expiry:' : 'Set Omega Expiry:'}</span>
+            <input
+              type="date"
+              value={omegaExpiry}
+              onChange={(e) => onChangeOmegaExpiry(e.target.value)}
+              className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-eve-text [color-scheme:dark]"
+            />
+          </label>
           {!isFull && (
             <button
               type="button"
@@ -760,9 +988,7 @@ function CharacterRow({
   return (
     <div
       title={char.description || 'No description set'}
-      className={`relative flex flex-wrap items-center justify-between gap-2 px-3 py-2 ${
-        isActive ? 'bg-eve-accent-muted/40' : 'hover:bg-eve-elevated/40'
-      }`}
+      className="relative flex flex-wrap items-center justify-between gap-2 px-3 py-3 hover:bg-eve-elevated/40"
     >
       <div className="flex items-center gap-2.5">
         <div
@@ -781,27 +1007,13 @@ function CharacterRow({
         </div>
         <div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onSelect}
-              className="text-xs font-semibold text-eve-text hover:text-eve-accent"
-            >
+            <span className="text-xs font-semibold text-eve-text">
               {char.characterName}
-            </button>
+            </span>
             {char.isMain && (
               <span className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.2 text-[10px] font-bold uppercase tracking-wider text-eve-accent">
                 <Crown className="h-2.5 w-2.5" />
                 Main
-              </span>
-            )}
-            {char.isDefault && !char.isMain && (
-              <span className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-1.5 py-0.2 text-[10px] uppercase text-eve-text">
-                Default
-              </span>
-            )}
-            {isActive && (
-              <span className="border border-eve-success/50 bg-eve-success/10 px-1.5 py-0.2 text-[10px] uppercase tracking-wider text-eve-success">
-                Active
               </span>
             )}
           </div>
@@ -830,7 +1042,7 @@ function CharacterRow({
               </button>
             </form>
           ) : (
-            <div className="flex flex-wrap items-center gap-2 text-[10px] text-eve-muted">
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-eve-muted">
               <span>{char.description ? char.description : `Pilot #${char.characterId}`}</span>
               {org?.corporationId && (
                 <span className="inline-flex items-center gap-1 border border-eve-border/70 bg-eve-panel px-1.5 py-0.5 text-eve-text">
@@ -853,7 +1065,7 @@ function CharacterRow({
                     alt={org.allianceName ?? 'Alliance'}
                   />
                   <span>
-                    {org.allianceTicker ? `<${org.allianceTicker}> ` : ''}
+                    {org.allianceTicker ? `[${org.allianceTicker}] ` : ''}
                     {org.allianceName ?? `Alliance #${org.allianceId}`}
                   </span>
                 </span>
@@ -986,17 +1198,6 @@ function CharacterRow({
               >
                 <Crown className="h-3.5 w-3.5 text-eve-accent" />
                 Set Main
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSetDefault();
-                  setMenuOpen(false);
-                }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-eve-text hover:bg-eve-accent-muted"
-              >
-                <Star className="h-3.5 w-3.5 text-eve-warning" />
-                Set Default
               </button>
               <button
                 type="button"

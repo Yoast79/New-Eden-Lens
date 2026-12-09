@@ -1,3 +1,4 @@
+import { CorpWalletTab } from './CorpWalletTab';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CartesianGrid,
@@ -8,9 +9,10 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
-import { History, Wallet } from 'lucide-react';
+import { ChevronDown, ChevronRight, History, Wallet } from 'lucide-react';
 import type { PilotAnalyticsDto } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import { formatDate, formatIsk } from '@/core/utils/format';
 import { useTheme } from '@/core/contexts/ThemeContext';
 
@@ -124,9 +126,13 @@ export function WalletTab({
 }) {
   const { accounts, characters } = useAccounts();
   const { settings } = useTheme();
-  const [subTab, setSubTab] = useState<'wallet' | 'history'>('wallet');
+  const [subTab, setSubTab] = useState<'wallet' | 'corpWallet' | 'history' | 'corpHistory'>('wallet');
 
   const [balances, setBalances] = useState<Record<number, number>>({});
+  const [lpByChar, setLpByChar] = useState<
+    Record<number, Array<{ corporationId: number; corporationName: string; loyaltyPoints: number }>>
+  >({});
+  const [lpExpanded, setLpExpanded] = useState(false);
   const [balancesLoading, setBalancesLoading] = useState(false);
 
   const [journal, setJournal] = useState<PilotAnalyticsDto['journalTicks']>([]);
@@ -153,6 +159,7 @@ export function WalletTab({
     setBalancesLoading(true);
     try {
       const next: Record<number, number> = {};
+      const nextLp: Record<number, Array<{ corporationId: number; corporationName: string; loyaltyPoints: number }>> = {};
       await Promise.all(
         targets.map(async (c) => {
           try {
@@ -165,9 +172,18 @@ export function WalletTab({
           } catch {
             // ignore missing scope or transient ESI error
           }
+          try {
+            const lpRes = await window.eveLens.market.getCharacterLp(c.characterId);
+            if (Array.isArray(lpRes?.balances)) {
+              nextLp[c.characterId] = lpRes.balances;
+            }
+          } catch {
+            // ignore missing loyalty scope
+          }
         })
       );
       setBalances((prev) => ({ ...prev, ...next }));
+      setLpByChar((prev) => ({ ...prev, ...nextLp }));
     } finally {
       setBalancesLoading(false);
     }
@@ -221,6 +237,32 @@ export function WalletTab({
     if (selectedCharId !== null) return balances[selectedCharId] ?? 0;
     return characters.reduce((sum, c) => sum + (balances[c.characterId] ?? 0), 0);
   }, [selectedCharId, characters, balances]);
+
+  const { totalLp, totalEvermarks, lpCorporations } = useMemo(() => {
+    const targetIds =
+      selectedCharId !== null ? [selectedCharId] : characters.map((c) => c.characterId);
+    let lpSum = 0;
+    let emSum = 0;
+    const corpMap = new Map<number, { corporationId: number; corporationName: string; loyaltyPoints: number }>();
+
+    for (const cid of targetIds) {
+      for (const row of lpByChar[cid] ?? []) {
+        if (row.corporationId === 1000419 || row.corporationName.toLowerCase() === 'paragon') {
+          emSum += row.loyaltyPoints;
+        } else {
+          lpSum += row.loyaltyPoints;
+          const prev = corpMap.get(row.corporationId);
+          if (prev) {
+            prev.loyaltyPoints += row.loyaltyPoints;
+          } else {
+            corpMap.set(row.corporationId, { ...row });
+          }
+        }
+      }
+    }
+    const corps = Array.from(corpMap.values()).sort((a, b) => b.loyaltyPoints - a.loyaltyPoints);
+    return { totalLp: lpSum, totalEvermarks: emSum, lpCorporations: corps };
+  }, [selectedCharId, characters, lpByChar]);
 
   const timeFilteredJournal = useMemo(() => {
     const tf = TIME_FRAMES.find((t) => t.id === timeFrame);
@@ -336,6 +378,7 @@ export function WalletTab({
         j.refType.toLowerCase().includes(q) ||
         classifyJournalRefType(j.refType).toLowerCase().includes(q) ||
         (j.reason ?? '').toLowerCase().includes(q) ||
+        (j.counterpartyName ?? '').toLowerCase().includes(q) ||
         (j.characterName ?? '').toLowerCase().includes(q)
       );
     });
@@ -344,7 +387,10 @@ export function WalletTab({
   const singleChar = selectedCharId !== null ? characters.find((c) => c.characterId === selectedCharId) : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+    <div className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+      {(balancesLoading || journalLoading) && (
+        <LoadingOverlay label={balancesLoading ? 'Syncing wallet balances...' : 'Loading wallet history...'} />
+      )}
       {/* Sub-tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-1.5">
@@ -362,6 +408,18 @@ export function WalletTab({
           </button>
           <button
             type="button"
+            onClick={() => setSubTab('corpWallet')}
+            className={`inline-flex items-center gap-1.5 border px-3 py-1 text-xs font-semibold ${
+              subTab === 'corpWallet'
+                ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+            }`}
+          >
+            <Wallet className="h-3.5 w-3.5" />
+            Corp Wallet
+          </button>
+          <button
+            type="button"
             onClick={() => setSubTab('history')}
             className={`inline-flex items-center gap-1.5 border px-3 py-1 text-xs font-semibold ${
               subTab === 'history'
@@ -371,6 +429,18 @@ export function WalletTab({
           >
             <History className="h-3.5 w-3.5" />
             Wallet History ({timeFilteredJournal.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('corpHistory')}
+            className={`inline-flex items-center gap-1.5 border px-3 py-1 text-xs font-semibold ${
+              subTab === 'corpHistory'
+                ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            Corp Wallet History
           </button>
         </div>
 
@@ -396,18 +466,68 @@ export function WalletTab({
 
       {subTab === 'wallet' && (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-          {/* Top Liquid ISK Total Card */}
-          <div className="photon-panel flex items-center justify-between px-4 py-3">
-            <div>
+          {/* Top Currency Cards: Liquid ISK, Loyalty Points (expandable), EverMarks */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="photon-panel flex flex-col justify-between px-4 py-3">
               <div className="text-[10px] uppercase tracking-wider text-eve-muted">
-                {selectedCharId === null ? 'Total Liquid ISK (All Registered Characters)' : `${singleChar?.characterName ?? 'Pilot'} Liquid ISK`}
+                {selectedCharId === null ? 'Total Liquid ISK' : `${singleChar?.characterName ?? 'Pilot'} Liquid ISK`}
               </div>
-              <div className="num-mono mt-0.5 text-xl font-bold text-eve-accent">
+              <div className="num-mono mt-1 text-xl font-bold text-eve-accent">
                 {formatIsk(totalLiquidIsk)}
               </div>
             </div>
-            {balancesLoading && <span className="text-[11px] text-eve-muted">Syncing wallets...</span>}
+
+            <div className="photon-panel flex flex-col justify-between px-4 py-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] uppercase tracking-wider text-eve-muted">Loyalty Points (LP)</span>
+                <button
+                  type="button"
+                  onClick={() => setLpExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] font-semibold text-eve-muted hover:border-eve-accent hover:text-eve-accent"
+                >
+                  {lpExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                  {lpExpanded ? 'Hide Corps' : `Corps (${lpCorporations.length})`}
+                </button>
+              </div>
+              <div className="num-mono mt-1 text-xl font-bold text-amber-300">
+                {totalLp.toLocaleString()} LP
+              </div>
+            </div>
+
+            <div className="photon-panel flex flex-col justify-between px-4 py-3">
+              <div className="text-[10px] uppercase tracking-wider text-eve-muted">
+                EverMarks (Paragon)
+              </div>
+              <div className="num-mono mt-1 text-xl font-bold text-emerald-300">
+                {totalEvermarks.toLocaleString()} EM
+              </div>
+            </div>
           </div>
+
+          {lpExpanded && (
+            <div className="photon-panel p-3">
+              <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                Loyalty Points by Corporation ({lpCorporations.length})
+              </div>
+              {lpCorporations.length === 0 ? (
+                <div className="text-xs text-eve-muted">No LP balances found (ensure loyalty scope is authorized).</div>
+              ) : (
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {lpCorporations.map((c) => (
+                    <div
+                      key={c.corporationId}
+                      className="flex items-center justify-between border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="truncate text-eve-text">{c.corporationName}</span>
+                      <span className="num-mono shrink-0 font-semibold text-amber-300">
+                        {c.loyaltyPoints.toLocaleString()} LP
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Per-Account Character Boxes when All Registered Characters is selected */}
           {selectedCharId === null && (
@@ -421,14 +541,27 @@ export function WalletTab({
                       <span className="num-mono text-emerald-300">{formatIsk(groupSum)}</span>
                     </div>
                     <div className="divide-y divide-eve-border/70">
-                      {group.chars.map((c) => (
-                        <div key={c.characterId} className="flex items-center justify-between px-3 py-2 text-xs">
-                          <span className="font-medium text-eve-text">{c.characterName}</span>
-                          <span className="num-mono font-semibold text-eve-accent">
-                            {balances[c.characterId] !== undefined ? formatIsk(balances[c.characterId]) : '-'}
-                          </span>
-                        </div>
-                      ))}
+                      {group.chars.map((c) => {
+                        const charRows = lpByChar[c.characterId] ?? [];
+                        const charEm = charRows
+                          .filter((r) => r.corporationId === 1000419 || r.corporationName.toLowerCase() === 'paragon')
+                          .reduce((s, r) => s + r.loyaltyPoints, 0);
+                        const charLp = charRows
+                          .filter((r) => r.corporationId !== 1000419 && r.corporationName.toLowerCase() !== 'paragon')
+                          .reduce((s, r) => s + r.loyaltyPoints, 0);
+                        return (
+                          <div key={c.characterId} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                            <span className="truncate font-medium text-eve-text">{c.characterName}</span>
+                            <div className="flex shrink-0 items-center gap-3 text-[11px]">
+                              <span className="num-mono text-amber-300">{charLp.toLocaleString()} LP</span>
+                              <span className="num-mono text-emerald-300">{charEm.toLocaleString()} EM</span>
+                              <span className="num-mono font-semibold text-eve-accent">
+                                {balances[c.characterId] !== undefined ? formatIsk(balances[c.characterId]) : '-'}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -648,6 +781,7 @@ export function WalletTab({
                   {selectedCharId === null && <th className="px-3 py-1.5">Character</th>}
                   <th className="px-3 py-1.5">Category</th>
                   <th className="px-3 py-1.5">Ref Type</th>
+                  <th className="px-3 py-1.5">From / To</th>
                   <th className="px-3 py-1.5 text-right">Amount</th>
                   <th className="px-3 py-1.5 text-right">Balance</th>
                   <th className="px-3 py-1.5">Reason</th>
@@ -666,6 +800,9 @@ export function WalletTab({
                       {classifyJournalRefType(j.refType)}
                     </td>
                     <td className="px-3 py-1.5 text-[11px] text-eve-muted">{j.refType}</td>
+                    <td className="max-w-[160px] truncate px-3 py-1.5 text-[11px] text-eve-text" title={j.counterpartyName || ''}>
+                      {j.counterpartyName || '-'}
+                    </td>
                     <td
                       className={`num-mono px-3 py-1.5 text-right font-semibold ${
                         j.amount >= 0 ? 'text-emerald-300' : 'text-rose-300'
@@ -687,6 +824,8 @@ export function WalletTab({
           </div>
         </div>
       )}
+      {subTab === 'corpWallet' && <CorpWalletTab mode="balances" />}
+      {subTab === 'corpHistory' && <CorpWalletTab mode="history" />}
     </div>
   );
 }

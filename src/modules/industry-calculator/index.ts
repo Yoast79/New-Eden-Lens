@@ -4,7 +4,7 @@ import { IndustryCalculatorModule } from './IndustryCalculatorModule';
 
 export const industryCalculatorModule: ModuleDefinition = {
   id: 'industry-calculator',
-  name: 'Industry Calculator',
+  name: 'Industry',
   icon: Factory,
   category: 'market',
   description: 'Blueprint browser, crafting BOM trees, pilot skill times, job fees, and active industry jobs.',

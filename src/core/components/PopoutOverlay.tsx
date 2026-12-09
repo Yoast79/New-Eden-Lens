@@ -984,6 +984,22 @@ function CompactWormhole({ activeCharacterId: _activeCharacterId }: { activeChar
 }
 
 function CompactMining() {
+  const { characters } = useAccounts();
+  const [multiboxCharId, setMultiboxCharId] = useState<number | ''>('');
+  const [multiboxSlots, setMultiboxSlots] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:miningMultibox');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { enabled?: boolean; slots?: Array<number | null> };
+        if (parsed.enabled && Array.isArray(parsed.slots)) {
+          return parsed.slots.filter((id): id is number => typeof id === 'number');
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
   const [liveMining, setLiveMining] = useState<{
     running: boolean;
     logDir: string;
@@ -1046,6 +1062,23 @@ function CompactMining() {
     <div className="flex h-full flex-col gap-2 overflow-y-auto p-2.5 text-xs">
       <div className="flex shrink-0 items-center justify-between gap-1.5 border border-eve-border bg-eve-panel px-2.5 py-1.5">
         <span className="text-[10px] font-semibold uppercase text-eve-accent">Live Mining</span>
+        {liveMining?.running && multiboxSlots.length > 0 && (
+          <select
+            value={multiboxCharId ? String(multiboxCharId) : ''}
+            onChange={(e) => setMultiboxCharId(e.target.value ? Number(e.target.value) : '')}
+            className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-text outline-none focus:border-eve-accent"
+          >
+            <option value="">All Characters</option>
+            {multiboxSlots.map((id) => {
+              const c = characters.find((ch) => ch.characterId === id);
+              return (
+                <option key={id} value={id}>
+                  {c?.characterName ?? `Pilot #${id}`}
+                </option>
+              );
+            })}
+          </select>
+        )}
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -1114,6 +1147,22 @@ function CompactMining() {
 }
 
 function CompactFarming() {
+  const { characters } = useAccounts();
+  const [multiboxCharId, setMultiboxCharId] = useState<number | ''>('');
+  const [multiboxSlots, setMultiboxSlots] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:farmingMultibox');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { enabled?: boolean; slots?: Array<number | null> };
+        if (parsed.enabled && Array.isArray(parsed.slots)) {
+          return parsed.slots.filter((id): id is number => typeof id === 'number');
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
   const [live, setLive] = useState<{
     running: boolean;
     activityType?: FarmingActivityType;
@@ -1176,6 +1225,15 @@ function CompactFarming() {
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'eveLens:farmingLive') sync();
       if (e.key === 'eveLens:farmingPasteResult') onPasteResult();
+      if (e.key === 'eveLens:farmingMultibox') {
+        try {
+          const parsed = e.newValue ? (JSON.parse(e.newValue) as { enabled?: boolean; slots?: Array<number | null> }) : null;
+          setMultiboxSlots(parsed?.enabled && Array.isArray(parsed.slots) ? parsed.slots.filter((id): id is number => typeof id === 'number') : []);
+        } catch {
+          setMultiboxSlots([]);
+        }
+      }
+      if (e.key === 'eveLens:farmingPasteResultNonce') onPasteResult();
     };
     window.addEventListener('nel:farming-live', sync);
     window.addEventListener('nel:farming-paste-result', onPasteResult);
@@ -1239,11 +1297,44 @@ function CompactFarming() {
             </option>
           ))}
         </select>
+        {live.running && multiboxSlots.length > 0 && (
+          <select
+            value={multiboxCharId ? String(multiboxCharId) : ''}
+            onChange={(e) => setMultiboxCharId(e.target.value ? Number(e.target.value) : '')}
+            className="border border-eve-border bg-eve-panel px-1.5 py-1 text-[10px] text-eve-text outline-none focus:border-eve-accent"
+          >
+            <option value="">All Pilots</option>
+            {multiboxSlots.map((id) => {
+              const c = characters.find((ch) => ch.characterId === id);
+              return (
+                <option key={id} value={id}>
+                  {c?.characterName ?? `Pilot #${id}`}
+                </option>
+              );
+            })}
+          </select>
+        )}
         <div className="flex items-center gap-1.5">
           {!live.running ? (
             <button
               type="button"
               onClick={() => {
+                localStorage.setItem(
+                  'eveLens:farmingLive',
+                  JSON.stringify({
+                    running: true,
+                    startedAt: Date.now(),
+                    activityType: live.activityType ?? 'Combat Sites',
+                    totalIsk: 0,
+                    bountyIsk: 0,
+                    lootIsk: 0,
+                    lpEarned: 0,
+                    iskPerHour: 0,
+                    runsCompleted: 0,
+                    points: []
+                  })
+                );
+                window.dispatchEvent(new Event('nel:farming-live'));
                 localStorage.setItem('eveLens:farmingStartNonce', String(Date.now()));
                 window.dispatchEvent(new Event('nel:farming-start-session'));
               }}

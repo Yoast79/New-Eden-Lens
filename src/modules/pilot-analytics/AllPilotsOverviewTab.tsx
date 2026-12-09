@@ -45,8 +45,21 @@ export function AllPilotsOverviewTab() {
   });
 
   useEffect(() => {
-    localStorage.setItem(OMEGA_STORAGE_KEY, JSON.stringify(omegaDates));
-  }, [omegaDates]);
+    const syncOmega = () => {
+      try {
+        const raw = localStorage.getItem(OMEGA_STORAGE_KEY);
+        setOmegaDates(raw ? (JSON.parse(raw) as Record<string, string>) : {});
+      } catch {
+        setOmegaDates({});
+      }
+    };
+    window.addEventListener('eveLens:omegaExpiriesUpdated', syncOmega);
+    window.addEventListener('storage', syncOmega);
+    return () => {
+      window.removeEventListener('eveLens:omegaExpiriesUpdated', syncOmega);
+      window.removeEventListener('storage', syncOmega);
+    };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(OMEGA_WARN_DAYS_KEY, String(warnDays));
@@ -248,15 +261,13 @@ export function AllPilotsOverviewTab() {
                 )}
               </div>
               <div className="flex items-center gap-2 font-normal normal-case">
-                <span className="text-[10px] text-eve-muted">Omega Expiry:</span>
-                <input
-                  type="date"
-                  value={expStr}
-                  onChange={(e) =>
-                    setOmegaDates((prev) => ({ ...prev, [accountName]: e.target.value }))
-                  }
-                  className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-text"
-                />
+                {hasOmega ? (
+                  <span className="text-[10px] text-eve-muted">
+                    Omega: <strong className="num-mono text-eve-text">{daysLeft !== null && daysLeft > 0 ? `${daysLeft}d left` : 'Expired'}</strong> ({expStr})
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-eve-muted">Omega: Not set (set in Account Manager)</span>
+                )}
                 {isExpiring && (
                   <span className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/15 px-1.5 py-0.5 text-[10px] font-semibold text-eve-danger">
                     <AlertTriangle className="h-3 w-3" />

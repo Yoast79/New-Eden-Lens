@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import npcHierarchy from './npc_hierarchy.json';
 import {
   Building2,
   Globe,
@@ -16,8 +17,9 @@ import type { ModuleProps } from '@shared/types/module';
 import type { StandingEntryDto, StandingsOverviewDto } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { EveIcon } from '@/core/components/EveIcon';
+import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 
-type ScopeTab = 'all' | 'character' | 'corporation' | 'alliance' | 'npc' | 'manual';
+type ScopeTab = 'character' | 'corporation' | 'alliance' | 'npc' | 'manual';
 type StandingTier = 'all' | 'excellent' | 'good' | 'neutral' | 'bad' | 'terrible';
 
 const EVE_STANDING_BUTTONS: Array<{
@@ -108,15 +110,149 @@ function getOwnerBadge(kind: StandingEntryDto['ownerKind']): { label: string; cl
   return { label: 'In-App', cls: 'border-purple-500/50 bg-purple-500/15 text-purple-200' };
 }
 
+const EVE_FACTION_NAMES: Record<number, string> = {
+  500001: 'Caldari State',
+  500002: 'Minmatar Republic',
+  500003: 'Amarr Empire',
+  500004: 'Gallente Federation',
+  500005: 'Jove Empire',
+  500006: 'CONCORD Assembly',
+  500007: 'Ammatar Mandate',
+  500008: 'Khanid Kingdom',
+  500009: 'The Syndicate',
+  500010: 'Guristas Pirates',
+  500011: 'Angel Cartel',
+  500012: 'Blood Raider Covenant',
+  500014: 'ORE',
+  500015: 'Thukker Tribe',
+  500016: 'Servant Sisters of EVE',
+  500017: 'The Society of Conscious Thought',
+  500018: "Mordu's Legion Command",
+  500019: "Sansha's Nation",
+  500020: 'Serpentis',
+  500024: 'Drifters',
+  500025: 'Rogue Drones',
+  500026: 'Triglavian Collective'
+};
+
+interface NpcMetaCache {
+  names: Record<string, string>;
+  corpFaction: Record<string, number>;
+  agentCorp: Record<string, number>;
+}
+
+function inferFactionIdFromCorpName(name: string): number | undefined {
+  const n = name.toLowerCase();
+  // Caldari State (500001)
+  if (/caldari|state protectorate|cbd|hyasyoda|deep core|poksu|kaalakiota|nugoeihuvi|ishukone|zero-g|expert distribution|home guard|wiyrkomi|school of applied|science and trade|sukuuvestaa|lai dai|spacetech|corporate police|state war academy|house of records/.test(n)) return 500001;
+  // Minmatar Republic (500002)
+  if (/minmatar|tribal liberation|krusual|brutor|sebiestor|vherokior|republic|boundless creation|core complex|freedom extension|native freshfood|pator tech|urban management/.test(n)) return 500002;
+  // Amarr Empire (500003)
+  if (/amarr|24th imperial|ministry of|imperial|carthum|viziam|emperor family|royal amarr|hedion|kador|kor-azor|sarum|tash-murkon|araz|civic court|court chamberlain|theology council|inhabitants|heir/.test(n)) return 500003;
+  // Gallente Federation (500004)
+  if (/gallente|inner zone|astral mining|federal defense|roden|impetus|luminaire|federal |federation|astron|aliastra|duvolle|chemal|creodron|eifyr|garoun|genolution|material acquisition|pend insurance|poteque|transstellar|university of caille|center for advanced/.test(n)) return 500004;
+  // CONCORD (500006)
+  if (/concord|ded|directive enforcement|inner circle|secure commerce/.test(n)) return 500006;
+  // Ammatar Mandate (500007)
+  if (/ammatar|nefantar/.test(n)) return 500007;
+  // Khanid Kingdom (500008)
+  if (/khanid|royal khanid/.test(n)) return 500008;
+  // Syndicate (500009)
+  if (/syndicate|intaki/.test(n)) return 500009;
+  // Guristas (500010)
+  if (/guristas/.test(n)) return 500010;
+  // Angel Cartel (500011)
+  if (/angel|archangels|dominations|guardian angels|salvation angels/.test(n)) return 500011;
+  // Blood Raiders (500012)
+  if (/blood|amarrisk|crimson harvest/.test(n)) return 500012;
+  // ORE (500014)
+  if (/outer ring|ore /.test(n)) return 500014;
+  // Thukker Tribe (500015)
+  if (/thukker|trust partners/.test(n)) return 500015;
+  // Sisters of EVE (500016)
+  if (/sisters of eve|food relief|sanctuary/.test(n)) return 500016;
+  // Society of Conscious Thought (500017)
+  if (/conscious thought|genolution/.test(n)) return 500017;
+  // Mordu's Legion (500018)
+  if (/mordu/.test(n)) return 500018;
+  // Sansha's Nation (500019)
+  if (/sansha|true creations|true power/.test(n)) return 500019;
+  // Serpentis (500020)
+  if (/serpentis/.test(n)) return 500020;
+  return undefined;
+}
+
+function loadNpcMetaCache(): NpcMetaCache {
+  try {
+    const raw = localStorage.getItem('eveLens:npcStandingsMeta');
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<NpcMetaCache>;
+      return {
+        names: parsed.names ?? {},
+        corpFaction: parsed.corpFaction ?? {},
+        agentCorp: parsed.agentCorp ?? {}
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { names: {}, corpFaction: {}, agentCorp: {} };
+}
+
+function saveNpcMetaCache(cache: NpcMetaCache) {
+  try {
+    localStorage.setItem('eveLens:npcStandingsMeta', JSON.stringify(cache));
+  } catch {
+    // ignore
+  }
+}
+
 export function StandingsModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const [overview, setOverview] = useState<StandingsOverviewDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [scopeTab, setScopeTab] = useState<ScopeTab>('all');
+  const [scopeTab, setScopeTab] = useState<ScopeTab>(() => {
+    try {
+      const saved = localStorage.getItem('eveLens:standingsScopeTab');
+      if (saved === 'character' || saved === 'corporation' || saved === 'alliance' || saved === 'npc' || saved === 'manual') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'character';
+  });
   const [selectedOwnerId, setSelectedOwnerId] = useState<number | 'all'>('all');
   const [tierFilter, setTierFilter] = useState<StandingTier>('all');
+  const [npcTypeFilter, setNpcTypeFilter] = useState<'all' | 'faction' | 'npc_corp' | 'agent'>(() => {
+    try {
+      const saved = localStorage.getItem('eveLens:standingsNpcType');
+      if (saved === 'all' || saved === 'faction' || saved === 'npc_corp' || saved === 'agent') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'all';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('eveLens:standingsScopeTab', scopeTab);
+    } catch {
+      // ignore
+    }
+  }, [scopeTab]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('eveLens:standingsNpcType', npcTypeFilter);
+    } catch {
+      // ignore
+    }
+  }, [npcTypeFilter]);
   const [search, setSearch] = useState('');
 
   // Add / Write Standing modal
@@ -242,6 +378,75 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
         })
       );
 
+      const cache = loadNpcMetaCache();
+      for (const [k, v] of Object.entries(EVE_FACTION_NAMES)) corpMap.set(Number(k), v);
+      for (const [k, v] of Object.entries(npcHierarchy.factions)) corpMap.set(Number(k), v);
+      for (const [k, v] of Object.entries(npcHierarchy.corpNames)) corpMap.set(Number(k), v);
+      for (const [k, v] of Object.entries(cache.names)) corpMap.set(Number(k), v);
+
+      const corpFactionMap = new Map<number, number>(
+        Object.entries(cache.corpFaction).map(([k, v]) => [Number(k), v])
+      );
+      for (const [k, v] of Object.entries(npcHierarchy.corpToFaction)) {
+        corpFactionMap.set(Number(k), v);
+      }
+      const agentCorpMap = new Map<number, number>(
+        Object.entries(cache.agentCorp).map(([k, v]) => [Number(k), v])
+      );
+
+      const corpIds = Array.from(new Set(rawRows.filter((r) => r.fromType === 'npc_corp' && !corpFactionMap.has(r.fromId)).map((r) => r.fromId)));
+      const agentIds = Array.from(new Set(rawRows.filter((r) => r.fromType === 'agent' && !agentCorpMap.has(r.fromId)).map((r) => r.fromId)));
+      // Also resolve faction for any cached agent corp that doesn't have its faction cached yet
+      for (const cid of agentCorpMap.values()) {
+        if (!corpFactionMap.has(cid) && !corpIds.includes(cid)) {
+          corpIds.push(cid);
+        }
+      }
+
+      for (let i = 0; i < corpIds.length; i += 10) {
+        await Promise.all(
+          corpIds.slice(i, i + 10).map(async (cid) => {
+            try {
+              const info = await window.eveLens.esi.request<{ faction_id?: number }>(`/corporations/${cid}/`);
+              if (info?.faction_id) {
+                corpFactionMap.set(cid, info.faction_id);
+                cache.corpFaction[String(cid)] = info.faction_id;
+                if (!corpMap.has(info.faction_id)) unresolvedIds.add(info.faction_id);
+              }
+            } catch {
+              // ignore
+            }
+          })
+        );
+      }
+
+      for (let i = 0; i < agentIds.length; i += 10) {
+        await Promise.all(
+          agentIds.slice(i, i + 10).map(async (aid) => {
+            try {
+              const info = await window.eveLens.esi.request<{ corporation_id?: number }>(`/characters/${aid}/`);
+              if (info?.corporation_id) {
+                agentCorpMap.set(aid, info.corporation_id);
+                cache.agentCorp[String(aid)] = info.corporation_id;
+                if (!corpMap.has(info.corporation_id)) unresolvedIds.add(info.corporation_id);
+                if (!corpFactionMap.has(info.corporation_id)) {
+                  const corpInfo = await window.eveLens.esi.request<{ faction_id?: number }>(`/corporations/${info.corporation_id}/`);
+                  if (corpInfo?.faction_id) {
+                    corpFactionMap.set(info.corporation_id, corpInfo.faction_id);
+                    cache.corpFaction[String(info.corporation_id)] = corpInfo.faction_id;
+                    if (!corpMap.has(corpInfo.faction_id)) unresolvedIds.add(corpInfo.faction_id);
+                  }
+                }
+              }
+            } catch {
+              // ignore
+            }
+          })
+        );
+      }
+
+      saveNpcMetaCache(cache);
+
       if (unresolvedIds.size > 0) {
         const idsArr = Array.from(unresolvedIds).slice(0, 500);
         try {
@@ -258,20 +463,35 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
       }
 
       setNpcEntries(
-        rawRows.map((r) => ({
-          id: `npc-${r.charId}-${r.fromId}`,
-          source: 'esi',
-          ownerKind: 'character',
-          ownerId: r.charId,
-          ownerName: r.charName,
-          targetId: r.fromId,
-          targetName: corpMap.get(r.fromId) ?? `${r.fromType} #${r.fromId}`,
-          targetType: r.fromType === 'npc_corp' ? 'corporation' : r.fromType === 'faction' ? 'faction' : 'character',
-          standing: r.standing,
-          labels: [r.fromType === 'npc_corp' ? 'NPC Corp' : r.fromType === 'faction' ? 'Faction' : 'Agent'],
-          notes: '',
-          updatedAt: Date.now()
-        }))
+        rawRows.map((r) => {
+          const agentCorpId = r.fromType === 'agent' ? agentCorpMap.get(r.fromId) : undefined;
+          const agentCorpName = agentCorpId ? corpMap.get(agentCorpId) : undefined;
+          const targetCorpName = r.fromType === 'npc_corp' ? corpMap.get(r.fromId) : agentCorpName;
+          const factionId =
+            (r.fromType === 'npc_corp'
+              ? corpFactionMap.get(r.fromId)
+              : agentCorpId
+                ? corpFactionMap.get(agentCorpId)
+                : undefined) ?? (targetCorpName ? inferFactionIdFromCorpName(targetCorpName) : undefined);
+          const factionName = factionId ? (EVE_FACTION_NAMES[factionId] ?? corpMap.get(factionId)) : undefined;
+          const labels = [r.fromType === 'npc_corp' ? 'NPC Corp' : r.fromType === 'faction' ? 'Faction' : 'Agent'];
+          if (agentCorpName) labels.push(agentCorpName);
+          if (factionName) labels.push(factionName);
+          return {
+            id: `npc-${r.charId}-${r.fromId}`,
+            source: 'esi',
+            ownerKind: 'character',
+            ownerId: r.charId,
+            ownerName: r.charName,
+            targetId: r.fromId,
+            targetName: corpMap.get(r.fromId) ?? `${r.fromType} #${r.fromId}`,
+            targetType: r.fromType === 'npc_corp' ? 'corporation' : r.fromType === 'faction' ? 'faction' : 'character',
+            standing: r.standing,
+            labels,
+            notes: '',
+            updatedAt: Date.now()
+          };
+        })
       );
     } finally {
       setNpcLoading(false);
@@ -288,7 +508,15 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
     const q = search.trim().toLowerCase();
     const baseList = scopeTab === 'npc' ? npcEntries : (overview?.entries ?? []);
     return baseList.filter((e) => {
-      if (scopeTab !== 'all' && scopeTab !== 'npc' && e.ownerKind !== scopeTab) return false;
+      if (scopeTab !== 'npc' && e.ownerKind !== scopeTab) return false;
+      if (scopeTab === 'npc' && npcTypeFilter !== 'all') {
+        if (npcTypeFilter === 'agent') {
+          if (!e.labels.includes('Agent')) return false;
+        } else {
+          const expected = npcTypeFilter === 'faction' ? 'faction' : 'corporation';
+          if (e.targetType !== expected) return false;
+        }
+      }
       if (selectedOwnerId !== 'all' && e.ownerId !== selectedOwnerId) return false;
 
       if (tierFilter === 'excellent' && e.standing < 5) return false;
@@ -307,7 +535,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
       }
       return true;
     });
-  }, [overview, npcEntries, scopeTab, selectedOwnerId, tierFilter, search]);
+  }, [overview, npcEntries, scopeTab, selectedOwnerId, tierFilter, npcTypeFilter, search]);
 
   const handleSaveStanding = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -381,7 +609,10 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
   };
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden p-4">
+    <div className="relative flex h-full flex-col gap-3 overflow-hidden p-4">
+      {(loading || npcLoading) && (
+        <LoadingOverlay label={npcLoading ? 'Loading NPC standings from ESI...' : 'Loading standings from ESI...'} />
+      )}
       {/* Header */}
       <div className="photon-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
@@ -392,8 +623,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
           <div className="flex flex-wrap items-center gap-1">
             {(
               [
-                { id: 'all', label: 'All', icon: Users },
-                { id: 'character', label: 'Characters', icon: User },
+                { id: 'character', label: 'Players', icon: User },
                 { id: 'corporation', label: 'Corporations', icon: Building2 },
                 { id: 'alliance', label: 'Alliances', icon: Globe },
                 { id: 'npc', label: 'NPC', icon: Shield },
@@ -535,6 +765,32 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
           )}
         </div>
 
+        {scopeTab === 'npc' && (
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'faction', label: 'Factions' },
+                { id: 'npc_corp', label: 'Corporations' },
+                { id: 'agent', label: 'Agents' }
+              ] as const
+            ).map((nt) => (
+              <button
+                key={nt.id}
+                type="button"
+                onClick={() => setNpcTypeFilter(nt.id)}
+                className={`border px-2 py-1 text-[11px] font-semibold ${
+                  npcTypeFilter === nt.id
+                    ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+              >
+                {nt.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1.5 h-3.5 w-3.5 text-eve-muted" />
           <input
@@ -581,10 +837,34 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                           <EveIcon path={`alliances/${entry.targetId}/logo?size=32`} size={20} alt={entry.targetName} />
                         ) : entry.targetId && entry.targetType === 'character' ? (
                           <EveIcon path={`characters/${entry.targetId}/portrait?size=32`} size={20} alt={entry.targetName} />
+                        ) : entry.targetId && entry.targetType === 'faction' ? (
+                          <EveIcon path={`corporations/${entry.targetId}/logo?size=32`} size={20} alt={entry.targetName} />
                         ) : null}
                         <div>
                           <div className="font-semibold text-eve-text">{entry.targetName}</div>
-                          <div className="text-[10px] uppercase text-eve-muted">{entry.targetType}</div>
+                          {entry.id.startsWith('npc-') ? (
+                            entry.labels.length > 1 && (
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
+                                {entry.labels.slice(1).map((lbl, idx) => {
+                                  const isFaction = entry.targetType === 'corporation' || idx === 1;
+                                  return (
+                                    <span
+                                      key={`${entry.id}-lbl-${idx}`}
+                                      className={`border px-1.5 py-0.5 font-medium ${
+                                        isFaction
+                                          ? 'border-blue-500/50 bg-blue-500/15 text-blue-300'
+                                          : 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                                      }`}
+                                    >
+                                      {lbl}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )
+                          ) : (
+                            <div className="text-[10px] uppercase text-eve-muted">{entry.targetType}</div>
+                          )}
                         </div>
                       </div>
                     </td>

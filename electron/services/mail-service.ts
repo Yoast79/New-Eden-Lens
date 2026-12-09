@@ -745,7 +745,10 @@ export class MailService {
               return loc?.name ?? this.nameCache.get(id)?.name ?? null;
             }
             return this.nameCache.get(id)?.name ?? null;
-          }),
+          })
+            .replace(/^(Message Text|Progress Text):\s*\d+\s*$/gim, '')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim(),
           timestamp: item.timestamp,
           isRead: Boolean(item.is_read)
         };

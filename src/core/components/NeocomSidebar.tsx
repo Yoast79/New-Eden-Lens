@@ -36,7 +36,7 @@ export interface NeocomUtilityItemMeta {
 export const NEOCOM_UTILITY_ITEMS: NeocomUtilityItemMeta[] = [
   { id: 'overlay', label: 'Open Overlay', icon: PictureInPicture2 },
   { id: 'accounts', label: 'Account Management', icon: Users },
-  { id: 'modules', label: 'Sidebar & Modules', icon: Layers },
+  { id: 'modules', label: 'Sidebar Settings', icon: Layers },
   { id: 'help', label: 'Help & Tutorials', icon: HelpCircle },
   { id: 'settings', label: 'Settings', icon: Settings },
   { id: 'donate', label: 'Thank You', icon: Heart }
@@ -58,6 +58,21 @@ export function NeocomSidebar({
   onOpenSettings
 }: NeocomSidebarProps) {
   const { enabledModules, activeModuleId, setActiveModuleId } = useModules();
+  const [unreadIntel, setUnreadIntel] = useState(false);
+
+  useEffect(() => {
+    if (activeModuleId === 'intel-tracker') {
+      setUnreadIntel(false);
+    }
+  }, [activeModuleId]);
+
+  useEffect(() => {
+    return window.eveLens.intelTracker.onEvent(() => {
+      if (activeModuleId !== 'intel-tracker') {
+        setUnreadIntel(true);
+      }
+    });
+  }, [activeModuleId]);
   const { activeCharacter, characters } = useAccounts();
   const { settings, updateSettings } = useTheme();
   const [unreadMailCount, setUnreadMailCount] = useState(0);
@@ -197,6 +212,36 @@ export function NeocomSidebar({
     else if (id === 'settings') onOpenSettings();
   };
 
+  const [moduleColors, setModuleColors] = useState<
+    Record<string, { iconColor?: string; textColor?: string }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:moduleColors');
+      return raw ? (JSON.parse(raw) as Record<string, { iconColor?: string; textColor?: string }>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    const sync = () => {
+      try {
+        const raw = localStorage.getItem('eveLens:moduleColors');
+        setModuleColors(
+          raw ? (JSON.parse(raw) as Record<string, { iconColor?: string; textColor?: string }>) : {}
+        );
+      } catch {
+        setModuleColors({});
+      }
+    };
+    window.addEventListener('eveLens:moduleColorsUpdated', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('eveLens:moduleColorsUpdated', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
   return (
     <aside
       className={`relative z-30 flex h-full shrink-0 flex-col border-r border-eve-border bg-eve-panel/95 select-none transition-all duration-150 ${
@@ -244,6 +289,7 @@ export function NeocomSidebar({
           const Icon = definition.icon;
           const active = definition.id === activeModuleId;
           const displayName = settings?.moduleCustomNames?.[definition.id]?.trim() || definition.name;
+          const mc = moduleColors[definition.id];
           return (
             <button
               key={definition.id}
@@ -264,7 +310,12 @@ export function NeocomSidebar({
                 }`}
               />
               <div className="relative shrink-0">
-                <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                <span style={{ color: mc?.iconColor || undefined }}>
+                  <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                </span>
+                {definition.id === 'intel-tracker' && unreadIntel && (
+                  <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)]" />
+                )}
                 {definition.id === 'mail' &&
                   ((notifSettings.sidebarMailDot && unreadMailCount > 0) ||
                     (notifSettings.sidebarCommDot && unreadCommCount > 0)) && (
@@ -286,7 +337,7 @@ export function NeocomSidebar({
               </div>
               {expanded && (
                 <span className="flex flex-1 items-center justify-between truncate text-xs font-medium tracking-wide">
-                  <span className="truncate">{displayName}</span>
+                  <span className="truncate" style={{ color: mc?.textColor || undefined }}>{displayName}</span>
                   {definition.id === 'mail' && (
                     <span className="ml-1 flex items-center gap-1">
                       {notifSettings.sidebarMailDot && unreadMailCount > 0 && (

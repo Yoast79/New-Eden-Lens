@@ -48,11 +48,15 @@ function formatCountdown(targetMs: number, nowMs: number): string {
 function MaterialTreeRows({
   nodes,
   depth = 0,
+  expandedNodes,
+  onToggleExpand,
   onToggleDecision,
   onToggleMine
 }: {
   nodes: IndustryMaterialNodeDto[];
   depth?: number;
+  expandedNodes: Set<string>;
+  onToggleExpand: (nodeKey: string) => void;
   onToggleDecision: (typeId: number, next: 'craft' | 'buy') => void;
   onToggleMine: (typeId: number, next: 'mine' | 'buy') => void;
 }) {
@@ -63,33 +67,52 @@ function MaterialTreeRows({
         const isMine = !isCraft && n.acquireMode === 'mine';
         const craftCheaper =
           n.craftTotalPrice !== null && (n.buyTotalPrice === 0 || n.craftTotalPrice < n.buyTotalPrice);
+        const nodeKey = `${depth}-${n.typeId}`;
+        const isExpanded = expandedNodes.has(nodeKey);
+        const hasChildren = isCraft && n.children.length > 0;
         return (
           <>
-            <tr key={`${depth}-${n.typeId}`} className="hover:bg-eve-elevated/40">
+            <tr key={nodeKey} className="hover:bg-eve-elevated/40">
               <td className="px-3 py-1.5" style={{ paddingLeft: `${12 + depth * 18}px` }}>
                 <div className="flex items-center gap-1.5">
+                  {hasChildren ? (
+                    <button
+                      type="button"
+                      onClick={() => onToggleExpand(nodeKey)}
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center border border-eve-border bg-eve-bg text-[10px] text-eve-accent hover:border-eve-accent"
+                      title={isExpanded ? 'Collapse sub-components' : 'Expand sub-components'}
+                    >
+                      {isExpanded ? '▾' : '▸'}
+                    </button>
+                  ) : (
+                    <span className="inline-block w-4 shrink-0" />
+                  )}
                   <span className={depth > 0 && !isCraft ? 'text-eve-muted' : 'font-semibold text-eve-text'}>
                     {depth > 0 ? '↳ ' : ''}
                     {n.typeName}
                   </span>
-                  {n.craftable && n.craftTotalPrice !== null && (
-                    <span
-                      className={`border px-1 py-0 text-[9px] ${
-                        craftCheaper
-                          ? 'border-eve-success/40 text-eve-success'
-                          : 'border-eve-warning/40 text-eve-warning'
-                      }`}
-                      title={`Buy: ${formatIsk(n.buyTotalPrice)} vs Craft: ${formatIsk(n.craftTotalPrice)}`}
-                    >
-                      {craftCheaper ? 'Craft Cheaper' : 'Buy Cheaper'}
-                    </span>
-                  )}
                 </div>
                 {n.ownedQuantity > 0 && (
-                  <div className="text-[10px] text-eve-success">
+                  <div className="pl-5 text-[10px] text-eve-success">
                     Owned: {n.ownedQuantity.toLocaleString()} ({isMine ? 'Mine' : 'Buy'}{' '}
                     {n.buyQuantity.toLocaleString()})
                   </div>
+                )}
+              </td>
+              <td className="px-2 py-1.5 text-center whitespace-nowrap">
+                {n.craftable && n.craftTotalPrice !== null ? (
+                  <span
+                    className={`inline-block border px-1.5 py-0.5 text-[9px] font-semibold uppercase ${
+                      craftCheaper
+                        ? 'border-eve-success/40 bg-eve-success/10 text-eve-success'
+                        : 'border-eve-warning/40 bg-eve-warning/10 text-eve-warning'
+                    }`}
+                    title={`Buy: ${formatIsk(n.buyTotalPrice)} vs Craft: ${formatIsk(n.craftTotalPrice)}`}
+                  >
+                    {craftCheaper ? 'Craft Cheaper' : 'Buy Cheaper'}
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-eve-muted">—</span>
                 )}
               </td>
               <td className="px-2 py-1.5 text-center">
@@ -161,10 +184,12 @@ function MaterialTreeRows({
                 {n.craftTotalPrice !== null ? formatIsk(n.craftTotalPrice) : '-'}
               </td>
             </tr>
-            {isCraft && (
+            {hasChildren && isExpanded && (
               <MaterialTreeRows
                 nodes={n.children}
                 depth={depth + 1}
+                expandedNodes={expandedNodes}
+                onToggleExpand={onToggleExpand}
                 onToggleDecision={onToggleDecision}
                 onToggleMine={onToggleMine}
               />
@@ -262,6 +287,11 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const [bpLoading, setBpLoading] = useState(false);
   const [bpFilterText, setBpFilterText] = useState('');
   const [bpTypeFilter, setBpTypeFilter] = useState<'all' | 'bpo' | 'bpc'>('all');
+  const [bpSortBy, setBpSortBy] = useState<'name' | 'me' | 'te' | 'runs'>('name');
+  const [bpSortDir, setBpSortDir] = useState<'asc' | 'desc'>('asc');
+  const [calcCharScope, setCalcCharScope] = useState<number | null>(activeCharacterId);
+  const [expandedTreeNodes, setExpandedTreeNodes] = useState<Set<string>>(() => new Set());
+  const [completedCraftSteps, setCompletedCraftSteps] = useState<Set<number>>(() => new Set());
 
   // Jobs state
   const [jobsCharScope, setJobsCharScope] = useState<number | null>(activeCharacterId);
@@ -375,13 +405,13 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
           solarSystemId: null,
           inputRegionId: marketRegionId,
           outputRegionId: marketRegionId,
-          characterId: activeCharacterId,
+          characterId: calcCharScope,
           expandSubComponents: effMode !== 'fastest',
           optimizationMode: effMode,
           craftOverrides: override?.overrides ?? craftOverrides,
           mineOverrides: override?.mineOverrides ?? mineOverrides,
           useOwnedMaterials,
-          useAllCharactersAssets,
+          useAllCharactersAssets: useOwnedMaterials && calcCharScope === null,
           mfgImplantBonusPct:
             override?.mfgImplantBonusPct !== undefined
               ? override.mfgImplantBonusPct
@@ -501,7 +531,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
 
   const filteredBlueprints = useMemo(() => {
     const q = bpFilterText.trim().toLowerCase();
-    return blueprints.filter((b) => {
+    const list = blueprints.filter((b) => {
       if (bpTypeFilter === 'bpo' && !b.isBpo) return false;
       if (bpTypeFilter === 'bpc' && b.isBpo) return false;
       if (q) {
@@ -514,7 +544,15 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
       }
       return true;
     });
-  }, [blueprints, bpFilterText, bpTypeFilter]);
+    return [...list].sort((a, b) => {
+      let cmp = 0;
+      if (bpSortBy === 'name') cmp = a.typeName.localeCompare(b.typeName);
+      else if (bpSortBy === 'me') cmp = a.meLevel - b.meLevel;
+      else if (bpSortBy === 'te') cmp = a.teLevel - b.teLevel;
+      else if (bpSortBy === 'runs') cmp = a.runs - b.runs;
+      return bpSortDir === 'asc' ? cmp : -cmp;
+    });
+  }, [blueprints, bpFilterText, bpTypeFilter, bpSortBy, bpSortDir]);
 
   const activeMfgJobsCount = jobs.filter((j) => j.status === 'active' && j.activityId === 1).length;
   const activeReactionJobsCount = jobs.filter((j) => j.status === 'active' && j.activityId === 11).length;
@@ -549,7 +587,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
             <Factory className="h-4 w-4 text-eve-accent" />
-            Industry Calculator
+            Industry
           </div>
           <div className="flex items-center gap-1">
             {[
@@ -807,6 +845,21 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                 </button>
               </div>
               <div className="flex items-center gap-2">
+                <select
+                  value={calcCharScope ?? ''}
+                  onChange={(e) =>
+                    setCalcCharScope(e.target.value ? Number(e.target.value) : null)
+                  }
+                  aria-label="Select character for owned materials"
+                  className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-text"
+                >
+                  <option value="">All Characters</option>
+                  {characters.map((c) => (
+                    <option key={c.characterId} value={c.characterId}>
+                      {c.characterName}
+                    </option>
+                  ))}
+                </select>
                 <label className="inline-flex items-center gap-1">
                   <input
                     type="checkbox"
@@ -815,16 +868,6 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                   />
                   <span>Use Own Materials</span>
                 </label>
-                {useOwnedMaterials && (
-                  <label className="inline-flex items-center gap-1 text-[11px] text-eve-muted">
-                    <input
-                      type="checkbox"
-                      checked={useAllCharactersAssets}
-                      onChange={(e) => setUseAllCharactersAssets(e.target.checked)}
-                    />
-                    All Chars
-                  </label>
-                )}
               </div>
             </div>
           </div>
@@ -952,6 +995,28 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
             </div>
           )}
 
+          {/* Station Compatibility Warning */}
+          {calcResult && (() => {
+            const pName = calcResult.productName.toLowerCase();
+            const isCapital = /\b(ark|rhea|anshar|nomad|rorqual|avatar|erebus|ragnarok|leviathan|nyx|aeon|wyvern|hel|revelation|phoenix|moros|naglfar|archon|chimera|thanatos|nidhoggur|apostle|minokawa|ninazu|lif|zirnitra|caiman|loggerhead|dagon|chemosh|komodo|molok|vanquisher|vendetta|revenant|vehement)\b/.test(pName);
+            const isReaction = selectedBp?.activityId === 11;
+            if (isReaction) {
+              return (
+                <div className="border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300">
+                  Warning: Reactions can only be run in an <strong>Athanor</strong> or <strong>Tatara</strong> refinery.
+                </div>
+              );
+            }
+            if (isCapital && (structurePreset === 'npc' || structurePreset === 'raitaru')) {
+              return (
+                <div className="border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300">
+                  Warning: <strong>{calcResult.productName}</strong> is a Capital ship and cannot be manufactured in a {structurePreset === 'npc' ? 'NPC Station' : 'Raitaru'}. Use an <strong>Azbel</strong> or <strong>Sotiyo</strong>.
+                </div>
+              );
+            }
+            return null;
+          })()}
+
           {/* BOM Tree + Tabbed Shopping / Gathering / Crafting Queue */}
           {calcResult && (
             <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
@@ -967,6 +1032,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                     <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase text-eve-muted">
                       <tr className="border-b border-eve-border">
                         <th className="px-3 py-2">Material</th>
+                        <th className="px-2 py-2 text-center">Suggestion</th>
                         <th className="px-2 py-2 text-center">Action</th>
                         <th className="px-3 py-2 text-right">Req Qty</th>
                         <th className="px-3 py-2 text-right">Buy ISK</th>
@@ -976,6 +1042,15 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                     <tbody className="divide-y divide-eve-border/40">
                       <MaterialTreeRows
                         nodes={calcResult.tree}
+                        expandedNodes={expandedTreeNodes}
+                        onToggleExpand={(nodeKey) =>
+                          setExpandedTreeNodes((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(nodeKey)) next.delete(nodeKey);
+                            else next.add(nodeKey);
+                            return next;
+                          })
+                        }
                         onToggleDecision={handleToggleNodeDecision}
                         onToggleMine={handleToggleMine}
                       />
@@ -1054,7 +1129,10 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                     calcResult.flatMaterials
                       .filter((m) => m.quantity > 0 && m.acquireMode === 'buy')
                       .map((m) => (
-                        <div key={m.typeId} className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
+                        <div
+                          key={m.typeId}
+                          className="grid grid-cols-[1fr_92px_84px_46px] items-center gap-2 px-3 py-1.5 text-xs"
+                        >
                           <div className="min-w-0">
                             <div className="truncate text-eve-text">{m.typeName}</div>
                             {m.ownedQuantity > 0 && (
@@ -1063,15 +1141,13 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                               </div>
                             )}
                           </div>
-                          <div className="flex shrink-0 items-center gap-2 text-right">
-                            <div>
-                              <span className="num-mono font-semibold text-eve-accent">
-                                {m.quantity.toLocaleString()}x
-                              </span>
-                              <span className="num-mono ml-2 text-[11px] text-eve-muted">
-                                {formatIsk(m.totalPrice)}
-                              </span>
-                            </div>
+                          <div className="num-mono text-right font-semibold text-eve-accent">
+                            {m.quantity.toLocaleString()}x
+                          </div>
+                          <div className="num-mono text-right text-[11px] text-eve-muted">
+                            {formatIsk(m.totalPrice)}
+                          </div>
+                          <div className="text-right">
                             {m.minable && (
                               <button
                                 type="button"
@@ -1130,21 +1206,45 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                     })()}
 
                   {listTab === 'steps' &&
-                    calcResult.craftingSteps.map((st, i) => (
-                      <div key={`${st.blueprintTypeId}-${i}`} className="flex items-center justify-between px-3 py-2 text-xs">
-                        <div>
-                          <div className="font-semibold text-eve-text">
-                            {i + 1}. {st.productName}
+                    calcResult.craftingSteps.map((st, i) => {
+                      const done = completedCraftSteps.has(i);
+                      return (
+                        <label
+                          key={`${st.blueprintTypeId}-${i}`}
+                          className={`grid cursor-pointer grid-cols-[20px_1fr_108px_68px] items-center gap-2 px-3 py-2 text-xs hover:bg-eve-elevated/40 ${
+                            done ? 'opacity-50' : ''
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={done}
+                            onChange={() =>
+                              setCompletedCraftSteps((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(i)) next.delete(i);
+                                else next.add(i);
+                                return next;
+                              })
+                            }
+                            className="accent-[var(--eve-accent)]"
+                          />
+                          <div className="min-w-0">
+                            <div className={`truncate font-semibold text-eve-text ${done ? 'line-through' : ''}`}>
+                              {i + 1}. {st.productName}
+                            </div>
+                            <div className="truncate text-[10px] text-eve-muted">
+                              {st.blueprintName}
+                            </div>
                           </div>
-                          <div className="text-[10px] text-eve-muted">
-                            {st.blueprintName} • {st.runs.toLocaleString()} run{st.runs === 1 ? '' : 's'}
+                          <div className="num-mono text-right text-[11px] font-semibold text-eve-accent">
+                            Craft {st.runs.toLocaleString()} units
                           </div>
-                        </div>
-                        <span className="num-mono font-semibold text-eve-warning">
-                          {formatDuration(st.timeSeconds)}
-                        </span>
-                      </div>
-                    ))}
+                          <div className="num-mono text-right font-semibold text-eve-warning">
+                            {formatDuration(st.timeSeconds)}
+                          </div>
+                        </label>
+                      );
+                    })}
 
                   {listTab === 'missing' &&
                     (calcResult.missingBlueprints.length === 0 ? (
@@ -1230,6 +1330,36 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                 />
                 <span>Corp BPs</span>
               </label>
+              <div className="ml-2 flex items-center gap-1">
+                <span className="text-[10px] text-eve-muted">Sort:</span>
+                {(
+                  [
+                    ['name', 'Name'],
+                    ['me', 'ME'],
+                    ['te', 'TE'],
+                    ['runs', 'Runs']
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => {
+                      if (bpSortBy === k) setBpSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+                      else {
+                        setBpSortBy(k);
+                        setBpSortDir(k === 'name' ? 'asc' : 'desc');
+                      }
+                    }}
+                    className={`border px-1.5 py-0.5 text-[10px] ${
+                      bpSortBy === k
+                        ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                        : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                    }`}
+                  >
+                    {label} {bpSortBy === k ? (bpSortDir === 'asc' ? '▲' : '▼') : ''}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex items-center gap-2">
               {destMsg && <span className="text-[11px] text-eve-accent">{destMsg}</span>}

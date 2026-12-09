@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Plus, RefreshCw, Syringe, Trash2 } from 'lucide-react';
+import type { SkillCatalogEntryDto } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
 
 const FARMERS_KEY = 'eveLens:spFarmerIds';
@@ -53,6 +54,49 @@ function fmtIsk(v: number): string {
   return Math.round(v).toLocaleString();
 }
 
+interface PilotFarmPlan {
+  keepSpM: number;
+  extractAll: boolean;
+  selectedSkillIds: number[];
+}
+
+function getGroupAttributes(groupName: string): [string, string] {
+  const g = groupName.toLowerCase();
+  if (g.includes('spaceship') || g.includes('gunnery') || g.includes('missile')) {
+    return ['Perception', 'Willpower'];
+  }
+  if (g.includes('drone')) return ['Memory', 'Perception'];
+  if (g.includes('trade') || g.includes('social') || g.includes('fleet') || g.includes('corporation')) {
+    return ['Charisma', 'Willpower'];
+  }
+  return ['Intelligence', 'Memory'];
+}
+
+function suggestRemapForSkills(skills: SkillCatalogEntryDto[]): string | null {
+  if (skills.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const s of skills) {
+    const [p, sec] = getGroupAttributes(s.groupName);
+    const key = `${p} / ${sec}`;
+    counts.set(key, (counts.get(key) ?? 0) + Math.max(1, s.rank));
+  }
+  let best: string | null = null;
+  let bestScore = -1;
+  for (const [k, v] of counts.entries()) {
+    if (v > bestScore) {
+      bestScore = v;
+      best = k;
+    }
+  }
+  return best;
+}
+
+const DEFAULT_PILOT_PLAN: PilotFarmPlan = {
+  keepSpM: 5.5,
+  extractAll: true,
+  selectedSkillIds: []
+};
+
 export function SkillFarmingTab() {
   const { characters, accounts } = useAccounts();
   const [farmerIds, setFarmerIds] = useState<number[]>(() => {
@@ -91,6 +135,42 @@ export function SkillFarmingTab() {
       return {};
     }
   });
+  const [pilotPlans, setPilotPlans] = useState<Record<number, PilotFarmPlan>>(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:pilotFarmPlans:v1');
+      return raw ? (JSON.parse(raw) as Record<number, PilotFarmPlan>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [pilotSkillsMap, setPilotSkillsMap] = useState<Record<number, SkillCatalogEntryDto[]>>({});
+  const [openSkillPickerCharId, setOpenSkillPickerCharId] = useState<number | null>(null);
+  const [skillPickerSearch, setSkillPickerSearch] = useState('');
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    localStorage.setItem('eveLens:pilotFarmPlans:v1', JSON.stringify(pilotPlans));
+  }, [pilotPlans]);
+
+  const getPilotPlan = (charId: number): PilotFarmPlan => pilotPlans[charId] ?? DEFAULT_PILOT_PLAN;
+  const updatePilotPlan = (charId: number, patch: Partial<PilotFarmPlan>) => {
+    setPilotPlans((prev) => ({
+      ...prev,
+      [charId]: { ...(prev[charId] ?? DEFAULT_PILOT_PLAN), ...patch }
+    }));
+  };
+
+  useEffect(() => {
+    for (const id of farmerIds) {
+      if (pilotSkillsMap[id]) continue;
+      void window.eveLens.skills
+        .getSkillMonitor(id)
+        .then((res) => {
+          setPilotSkillsMap((prev) => ({ ...prev, [id]: res.skills ?? [] }));
+        })
+        .catch(() => {});
+    }
+  }, [farmerIds, pilotSkillsMap]);
   const [freeSpClaimed, setFreeSpClaimed] = useState<Record<string, string>>(() => {
     try {
       const raw = localStorage.getItem(FREE_SP_CLAIMED_KEY);
@@ -131,8 +211,21 @@ export function SkillFarmingTab() {
   }, [farmerIds]);
 
   useEffect(() => {
-    localStorage.setItem(OMEGA_KEY, JSON.stringify(omegaDates));
-  }, [omegaDates]);
+    const syncOmega = () => {
+      try {
+        const raw = localStorage.getItem(OMEGA_KEY);
+        setOmegaDates(raw ? (JSON.parse(raw) as Record<string, string>) : {});
+      } catch {
+        setOmegaDates({});
+      }
+    };
+    window.addEventListener('eveLens:omegaExpiriesUpdated', syncOmega);
+    window.addEventListener('storage', syncOmega);
+    return () => {
+      window.removeEventListener('eveLens:omegaExpiriesUpdated', syncOmega);
+      window.removeEventListener('storage', syncOmega);
+    };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(BOOSTERS_KEY, JSON.stringify(boosters));
@@ -473,26 +566,19 @@ export function SkillFarmingTab() {
               {prices.extractor <= nesExtractorIsk ? 'Market' : 'NES (195 PLEX)'}
             </strong>
           </div>
-          <div className="text-[11px] text-eve-text">
-            MPTC:{' '}
-            <strong className="text-emerald-300">
-              {prices.mptc <= nesMptcIsk ? 'Market' : 'NES (485 PLEX)'}
-            </strong>
-          </div>
         </div>
         <div className="photon-panel p-2.5">
           <div className="text-[10px] uppercase text-eve-muted">Assets in Possession</div>
           <div className="num-mono mt-1 flex items-center gap-3 text-xs font-semibold text-eve-text">
             <span>Ext: {invExtractors}</span>
             <span>Inj: {invInjectors}</span>
-            <span>MPTC: {invMptc}</span>
           </div>
           <div className="mt-0.5 text-[10px] text-eve-muted">Auto-pulled from character assets</div>
         </div>
       </div>
 
-      {/* Show 5.5M SP Plan */}
-      <div className="photon-panel flex items-center justify-start px-3 py-2 text-[11px]">
+      {/* Show 5.5M SP Plan & Extract Mode Toggle */}
+      <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]">
         <button
           type="button"
           onClick={() => setPlanModalOpen(true)}
@@ -541,35 +627,45 @@ export function SkillFarmingTab() {
                   <label className="flex items-center gap-1 text-[10px] text-eve-muted">
                     <span>Owned PLEX:</span>
                     <input
-                      type="number"
-                      min={0}
+                      type="text"
+                      inputMode="numeric"
                       value={ownedPlex[accountName] ?? ''}
                       onChange={(e) =>
-                        setOwnedPlex((prev) => ({ ...prev, [accountName]: e.target.value }))
+                        setOwnedPlex((prev) => ({
+                          ...prev,
+                          [accountName]: e.target.value.replace(/[^0-9]/g, '')
+                        }))
                       }
                       placeholder="0"
-                      className="w-16 border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-amber-300"
-                    />
-                  </label>
-                  <label className="flex items-center gap-1 text-[10px] text-eve-muted">
-                    <span>Omega Expiry:</span>
-                    <input
-                      type="date"
-                      value={omegaDates[accountName] ?? ''}
-                      onChange={(e) =>
-                        setOmegaDates((prev) => ({ ...prev, [accountName]: e.target.value }))
-                      }
-                      className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-text"
+                      className="w-20 border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-amber-300"
                     />
                   </label>
                 </div>
               </div>
               <div className="divide-y divide-eve-border/50">
                 {pilots.map((p) => {
-                  const extractableSp = Math.max(0, p.totalSp - 5_500_000);
+                  const plan = getPilotPlan(p.characterId);
+                  const keepSp = Math.max(0, plan.keepSpM) * 1_000_000;
+                  const excessAboveKeep = Math.max(0, p.totalSp - keepSp);
+                  const allSkills = pilotSkillsMap[p.characterId] ?? [];
+                  const selectedSkills = allSkills.filter((s) =>
+                    plan.selectedSkillIds.includes(s.skillId)
+                  );
+                  const selectedSkillsSp = selectedSkills.reduce(
+                    (sum, s) => sum + s.skillpointsInSkill,
+                    0
+                  );
+                  const extractableSp = plan.extractAll
+                    ? excessAboveKeep
+                    : Math.min(excessAboveKeep, selectedSkillsSp);
                   const spNeededForNext = 500_000 - (extractableSp % 500_000);
-                  const hrsToExtract = p.totalSp >= 5_500_000 ? 0 : (5_500_000 - p.totalSp) / spPerHr5;
+                  const hrsToExtract =
+                    extractableSp > 0 ? 0 : Math.max(0, (keepSp - p.totalSp) / spPerHr5);
                   const hrsNextBlock = spNeededForNext / spPerHr5;
+                  const allExcessExtractors = Math.floor(excessAboveKeep / 500_000);
+                  const remapSuggestion = suggestRemapForSkills(selectedSkills);
+                  const selectedProgressPct =
+                    selectedSkillsSp > 0 ? ((selectedSkillsSp % 500_000) / 500_000) * 100 : 0;
 
                   return (
                     <div key={p.characterId} className="space-y-2 p-3 text-xs">
@@ -579,6 +675,21 @@ export function SkillFarmingTab() {
                           <span className="num-mono text-[11px] text-eve-muted">
                             {(p.totalSp / 1_000_000).toFixed(2)}M SP
                           </span>
+                          {omegaDates[accountName] ? (
+                            <span className="num-mono border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">
+                              Ω Omega: {omegaDates[accountName]} (
+                              {(() => {
+                                const d = Math.ceil(
+                                  (new Date(omegaDates[accountName]).getTime() - Date.now()) /
+                                    (1000 * 60 * 60 * 24)
+                                );
+                                return d > 0 ? `${d}d left` : 'Expired';
+                              })()}
+                              )
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-eve-muted">Ω Omega: Not set</span>
+                          )}
                           {p.queueHoursLeft < 24 && (
                             <span className="inline-flex items-center gap-1 border border-eve-danger/60 bg-eve-danger/15 px-1.5 py-0.5 text-[10px] font-semibold text-eve-danger">
                               <AlertTriangle className="h-3 w-3" />
@@ -607,6 +718,49 @@ export function SkillFarmingTab() {
                               </>
                             )}
                           </span>
+                          <label className="flex items-center gap-1 text-[10px] text-eve-muted">
+                            <span>Keep SP (M):</span>
+                            <input
+                              type="number"
+                              min={0}
+                              step={0.5}
+                              value={plan.keepSpM}
+                              onChange={(e) =>
+                                updatePilotPlan(p.characterId, {
+                                  keepSpM: Math.max(0, Number(e.target.value) || 0)
+                                })
+                              }
+                              className="w-14 border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-eve-text"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={plan.extractAll}
+                            onClick={() =>
+                              updatePilotPlan(p.characterId, { extractAll: !plan.extractAll })
+                            }
+                            className={`inline-flex items-center gap-2 border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                              plan.extractAll
+                                ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-2.5 w-4 rounded-full p-0.5 transition-colors ${
+                                plan.extractAll ? 'bg-emerald-500' : 'bg-slate-700'
+                              }`}
+                            >
+                              <span
+                                className={`block h-1.5 w-1.5 rounded-full bg-white transition-transform ${
+                                  plan.extractAll ? 'translate-x-1.5' : 'translate-x-0'
+                                }`}
+                              />
+                            </span>
+                            <span>
+                              Extract all to {plan.keepSpM}M SP ({allExcessExtractors} ext)
+                            </span>
+                          </button>
                           {hrsToExtract === 0 && (
                             <button
                               type="button"
@@ -636,6 +790,90 @@ export function SkillFarmingTab() {
                           </button>
                         </div>
                       </div>
+
+                      {!plan.extractAll && (
+                        <div className="space-y-2 border border-eve-border/70 bg-eve-bg/50 p-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenSkillPickerCharId(p.characterId);
+                                  setSkillPickerSearch('');
+                                }}
+                                className="border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                              >
+                                Set up Extraction Plan ({selectedSkills.length})
+                              </button>
+                              {remapSuggestion && (
+                                <span className="border border-sky-500/50 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                                  Suggested Remap: {remapSuggestion}
+                                </span>
+                              )}
+                            </div>
+                            <span className="num-mono text-[10px] text-eve-muted">
+                              Selected SP: {(selectedSkillsSp / 1_000_000).toFixed(2)}M (
+                              {Math.floor(extractableSp / 500_000)} ext ready)
+                            </span>
+                          </div>
+
+                          {selectedSkills.length > 0 && (
+                            <div className="space-y-1.5 pt-1">
+                              {selectedSkills.map((s) => {
+                                const pct = ((s.skillpointsInSkill % 500_000) / 500_000) * 100;
+                                return (
+                                  <div
+                                    key={s.skillId}
+                                    className="space-y-1 border border-eve-border/60 bg-eve-panel/70 px-2.5 py-1.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-[11px] font-medium text-eve-text">
+                                          {s.skillName}
+                                        </span>
+                                        <span className="num-mono text-[10px] text-eve-muted">
+                                          {(s.skillpointsInSkill / 1_000_000).toFixed(2)}M SP
+                                        </span>
+                                        {!s.isTraining && (
+                                          <span className="inline-flex items-center gap-1 border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
+                                            <AlertTriangle className="h-2.5 w-2.5" />
+                                            Not in Queue
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        <span className="num-mono text-[10px] text-eve-muted">
+                                          {pct.toFixed(0)}%
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updatePilotPlan(p.characterId, {
+                                              selectedSkillIds: plan.selectedSkillIds.filter(
+                                                (id) => id !== s.skillId
+                                              )
+                                            })
+                                          }
+                                          className="text-xs text-eve-muted hover:text-eve-danger"
+                                          title="Remove from extraction plan"
+                                        >
+                                          ×
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <div className="h-1.5 w-full overflow-hidden border border-eve-border bg-eve-bg">
+                                      <div
+                                        className="h-full bg-emerald-400 transition-all"
+                                        style={{ width: `${Math.min(100, pct)}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       <div className="space-y-1">
                         <div className="flex justify-between text-[11px]">
@@ -782,6 +1020,128 @@ export function SkillFarmingTab() {
           </div>
         </div>
       )}
+
+      {openSkillPickerCharId !== null && (() => {
+        const targetPilot = characters.find((f) => f.characterId === openSkillPickerCharId);
+        const plan = getPilotPlan(openSkillPickerCharId);
+        const allSkills = pilotSkillsMap[openSkillPickerCharId] ?? [];
+        const q = skillPickerSearch.trim().toLowerCase();
+        const filtered = allSkills.filter(
+          (s) => !q || s.skillName.toLowerCase().includes(q) || s.groupName.toLowerCase().includes(q)
+        );
+        const byGroup = new Map<string, SkillCatalogEntryDto[]>();
+        for (const s of filtered) {
+          const list = byGroup.get(s.groupName) ?? [];
+          list.push(s);
+          byGroup.set(s.groupName, list);
+        }
+        const groups = Array.from(byGroup.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+            <div className="photon-panel flex max-h-[85vh] w-full max-w-2xl flex-col shadow-2xl">
+              <div className="photon-header flex items-center justify-between px-4 py-2.5">
+                <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
+                  Extraction Plan — {targetPilot?.characterName ?? `Pilot #${openSkillPickerCharId}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpenSkillPickerCharId(null)}
+                  className="text-xs text-eve-muted hover:text-eve-text"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="border-b border-eve-border bg-eve-bg/60 p-3">
+                <input
+                  type="text"
+                  autoFocus
+                  value={skillPickerSearch}
+                  onChange={(e) => setSkillPickerSearch(e.target.value)}
+                  placeholder="Search skills or categories..."
+                  className="w-full border border-eve-border bg-eve-panel px-2.5 py-1.5 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
+                />
+              </div>
+              <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
+                {groups.map(([groupName, skills]) => {
+                  const isExpanded = Boolean(q) || Boolean(expandedGroups[groupName]);
+                  const selectedInGroup = skills.filter((s) =>
+                    plan.selectedSkillIds.includes(s.skillId)
+                  ).length;
+                  return (
+                    <div key={groupName} className="border border-eve-border bg-eve-bg/40">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroups((prev) => ({ ...prev, [groupName]: !isExpanded }))
+                        }
+                        className="flex w-full items-center justify-between bg-eve-panel/80 px-3 py-1.5 text-left text-xs font-semibold text-eve-text hover:bg-eve-elevated"
+                      >
+                        <span>
+                          {isExpanded ? '▾' : '▸'} {groupName}
+                        </span>
+                        <span className="num-mono text-[10px] text-eve-muted">
+                          {selectedInGroup > 0 ? `${selectedInGroup} selected · ` : ''}
+                          {skills.length} skills
+                        </span>
+                      </button>
+                      {isExpanded && (
+                        <div className="divide-y divide-eve-border/40">
+                          {skills.map((s) => {
+                            const checked = plan.selectedSkillIds.includes(s.skillId);
+                            return (
+                              <label
+                                key={s.skillId}
+                                className="flex cursor-pointer items-center justify-between px-3 py-1.5 text-xs hover:bg-eve-elevated/60"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      updatePilotPlan(openSkillPickerCharId, {
+                                        selectedSkillIds: checked
+                                          ? plan.selectedSkillIds.filter((id) => id !== s.skillId)
+                                          : [...plan.selectedSkillIds, s.skillId]
+                                      })
+                                    }
+                                    className="accent-[var(--eve-accent)]"
+                                  />
+                                  <span className="text-eve-text">{s.skillName}</span>
+                                  {s.isTraining && (
+                                    <span className="border border-emerald-500/50 bg-emerald-500/15 px-1 py-0.2 text-[9px] text-emerald-300">
+                                      In Queue
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="num-mono text-[11px] text-eve-accent">
+                                  {(s.skillpointsInSkill / 1_000_000).toFixed(2)}M SP
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between border-t border-eve-border bg-eve-panel px-4 py-2.5 text-xs">
+                <span className="text-eve-muted">
+                  Selected: <strong className="text-eve-text">{plan.selectedSkillIds.length}</strong> skills
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpenSkillPickerCharId(null)}
+                  className="border border-eve-accent/60 bg-eve-accent-muted px-4 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

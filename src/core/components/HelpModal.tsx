@@ -4,7 +4,7 @@ import { MODULE_REGISTRY } from '@/modules/registry';
 import { MODULE_HELP } from './ModuleHelpModal';
 import { checkLatestVersion } from '../utils/versionCheck';
 
-export const APP_VERSION = 'v0.8.8';
+export const APP_VERSION = 'v0.9.0';
 
 export function HelpModal({ onClose }: { onClose: () => void }) {
   const [activeTab, setActiveTab] = useState<'walkthroughs' | 'disclaimers'>('walkthroughs');

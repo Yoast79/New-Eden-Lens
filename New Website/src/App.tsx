@@ -25,6 +25,10 @@ export function App() {
   const [scrollY, setScrollY] = useState(0);
 
   useEffect(() => {
+    void fetch('/api/stats', { method: 'POST' }).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     const onHash = () => setPage(getPageFromHash());
     const onScroll = () => setScrollY(window.scrollY);
     window.addEventListener('hashchange', onHash);
