@@ -395,12 +395,18 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                 else if (activeTab === 'journal') void loadJournal();
               }}
               disabled={ordersLoading || contractsLoading || journalLoading}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${ordersLoading || contractsLoading || journalLoading ? 'animate-spin' : ''}`}
               />
-              Refresh
+              {activeTab === 'wallet'
+                ? 'Sync Wallet'
+                : activeTab === 'orders'
+                  ? 'Sync Orders'
+                  : activeTab === 'contracts'
+                    ? 'Sync Contracts'
+                    : 'Sync Market'}
             </button>
           </div>
         )}

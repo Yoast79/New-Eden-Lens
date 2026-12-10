@@ -20,6 +20,7 @@ import { KillboardService } from './services/killboard-service';
 import { MarketService } from './services/market-service';
 import { NavigationService } from './services/navigation-service';
 import { IntelTrackerService } from './services/intel-tracker-service';
+import { HitDetectorService } from './services/hit-detector-service';
 import { BackgroundScheduler } from './services/scheduler';
 import { SdeImporter } from './services/sde-importer';
 import { SkillPlannerService } from './services/skill-planner-service';
@@ -61,6 +62,7 @@ let database: LocalDatabase | null = null;
 let scheduler: BackgroundScheduler | null = null;
 let killboardService: KillboardService | null = null;
 let intelTrackerService: IntelTrackerService | null = null;
+let hitDetectorService: HitDetectorService | null = null;
 
 interface SavedBounds {
   x?: number;
@@ -117,6 +119,9 @@ export function loadAppIcon(): Electron.NativeImage {
   const candidates =
     process.platform === 'win32'
       ? [
+          path.join(process.resourcesPath ?? '', 'Logo Transparent.png'),
+          path.join(app.getAppPath(), 'resources', 'Logo Transparent.png'),
+          path.join(__dirname, '../../resources/Logo Transparent.png'),
           path.join(process.resourcesPath ?? '', 'icon.ico'),
           path.join(app.getAppPath(), 'resources', 'icon.ico'),
           path.join(__dirname, '../../resources/icon.ico'),
@@ -130,6 +135,9 @@ export function loadAppIcon(): Electron.NativeImage {
           path.join(app.getAppPath(), 'resources', 'icon.png'),
           path.join(__dirname, '../../resources/icon.png'),
           path.join(app.getAppPath(), 'public', 'icon.png'),
+          path.join(process.resourcesPath ?? '', 'Logo Transparent.png'),
+          path.join(app.getAppPath(), 'resources', 'Logo Transparent.png'),
+          path.join(__dirname, '../../resources/Logo Transparent.png'),
           path.join(process.resourcesPath ?? '', 'icon.ico'),
           path.join(app.getAppPath(), 'resources', 'icon.ico')
         ];
@@ -470,6 +478,8 @@ export function openPopoutWindow(appRepo: AppRepository): void {
   }
 }
 
+app.commandLine.appendSwitch('disable-features', 'AllowWgcWindowCapturer');
+
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.newedenlens.desktop');
   app.on('browser-window-created', (_, window) => {
@@ -508,6 +518,7 @@ app.whenReady().then(async () => {
   const calendarService = new CalendarService(database, characterRepo, esiClient);
   const standingsService = new StandingsService(database, characterRepo, esiClient, intelService);
   intelTrackerService = new IntelTrackerService(database, appRepo);
+  hitDetectorService = new HitDetectorService();
   scheduler = new BackgroundScheduler(appRepo, characterRepo, esiClient);
 
   registerIpcHandlers({
@@ -531,6 +542,7 @@ app.whenReady().then(async () => {
     analyticsService,
     wormholeService,
     intelTrackerService,
+    hitDetectorService,
     structureService,
     fleetService,
     assetsService,
@@ -571,6 +583,7 @@ app.on('before-quit', () => {
   tray = null;
   killboardService?.stop();
   intelTrackerService?.stop();
+  hitDetectorService?.stop();
   scheduler?.stop();
   database?.close();
   database = null;

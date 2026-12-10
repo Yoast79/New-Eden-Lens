@@ -4,8 +4,8 @@ import type { EsiRequestOptions } from '@shared/types/ipc';
 import type { AppRepository } from '../db/repositories/appRepo';
 import type { PkceAuthService } from './auth-pkce';
 
-const MAX_CONCURRENT_ESI = 3;
-const MIN_DISPATCH_GAP_MS = 85;
+const MAX_CONCURRENT_ESI = 2;
+const MIN_DISPATCH_GAP_MS = 180;
 
 export class EsiClient {
   private errorLimitRemain: number | null = null;
@@ -14,8 +14,12 @@ export class EsiClient {
   private activeRequests = 0;
   private lastError: string | null = null;
   private lastDispatchAt = 0;
+  private lastSyncedAt: number | null = null;
   private waitQueue: Array<() => void> = [];
   private endpointHealth = new Map<string, EsiEndpointHealth>();
+  private getCache = new Map<string, { data: unknown; expiresAt: number }>();
+  private negativeCache = new Map<string, { error: string; expiresAt: number }>();
+  private inFlightGets = new Map<string, Promise<unknown>>();
 
   private recordEndpoint(
     normalizedPath: string,
@@ -94,6 +98,7 @@ export class EsiClient {
       rateLimitedUntil: activeCooldown ? this.rateLimitedUntil : null,
       activeRequests: this.activeRequests,
       lastError: activeCooldown ? this.lastError : null,
+      lastSyncedAt: this.lastSyncedAt,
       endpoints: Array.from(this.endpointHealth.values()).sort(
         (a, b) => b.lastCheckedAt - a.lastCheckedAt
       )
@@ -135,67 +140,119 @@ export class EsiClient {
       headers['Content-Type'] = 'application/json';
     }
 
-    await this.acquireSlot();
-    let shouldRetry429 = false;
-    let shouldRetry401 = false;
-    let retryWaitMs = 0;
-    const startedAt = Date.now();
-    try {
-      const res = await fetch(url.toString(), {
-        method: options.method ?? 'GET',
-        headers,
-        body: requestBody !== undefined ? JSON.stringify(requestBody) : undefined
-      });
-      const latencyMs = Date.now() - startedAt;
+    const cacheKey =
+      (!options.method || options.method === 'GET') ? `${url.toString()}::${options.characterId ?? 'anon'}` : null;
+    if (cacheKey && retryCount === 0) {
+      const neg = this.negativeCache.get(cacheKey);
+      if (neg && neg.expiresAt > Date.now()) {
+        throw new Error(neg.error);
+      }
+      const cached = this.getCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.data as T;
+      }
+      const existing = this.inFlightGets.get(cacheKey);
+      if (existing) {
+        return existing as Promise<T>;
+      }
+    }
 
-      const remainHeader = res.headers.get('X-ESI-Error-Limit-Remain');
-      const resetHeader = res.headers.get('X-ESI-Error-Limit-Reset');
-      if (remainHeader !== null) this.errorLimitRemain = Number(remainHeader);
-      if (resetHeader !== null) this.errorLimitReset = Number(resetHeader);
+    const runFetch = async (): Promise<T> => {
+      await this.acquireSlot();
+      let shouldRetry429 = false;
+      let shouldRetry401 = false;
+      let retryWaitMs = 0;
+      const startedAt = Date.now();
+      try {
+        const res = await fetch(url.toString(), {
+          method: options.method ?? 'GET',
+          headers,
+          body: requestBody !== undefined ? JSON.stringify(requestBody) : undefined
+        });
+        const latencyMs = Date.now() - startedAt;
 
-      if (res.status === 429) {
-        const retryAfterSec = Math.max(5, Number(res.headers.get('Retry-After') ?? '15') || 15);
-        this.rateLimitedUntil = Date.now() + retryAfterSec * 1000;
-        this.lastError = `429 Too Many Requests (cooldown ${retryAfterSec}s)`;
-        this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
-        if (retryCount < 1 && retryAfterSec <= 30 && (!options.method || options.method === 'GET')) {
-          shouldRetry429 = true;
-          retryWaitMs = retryAfterSec * 1000;
-        } else {
+        const remainHeader = res.headers.get('X-ESI-Error-Limit-Remain');
+        const resetHeader = res.headers.get('X-ESI-Error-Limit-Reset');
+        if (remainHeader !== null) this.errorLimitRemain = Number(remainHeader);
+        if (resetHeader !== null) this.errorLimitReset = Number(resetHeader);
+
+        if (res.status === 429) {
+          const retryAfterSec = Math.max(5, Number(res.headers.get('Retry-After') ?? '15') || 15);
+          this.rateLimitedUntil = Date.now() + retryAfterSec * 1000;
+          this.lastError = `429 Too Many Requests (cooldown ${retryAfterSec}s)`;
+          this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
+          if (retryCount < 1 && retryAfterSec <= 30 && (!options.method || options.method === 'GET')) {
+            shouldRetry429 = true;
+            retryWaitMs = retryAfterSec * 1000;
+          } else {
+            throw new Error(this.lastError);
+          }
+        } else if (res.status === 401 && options.characterId && retryCount < 1) {
+          shouldRetry401 = true;
+        } else if (!res.ok) {
+          const errBody = await res.text();
+          this.lastError = `ESI ${res.status} on ${normalizedPath}: ${errBody.slice(0, 200)}`;
+          this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
+          if (cacheKey && res.status === 404 && normalizedPath.includes('/fleet')) {
+            this.negativeCache.set(cacheKey, {
+              error: this.lastError,
+              expiresAt: Date.now() + 60_000
+            });
+          }
           throw new Error(this.lastError);
+        } else {
+          this.lastError = null;
+          this.rateLimitedUntil = null;
+          this.lastSyncedAt = Date.now();
+          this.recordEndpoint(normalizedPath, res.status, latencyMs, null);
+          if (res.status === 204) return undefined as T;
+          const json = (await res.json()) as T;
+          if (cacheKey) {
+            const isRealtime =
+              normalizedPath.includes('/location') ||
+              normalizedPath.includes('/ship') ||
+              normalizedPath.includes('/online') ||
+              normalizedPath.includes('/fleet') ||
+              normalizedPath.includes('/system_kills') ||
+              normalizedPath.includes('/system_jumps') ||
+              normalizedPath.includes('/incursions') ||
+              normalizedPath.includes('/fw/');
+            const expiresHeader = res.headers.get('Expires');
+            const parsedExp = expiresHeader ? Date.parse(expiresHeader) : NaN;
+            const defaultTtl = isRealtime ? 15_000 : 10 * 60_000;
+            const ttlMs = Number.isFinite(parsedExp)
+              ? Math.max(defaultTtl, Math.min(15 * 60_000, parsedExp - Date.now()))
+              : defaultTtl;
+            this.getCache.set(cacheKey, { data: json, expiresAt: Date.now() + ttlMs });
+          }
+          return json;
         }
-      } else if (res.status === 401 && options.characterId && retryCount < 1) {
-        shouldRetry401 = true;
-      } else if (!res.ok) {
-        const errBody = await res.text();
-        this.lastError = `ESI ${res.status} on ${normalizedPath}: ${errBody.slice(0, 200)}`;
-        this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
-        throw new Error(this.lastError);
-      } else {
-        this.lastError = null;
-        this.rateLimitedUntil = null;
-        this.recordEndpoint(normalizedPath, res.status, latencyMs, null);
-        if (res.status === 204) return undefined as T;
-        return (await res.json()) as T;
+      } catch (err) {
+        if (err instanceof Error && !this.endpointHealth.has(normalizedPath.replace(/\/\d+(?=\/|$)/g, '/{id}'))) {
+          this.recordEndpoint(normalizedPath, null, Date.now() - startedAt, err.message);
+        }
+        throw err;
+      } finally {
+        this.releaseSlot();
       }
-    } catch (err) {
-      if (err instanceof Error && !this.endpointHealth.has(normalizedPath.replace(/\/\d+(?=\/|$)/g, '/{id}'))) {
-        this.recordEndpoint(normalizedPath, null, Date.now() - startedAt, err.message);
-      }
-      throw err;
-    } finally {
-      this.releaseSlot();
-    }
 
-    if (shouldRetry429) {
-      await sleep(retryWaitMs);
-      return this.request<T>(path, options, retryCount + 1);
-    }
-    if (shouldRetry401 && options.characterId) {
-      await this.authService.refreshAccessToken(options.characterId);
-      return this.request<T>(path, options, retryCount + 1);
-    }
-    throw new Error(this.lastError ?? 'ESI request failed');
+      if (shouldRetry429) {
+        await sleep(retryWaitMs);
+        return this.request<T>(path, options, retryCount + 1);
+      }
+      if (shouldRetry401 && options.characterId) {
+        await this.authService.refreshAccessToken(options.characterId);
+        return this.request<T>(path, options, retryCount + 1);
+      }
+      throw new Error(this.lastError ?? 'ESI request failed');
+    };
+
+    if (!cacheKey) return runFetch();
+    const promise = runFetch().finally(() => {
+      this.inFlightGets.delete(cacheKey);
+    });
+    this.inFlightGets.set(cacheKey, promise);
+    return promise;
   }
 
   async requestAllPages<T>(path: string, options: EsiRequestOptions = {}, retryCount = 0): Promise<T[]> {

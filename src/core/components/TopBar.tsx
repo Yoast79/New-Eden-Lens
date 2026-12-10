@@ -41,7 +41,11 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
       {/* Left: Brand Logo + Active Module Title */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
-          <NewEdenLensLogo size={18} />
+          <img
+            src={new URL('../../../resources/Logo Transparent.png', import.meta.url).href}
+            alt="New Eden Lens"
+            className="h-5 w-5 object-contain"
+          />
           <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-eve-accent">
             NEW EDEN LENS
           </span>
@@ -111,6 +115,9 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
                 Active: {esiStatus?.activeRequests ?? 0}
                 {esiStatus?.errorLimitRemain !== null && esiStatus?.errorLimitRemain !== undefined
                   ? ` • Limit: ${esiStatus.errorLimitRemain}`
+                  : ''}
+                {esiStatus?.lastSyncedAt
+                  ? ` • Synced: ${new Date(esiStatus.lastSyncedAt).toLocaleTimeString()}`
                   : ''}
               </span>
             </div>

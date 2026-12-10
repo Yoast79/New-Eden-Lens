@@ -28,12 +28,13 @@ export const MODULE_HELP: Record<string, ModuleHelpEntry> = {
   'intel-hub': {
     title: 'Intel',
     summary:
-      'Combined intelligence hub housing Local & D-Scan Intel, Live Chatlog Intel, Killboard Tracker, and Standings in one sidebar item.',
+      'Combined intelligence hub housing Local & D-Scan Intel, Live Chatlog Intel, Killboard Tracker, and Multibox Hit Detector in one sidebar item.',
     steps: [
       'Local & D-Scan Tab: Paste Local or D-Scan results to see ship classes, killboard danger, and personal/corp standings.',
-      'Live Chatlog Intel Tab: Monitor EVE chatlogs in real time for hostile system mentions and trigger map/audio alerts.',
-      'Killboard Tab: Track live zKillboard feeds with custom alert groups and global audio alerts.',
-      'Standings Tab: View and filter Player, Corporation, Alliance, NPC (Factions, Corporations, Agents), and In-App standings.'
+      'Live Chatlog Intel Tab: Monitor EVE chatlogs in real time for hostile system mentions and private conversation invites, and trigger map/audio alerts.',
+      'Killboard Tab: Track live zKillboard feeds with custom alert groups, global audio alerts, and per-entry or full clear buttons.',
+      'Hit Detector Tab: Monitor multiple EVE clients at once for incoming combat damage. Add your pilots, toggle each pilot ON or OFF for your current fleet, and click Start Detecting. When a pilot takes damage, their card flashes red and plays an optional alert sound; after 5 seconds without a hit, it reverts to Watching. Click any card or overlay tile to switch directly to that EVE client.',
+      'Live Previews & Smart Spotlight: Set each pilot preview to Off, Full, or Crop (click Set Area and drag over your Drone box or desired UI region). Up to 4 live previews run at ~24 FPS in the overlay - Pin up to 4 priority pilots, and enable Auto-Promote on Hit to automatically swap any non-previewed pilot taking damage into an unpinned preview slot. All other ON pilots appear as compact click-to-focus tiles.'
     ]
   },
   'local-intel': {

@@ -412,9 +412,9 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
     void pollLoc();
     void pollGamelogs();
     void pollEsiRewardsAndLp();
-    const locTimer = window.setInterval(() => void pollLoc(), 10_000);
+    const locTimer = window.setInterval(() => void pollLoc(), 20_000);
     const gamelogTimer = window.setInterval(() => void pollGamelogs(), 15_000);
-    const esiTimer = window.setInterval(() => void pollEsiRewardsAndLp(), 30_000);
+    const esiTimer = window.setInterval(() => void pollEsiRewardsAndLp(), 60_000);
     return () => {
       window.clearInterval(locTimer);
       window.clearInterval(gamelogTimer);
@@ -764,8 +764,9 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       );
     };
 
+    if (!running || trackerTab !== 'multibox') return;
     void pollMultibox();
-    const timer = window.setInterval(() => void pollMultibox(), 30_000);
+    const timer = window.setInterval(() => void pollMultibox(), 60_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -803,12 +804,16 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
   const overlayActionsRef = useRef({
     running,
     handleStart,
+    handleStopAndSave: () => {},
     parseAndAppraiseText,
     commitLootToTotals
   });
   overlayActionsRef.current = {
     running,
     handleStart,
+    handleStopAndSave: () => {
+      setNamePromptOpen(true);
+    },
     parseAndAppraiseText,
     commitLootToTotals
   };
@@ -839,6 +844,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
     const onAddRun = () => setRunsCount((r) => r + 1);
     const onSubRun = () => setRunsCount((r) => Math.max(0, r - 1));
     const onStartSession = () => overlayActionsRef.current.handleStart();
+    const onStopSession = () => overlayActionsRef.current.handleStopAndSave();
     const onSetActivity = (e: Event) => applyActivity((e as CustomEvent<string>).detail);
     const onPasteLoot = (e: Event) => void handleOverlayPasteLoot((e as CustomEvent<string>).detail || '');
 
@@ -846,6 +852,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       if (e.key === 'eveLens:farmingAddRunNonce') setRunsCount((r) => r + 1);
       if (e.key === 'eveLens:farmingSubRunNonce') setRunsCount((r) => Math.max(0, r - 1));
       if (e.key === 'eveLens:farmingStartNonce') overlayActionsRef.current.handleStart();
+      if (e.key === 'eveLens:farmingStopNonce') overlayActionsRef.current.handleStopAndSave();
       if (e.key === 'eveLens:farmingSetActivityNonce') {
         applyActivity(localStorage.getItem('eveLens:farmingSetActivity'));
       }
@@ -857,6 +864,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
     window.addEventListener('nel:farming-add-run', onAddRun);
     window.addEventListener('nel:farming-sub-run', onSubRun);
     window.addEventListener('nel:farming-start-session', onStartSession);
+    window.addEventListener('nel:farming-stop-session', onStopSession);
     window.addEventListener('nel:farming-set-activity', onSetActivity);
     window.addEventListener('nel:farming-paste-loot', onPasteLoot);
     window.addEventListener('storage', onStorage);
@@ -864,6 +872,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       window.removeEventListener('nel:farming-add-run', onAddRun);
       window.removeEventListener('nel:farming-sub-run', onSubRun);
       window.removeEventListener('nel:farming-start-session', onStartSession);
+      window.removeEventListener('nel:farming-stop-session', onStopSession);
       window.removeEventListener('nel:farming-set-activity', onSetActivity);
       window.removeEventListener('nel:farming-paste-loot', onPasteLoot);
       window.removeEventListener('storage', onStorage);

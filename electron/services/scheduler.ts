@@ -17,10 +17,10 @@ export class BackgroundScheduler {
   start(getMainWindow: () => BrowserWindow | null): void {
     this.lastClipboard = clipboard.readText();
 
-    // Sync character snapshots every 10 minutes
+    // Sync character snapshots every 15 minutes
     this.snapshotTimer = setInterval(() => {
       void this.syncAllCharacters();
-    }, 10 * 60 * 1000);
+    }, 15 * 60 * 1000);
 
     // Optional clipboard watcher polling every 750ms when enabled
     this.clipboardTimer = setInterval(() => {

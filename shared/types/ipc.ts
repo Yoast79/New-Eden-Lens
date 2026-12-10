@@ -394,6 +394,32 @@ export interface ElectronBridgeApi {
     clearMap: (mapId: number) => Promise<void>;
     fetchTheraTurnur: (originSystemId?: number | null) => Promise<TheraTurnurConnectionDto[]>;
   };
+  hitDetector: {
+    start: (dir?: string) => Promise<{ running: boolean }>;
+    stop: () => Promise<{ running: boolean }>;
+    getStatus: () => Promise<{
+      running: boolean;
+      hits: Record<
+        string,
+        { characterName: string; damage: number; attacker: string; quality: string; timestamp: number }
+      >;
+    }>;
+    focusClient: (characterName: string) => Promise<boolean>;
+    getSourceId: (characterName: string) => Promise<string | null>;
+    captureClient: (
+      characterName: string,
+      crop?: { x: number; y: number; w: number; h: number }
+    ) => Promise<string | null>;
+    onHit: (
+      handler: (evt: {
+        characterName: string;
+        damage: number;
+        attacker: string;
+        quality: string;
+        timestamp: number;
+      }) => void
+    ) => () => void;
+  };
   intelTracker: {
     start: () => Promise<void>;
     stop: () => Promise<void>;

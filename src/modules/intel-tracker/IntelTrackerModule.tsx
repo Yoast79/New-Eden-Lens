@@ -510,7 +510,13 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                               <span className="border border-eve-border bg-eve-bg px-1 py-0 text-[10px] text-eve-accent">
                                 {ev.channel}
                               </span>
-                              <span className="font-semibold text-eve-text">{ev.sender}</span>
+                              <span
+                                className={`font-semibold ${
+                                  ev.channel === 'Convo Invite' ? 'text-fuchsia-300' : 'text-cyan-300'
+                                }`}
+                              >
+                                {ev.sender}
+                              </span>
                               {ev.systemName && (
                                 <span className="border border-yellow-500/50 bg-yellow-500/15 px-1.5 py-0 text-[10px] font-semibold text-yellow-300">
                                   {ev.systemName}

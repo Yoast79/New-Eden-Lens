@@ -36,6 +36,7 @@ export interface EsiStatusSnapshot {
   rateLimitedUntil: number | null;
   activeRequests: number;
   lastError: string | null;
+  lastSyncedAt?: number | null;
   endpoints?: EsiEndpointHealth[];
 }
 

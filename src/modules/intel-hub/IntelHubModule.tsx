@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Award, Radio, Radar, Skull } from 'lucide-react';
+import { Award, Radio, Radar, ShieldAlert, Skull } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import { LocalIntelModule } from '@/modules/local-intel/LocalIntelModule';
 import { IntelTrackerModule } from '@/modules/intel-tracker/IntelTrackerModule';
 import { KillboardHubModule } from '@/modules/killboard/KillboardHubModule';
 import { StandingsModule } from '@/modules/standings/StandingsModule';
+import { HitDetectorTab } from './HitDetectorTab';
 
-type IntelTab = 'local' | 'chatlog' | 'killboard' | 'standings';
+type IntelTab = 'local' | 'chatlog' | 'killboard' | 'hits' | 'standings';
 
 export function IntelHubModule(props: ModuleProps) {
   const [tab, setTab] = useState<IntelTab>(() => {
     try {
       const saved = localStorage.getItem('eveLens:intelHubTab');
-      if (saved === 'local' || saved === 'chatlog' || saved === 'killboard' || saved === 'standings') {
+      if (saved === 'local' || saved === 'chatlog' || saved === 'killboard' || saved === 'hits' || saved === 'standings') {
         return saved;
       }
     } catch {
@@ -58,6 +59,10 @@ export function IntelHubModule(props: ModuleProps) {
           <Skull className="h-3.5 w-3.5" />
           Killboard
         </button>
+        <button type="button" onClick={() => setTab('hits')} className={tabClass(tab === 'hits')}>
+          <ShieldAlert className="h-3.5 w-3.5" />
+          Hit Detector
+        </button>
         <button type="button" onClick={() => setTab('standings')} className={tabClass(tab === 'standings')}>
           <Award className="h-3.5 w-3.5" />
           Standings
@@ -68,6 +73,7 @@ export function IntelHubModule(props: ModuleProps) {
         {tab === 'local' && <LocalIntelModule {...props} />}
         {tab === 'chatlog' && <IntelTrackerModule {...props} />}
         {tab === 'killboard' && <KillboardHubModule {...props} />}
+        {tab === 'hits' && <HitDetectorTab />}
         {tab === 'standings' && <StandingsModule {...props} />}
       </div>
     </div>

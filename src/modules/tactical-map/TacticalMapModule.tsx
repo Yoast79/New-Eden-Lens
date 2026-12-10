@@ -432,7 +432,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   useEffect(() => {
     void refreshMyLocation();
     if (!mapCharId) return;
-    const t = window.setInterval(() => void refreshMyLocation(), gpsFollow ? 8_000 : 20_000);
+    const t = window.setInterval(() => void refreshMyLocation(), gpsFollow ? 15_000 : 60_000);
     return () => window.clearInterval(t);
   }, [mapCharId, gpsFollow, refreshMyLocation]);
 
@@ -541,7 +541,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   useEffect(() => {
     void refreshFleet();
     if (!showFleetMembers || !mapCharId) return;
-    const t = window.setInterval(() => void refreshFleet(), 15_000);
+    const t = window.setInterval(() => void refreshFleet(), 30_000);
     return () => window.clearInterval(t);
   }, [showFleetMembers, mapCharId, refreshFleet]);
 

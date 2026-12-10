@@ -1,5 +1,13 @@
 import { Clock, Swords, Timer } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KILLBOARD_DISMISS_EVENT,
+  clearAllKillboardKills,
+  dismissSingleKillboardKill,
+  filterVisibleKills,
+  loadKillboardDismissed,
+  type KillboardDismissState
+} from '@/modules/killboard/killboardDismiss';
 import { renderHighlightedIntelMessage } from '../../utils/intelHighlight';
 import {
   BellRing,
@@ -12,6 +20,7 @@ import {
   Radio,
   RefreshCw,
   Settings,
+  ShieldAlert,
   Square,
   Trash2,
   X
@@ -37,6 +46,20 @@ import { FARMING_ACTIVITY_TYPES, type FarmingActivityType } from '@/modules/farm
 import { IncomeGraph } from '@/modules/farming-tracker/IncomeGraph';
 import { getGamelogsDir } from '@/core/utils/eveLogs';
 import {
+  AUTO_PROMOTE_KEY,
+  ClientPreviewCanvas,
+  DEFAULT_PREVIEW_CONFIG,
+  DISABLED_KEY,
+  loadAutoPromote,
+  loadDisabledIds,
+  loadPinnedIds,
+  loadPreviewConfigs,
+  MAX_LIVE_PREVIEWS,
+  PINNED_KEY,
+  PREVIEW_CFG_KEY,
+  type PreviewCropConfig
+} from '@/modules/intel-hub/HitDetectorTab';
+import {
   clearWhChain,
   loadWhChain,
   WH_CHAIN_EVENT,
@@ -44,12 +67,13 @@ import {
   type WhNode
 } from '@/modules/wormhole-mapper/whChainStore';
 
-type PopoutTab = 'local' | 'killboard' | 'chatlog' | 'wormhole' | 'farming' | 'mining' | 'timer';
+type PopoutTab = 'local' | 'killboard' | 'chatlog' | 'hits' | 'wormhole' | 'farming' | 'mining' | 'timer';
 
 const NAV_ITEMS: Array<{ id: PopoutTab; label: string; icon: typeof Radar }> = [
   { id: 'local', label: 'Scan', icon: Radar },
   { id: 'killboard', label: 'Kills', icon: Crosshair },
   { id: 'chatlog', label: 'Alert', icon: Radio },
+  { id: 'hits', label: 'Hits', icon: ShieldAlert },
   { id: 'wormhole', label: 'WH', icon: Orbit },
   { id: 'farming', label: 'Farm', icon: Swords },
   { id: 'mining', label: 'Mine', icon: Pickaxe },
@@ -66,6 +90,38 @@ export function PopoutOverlay() {
     () => localStorage.getItem('eveLens:overlayShowReset') === 'true'
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [previewByChar, setPreviewByChar] = useState<Record<number, PreviewCropConfig>>(() =>
+    loadPreviewConfigs()
+  );
+  const [pinnedIds, setPinnedIds] = useState<number[]>(() => loadPinnedIds());
+  const [autoPromote, setAutoPromote] = useState<boolean>(() => loadAutoPromote());
+  const [disabledIds, setDisabledIds] = useState<number[]>(() => loadDisabledIds());
+  const [promotedIds, setPromotedIds] = useState<number[]>([]);
+
+  useEffect(() => {
+    const syncPreview = () => setPreviewByChar(loadPreviewConfigs());
+    const syncPinned = () => setPinnedIds(loadPinnedIds());
+    const syncAutoPromote = () => setAutoPromote(loadAutoPromote());
+    const syncDisabled = () => setDisabledIds(loadDisabledIds());
+    const onStoragePreview = (e: StorageEvent) => {
+      if (e.key === PREVIEW_CFG_KEY) syncPreview();
+      if (e.key === PINNED_KEY) syncPinned();
+      if (e.key === AUTO_PROMOTE_KEY) syncAutoPromote();
+      if (e.key === DISABLED_KEY) syncDisabled();
+    };
+    window.addEventListener('nel:hit-detector-preview', syncPreview);
+    window.addEventListener('nel:hit-detector-pinned', syncPinned);
+    window.addEventListener('nel:hit-detector-autopromote', syncAutoPromote);
+    window.addEventListener('nel:hit-detector-disabled', syncDisabled);
+    window.addEventListener('storage', onStoragePreview);
+    return () => {
+      window.removeEventListener('nel:hit-detector-preview', syncPreview);
+      window.removeEventListener('nel:hit-detector-pinned', syncPinned);
+      window.removeEventListener('nel:hit-detector-autopromote', syncAutoPromote);
+      window.removeEventListener('nel:hit-detector-disabled', syncDisabled);
+      window.removeEventListener('storage', onStoragePreview);
+    };
+  }, []);
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -93,6 +149,19 @@ export function PopoutOverlay() {
   const activeTabRef = useRef<PopoutTab>('local');
   const [unreadKills, setUnreadKills] = useState(false);
   const [unreadAlerts, setUnreadAlerts] = useState(false);
+  const [unreadHits, setUnreadHits] = useState(false);
+  const [unreadTimer, setUnreadTimer] = useState(false);
+  const [farmingActive, setFarmingActive] = useState(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:farmingLive');
+      return raw ? Boolean((JSON.parse(raw) as { running?: boolean }).running) : false;
+    } catch {
+      return false;
+    }
+  });
+  const [miningActive, setMiningActive] = useState(false);
+  const [hitsActive, setHitsActive] = useState(false);
+  const [timerActive, setTimerActive] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(true);
   const [attachToEve, setAttachToEve] = useState(true);
@@ -103,7 +172,55 @@ export function PopoutOverlay() {
     activeTabRef.current = activeTab;
     if (activeTab === 'killboard') setUnreadKills(false);
     if (activeTab === 'chatlog') setUnreadAlerts(false);
+    if (activeTab === 'hits') setUnreadHits(false);
+    if (activeTab === 'timer') setUnreadTimer(false);
   }, [activeTab]);
+
+  useEffect(() => {
+    const syncFarm = () => {
+      try {
+        const raw = localStorage.getItem('eveLens:farmingLive');
+        setFarmingActive(raw ? Boolean((JSON.parse(raw) as { running?: boolean }).running) : false);
+      } catch {
+        setFarmingActive(false);
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'eveLens:farmingLive') syncFarm();
+    };
+    const onTimerState = (e: Event) => setTimerActive(Boolean((e as CustomEvent<boolean>).detail));
+    const onTimerAlert = () => {
+      if (activeTabRef.current !== 'timer') setUnreadTimer(true);
+    };
+    window.addEventListener('nel:farming-live', syncFarm);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('nel:overlay-timer-state', onTimerState);
+    window.addEventListener('nel:overlay-timer-alert', onTimerAlert);
+
+    const pollMining = () => {
+      void window.eveLens.mining
+        .getLiveStatus()
+        .then((s) => setMiningActive(Boolean(s?.running)))
+        .catch(() => {});
+      void window.eveLens.hitDetector
+        .getStatus()
+        .then((s) => setHitsActive(Boolean(s?.running)))
+        .catch(() => {});
+    };
+    const unsubHit = window.eveLens.hitDetector.onHit(() => {
+      if (activeTabRef.current !== 'hits') setUnreadHits(true);
+    });
+    pollMining();
+    const mTimer = window.setInterval(pollMining, 2000);
+    return () => {
+      unsubHit();
+      window.removeEventListener('nel:farming-live', syncFarm);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('nel:overlay-timer-state', onTimerState);
+      window.removeEventListener('nel:overlay-timer-alert', onTimerAlert);
+      window.clearInterval(mTimer);
+    };
+  }, []);
 
   useEffect(() => {
     const unsubKill = window.eveLens.killboard.onNewKill(() => {
@@ -146,9 +263,13 @@ export function PopoutOverlay() {
           ? 'Live Alerts'
           : activeTab === 'wormhole'
             ? 'Wormhole Mapper'
-            : activeTab === 'farming'
+            : activeTab === 'hits'
+              ? 'Hit Detector'
+              : activeTab === 'farming'
               ? 'Farming Session'
-              : 'Stopwatch & Timer';
+              : activeTab === 'mining'
+                ? 'Mining Tracker'
+                : 'Stopwatch & Timer';
 
   return (
     <div
@@ -282,23 +403,36 @@ export function PopoutOverlay() {
             const active = activeTab === item.id;
             const hasUnread =
               (item.id === 'killboard' && unreadKills) ||
-              (item.id === 'chatlog' && unreadAlerts);
+              (item.id === 'chatlog' && unreadAlerts) ||
+              (item.id === 'hits' && unreadHits) ||
+              (item.id === 'timer' && unreadTimer);
+            const isRunning =
+              (item.id === 'farming' && farmingActive) ||
+              (item.id === 'mining' && miningActive) ||
+              (item.id === 'hits' && hitsActive) ||
+              (item.id === 'timer' && timerActive);
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 title={item.label}
-                className={`relative flex w-9 flex-col items-center gap-0.5 border py-1.5 text-[9px] uppercase ${
+                className={`relative flex w-9 flex-col items-center gap-0.5 border py-1 text-[8px] uppercase ${
                   active
                     ? 'border-eve-accent/60 bg-eve-accent-muted text-eve-accent'
                     : 'border-transparent text-eve-muted hover:text-eve-text'
                 }`}
               >
                 {hasUnread && (
-                  <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-eve-danger" />
+                  <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e]" />
                 )}
-                <Icon className="h-3.5 w-3.5" />
+                <Icon
+                  className={`h-3.5 w-3.5 ${
+                    isRunning
+                      ? 'animate-pulse text-emerald-400 drop-shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                      : ''
+                  }`}
+                />
                 <span>{item.label}</span>
               </button>
             );
@@ -314,6 +448,9 @@ export function PopoutOverlay() {
           </div>
           <div className={activeTab === 'chatlog' ? 'h-full' : 'hidden'}>
             <CompactChatlog />
+          </div>
+          <div className={activeTab === 'hits' ? 'h-full' : 'hidden'}>
+            <CompactHitDetector />
           </div>
           <div className={activeTab === 'wormhole' ? 'h-full' : 'hidden'}>
             <CompactWormhole activeCharacterId={activeCharacterId} />
@@ -332,7 +469,6 @@ export function PopoutOverlay() {
     </div>
   );
 }
-
 function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | null }) {
   const [mode, setMode] = useState<'dscan' | 'local'>('dscan');
   const [dscanGroups, setDscanGroups] = useState<DScanGroupSummary[]>([]);
@@ -635,6 +771,27 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
 function CompactKillboard() {
   const [overlayGroups, setOverlayGroups] = useState<KillTrackerGroupDto[]>([]);
   const [kills, setKills] = useState<KillmailRow[]>([]);
+  const [dismissedState, setDismissedState] = useState<KillboardDismissState>(() =>
+    loadKillboardDismissed()
+  );
+
+  useEffect(() => {
+    const sync = () => setDismissedState(loadKillboardDismissed());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'eveLens:killboardDismissed') sync();
+    };
+    window.addEventListener(KILLBOARD_DISMISS_EVENT, sync);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(KILLBOARD_DISMISS_EVENT, sync);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  const visibleKills = useMemo(
+    () => filterVisibleKills(kills, dismissedState),
+    [kills, dismissedState]
+  );
 
   const loadPopoutData = useCallback(async () => {
     const groups = await window.eveLens.killboard.listGroups();
@@ -708,10 +865,21 @@ function CompactKillboard() {
             </div>
           )}
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1 text-[9px] font-semibold uppercase text-eve-success">
-          <span className="h-1.5 w-1.5 rounded-full bg-eve-success animate-pulse" />
-          Live
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          {visibleKills.length > 0 && (
+            <button
+              type="button"
+              onClick={() => clearAllKillboardKills()}
+              className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[9px] font-semibold text-eve-muted hover:border-eve-danger/60 hover:text-eve-danger"
+            >
+              Clear
+            </button>
+          )}
+          <span className="inline-flex shrink-0 items-center gap-1 text-[9px] font-semibold uppercase text-eve-success">
+            <span className="h-1.5 w-1.5 rounded-full bg-eve-success animate-pulse" />
+            Live
+          </span>
+        </div>
       </div>
 
       <div className="flex-1 space-y-1 overflow-y-auto p-2">
@@ -719,19 +887,18 @@ function CompactKillboard() {
           <div className="p-4 text-center text-[11px] text-eve-muted">
             In the main Kill Tracker, check <strong>Show in Overlay</strong> on any Tracker Group.
           </div>
-        ) : kills.length === 0 ? (
+        ) : visibleKills.length === 0 ? (
           <div className="p-4 text-center text-[11px] text-eve-muted">
             Waiting for kills matching selected overlay trackers...
           </div>
         ) : (
-          kills.map((k) => (
-            <button
+          visibleKills.map((k) => (
+            <div
               key={k.killmailId}
-              type="button"
               onClick={() =>
                 void window.eveLens.app.openExternal(`https://zkillboard.com/kill/${k.killmailId}/`)
               }
-              className="flex w-full items-center justify-between gap-2 border border-eve-border bg-eve-panel/60 px-2 py-1 text-left hover:border-eve-accent/60"
+              className="flex w-full cursor-pointer items-center justify-between gap-2 border border-eve-border bg-eve-panel/60 px-2 py-1 text-left hover:border-eve-accent/60"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <EveIcon path={`types/${k.victimShipTypeId}/icon?size=64`} size={20} alt={k.victimShipName} />
@@ -752,22 +919,34 @@ function CompactKillboard() {
                   </div>
                 </div>
               </div>
-              <div className="shrink-0 text-right">
-                <div className="num-mono font-semibold text-eve-accent">
-                  {formatIsk(k.totalValue, true)}
+              <div className="flex shrink-0 items-center gap-2 text-right">
+                <div>
+                  <div className="num-mono font-semibold text-eve-accent">
+                    {formatIsk(k.totalValue, true)}
+                  </div>
+                  <div className="num-mono text-[9px] text-eve-muted">
+                    {new Date(k.killmailTime).toLocaleTimeString()}
+                  </div>
                 </div>
-                <div className="num-mono text-[9px] text-eve-muted">
-                  {new Date(k.killmailTime).toLocaleTimeString()}
-                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    dismissSingleKillboardKill(k.killmailId);
+                  }}
+                  title="Clear this kill"
+                  className="px-1 text-xs font-bold text-eve-muted hover:text-eve-danger"
+                >
+                  ×
+                </button>
               </div>
-            </button>
+            </div>
           ))
         )}
       </div>
     </div>
   );
 }
-
 function CompactChatlog() {
   const [events, setEvents] = useState<IntelTrackerAlertEvent[]>([]);
   const [volumePct, setVolumePct] = useState(70);
@@ -859,7 +1038,13 @@ function CompactChatlog() {
                 </div>
               </div>
               <div className="break-words whitespace-normal text-eve-text">
-                <span className="text-eve-muted">{ev.sender}: </span>
+                <span
+                  className={`font-semibold ${
+                    ev.channel === 'Convo Invite' ? 'text-fuchsia-300' : 'text-cyan-300'
+                  }`}
+                >
+                  {ev.sender}:{' '}
+                </span>
                 {renderHighlightedIntelMessage(ev.message, ev.systemName, ev.jumpsAway, ev.matchedWatches, ev.detectedSystems)}
               </div>
             </div>
@@ -869,7 +1054,6 @@ function CompactChatlog() {
     </div>
   );
 }
-
 function CompactWormhole({ activeCharacterId: _activeCharacterId }: { activeCharacterId: number | null }) {
   const [chain, setChain] = useState<WhChainState>(() => loadWhChain());
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -1084,7 +1268,65 @@ function CompactMining() {
             type="button"
             onClick={async () => {
               if (liveMining?.running) {
-                await window.eveLens.mining.stopLogWatcher();
+                const st = await window.eveLens.mining.stopLogWatcher();
+                const endedAt = Date.now();
+                const startedAt = st.startedAt ?? endedAt - elapsedSec * 1000;
+                const durationSec = Math.max(1, Math.round((endedAt - startedAt) / 1000));
+                const mbSlots = (() => {
+                  try {
+                    const raw = localStorage.getItem('eveLens:miningMultibox');
+                    if (!raw) return [];
+                    const parsed = JSON.parse(raw) as { enabled?: boolean; slots?: Array<number | null> };
+                    if (!parsed.enabled || !Array.isArray(parsed.slots)) return [];
+                    return parsed.slots.filter((id): id is number => typeof id === 'number');
+                  } catch {
+                    return [];
+                  }
+                })();
+                const multiboxPilots =
+                  mbSlots.length > 0
+                    ? mbSlots.map((id) => {
+                        const c = characters.find((ch) => ch.characterId === id);
+                        const cname = c?.characterName ?? `Pilot #${id}`;
+                        const cs = st.byCharacter?.[cname];
+                        return {
+                          characterId: id,
+                          characterName: cname,
+                          shipName: 'Mining Ship',
+                          boostName: 'No Boost',
+                          totalUnits: cs?.totalUnits ?? 0,
+                          totalVolumeM3: cs?.totalVolumeM3 ?? 0,
+                          totalRawIsk: cs?.totalRawIsk ?? 0,
+                          totalCompressedIsk: cs?.totalCompressedIsk ?? 0,
+                          ores: cs?.ores ?? []
+                        };
+                      })
+                    : undefined;
+                const entry = {
+                  id: `${endedAt}-${Math.random().toString(36).slice(2, 7)}`,
+                  name: `Mining Session (${new Date(endedAt).toLocaleTimeString()})`,
+                  description: 'Saved from Overlay',
+                  shipName: multiboxPilots ? 'Multibox' : 'Mining Ship',
+                  hubName: 'Jita',
+                  startedAt,
+                  endedAt,
+                  durationSec,
+                  totalUnits: st.totalUnits,
+                  totalVolumeM3: st.totalVolumeM3,
+                  totalRawIsk: st.totalRawIsk,
+                  totalCompressedIsk: st.totalCompressedIsk,
+                  oresSummary: st.ores
+                    .map((o: { typeName: string; volumeM3: number }) => `${o.typeName}: ${o.volumeM3.toLocaleString()} m³`)
+                    .join(', '),
+                  ores: st.ores,
+                  multiboxPilots
+                };
+                try {
+                  const prev = JSON.parse(localStorage.getItem('eveLens:miningSessions') || '[]') as unknown[];
+                  localStorage.setItem('eveLens:miningSessions', JSON.stringify([entry, ...prev].slice(0, 50)));
+                } catch {
+                  localStorage.setItem('eveLens:miningSessions', JSON.stringify([entry]));
+                }
                 setLiveMining(await window.eveLens.mining.clearLive());
               } else {
                 await window.eveLens.mining.clearLive();
@@ -1145,7 +1387,6 @@ function CompactMining() {
     </div>
   );
 }
-
 function CompactFarming() {
   const { characters } = useAccounts();
   const [multiboxCharId, setMultiboxCharId] = useState<number | ''>('');
@@ -1251,9 +1492,10 @@ function CompactFarming() {
       : v >= 1_000_000
         ? `${(v / 1_000_000).toFixed(2)} M`
         : `${Math.round(v).toLocaleString()}`;
-  const h = Math.floor(live.elapsedSec / 3600);
-  const m = Math.floor((live.elapsedSec % 3600) / 60);
-  const s = live.elapsedSec % 60;
+  const safeElapsed = Number.isFinite(live.elapsedSec) ? live.elapsedSec : 0;
+  const h = Math.floor(safeElapsed / 3600);
+  const m = Math.floor((safeElapsed % 3600) / 60);
+  const s = safeElapsed % 60;
   const dur = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 
   const dispatchPasteLoot = (text: string) => {
@@ -1324,14 +1566,19 @@ function CompactFarming() {
                   JSON.stringify({
                     running: true,
                     startedAt: Date.now(),
+                    elapsedSec: 0,
                     activityType: live.activityType ?? 'Combat Sites',
-                    totalIsk: 0,
+                    netIsk: 0,
                     bountyIsk: 0,
-                    lootIsk: 0,
+                    missionRewardIsk: 0,
                     lpEarned: 0,
                     iskPerHour: 0,
-                    runsCompleted: 0,
-                    points: []
+                    runsCount: 0,
+                    highestHitDealt: 0,
+                    highestHitReceived: 0,
+                    shipsKilled: 0,
+                    totalJumps: 0,
+                    history: []
                   })
                 );
                 window.dispatchEvent(new Event('nel:farming-live'));
@@ -1344,15 +1591,29 @@ function CompactFarming() {
               Start Session
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={() => void handlePasteLootClick()}
-              title="Paste loot from clipboard and add to totals"
-              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
-            >
-              <ClipboardPaste className="h-2.5 w-2.5" />
-              {pasteNotice ?? 'Paste Loot'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void handlePasteLootClick()}
+                title="Paste loot from clipboard and add to totals"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+              >
+                <ClipboardPaste className="h-2.5 w-2.5 shrink-0" />
+                {pasteNotice ?? 'Paste Loot'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem('eveLens:farmingStopNonce', String(Date.now()));
+                  window.dispatchEvent(new Event('nel:farming-stop-session'));
+                }}
+                title="Stop and save farming session"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap border border-rose-500/60 bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/25"
+              >
+                <Square className="h-2.5 w-2.5 shrink-0" />
+                Stop
+              </button>
+            </>
           )}
           <span className="num-mono font-bold text-eve-text">{dur}</span>
         </div>
@@ -1459,7 +1720,6 @@ function CompactFarming() {
     </div>
   );
 }
-
 function CompactTimer() {
   const [mode, setMode] = useState<'stopwatch' | 'countdown'>('stopwatch');
   const [running, setRunning] = useState(false);
@@ -1485,6 +1745,10 @@ function CompactTimer() {
   }, [alarmRinging, soundId, volumePct]);
 
   useEffect(() => {
+    window.dispatchEvent(new CustomEvent('nel:overlay-timer-state', { detail: running }));
+  }, [running]);
+
+  useEffect(() => {
     if (!running) return;
     const t = window.setInterval(() => {
       setSeconds((prev) => {
@@ -1492,6 +1756,7 @@ function CompactTimer() {
           if (prev <= 1) {
             setRunning(false);
             setAlarmRinging(true);
+            window.dispatchEvent(new Event('nel:overlay-timer-alert'));
             return 0;
           }
           return prev - 1;
@@ -1648,6 +1913,261 @@ function CompactTimer() {
           Test
         </button>
       </div>
+    </div>
+  );
+}
+
+
+
+function CompactHitDetector() {
+  const { characters } = useAccounts();
+  const [selectedIds, setSelectedIds] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:hitDetectorSlots');
+      return raw ? (JSON.parse(raw) as number[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [running, setRunning] = useState(false);
+  const [hitsByChar, setHitsByChar] = useState<
+    Record<string, { characterName: string; damage: number; attacker: string; quality: string; timestamp: number }>
+  >({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [previewByChar, setPreviewByChar] = useState<Record<number, PreviewCropConfig>>(() =>
+    loadPreviewConfigs()
+  );
+  const [pinnedIds, setPinnedIds] = useState<number[]>(() => loadPinnedIds());
+  const [autoPromote, setAutoPromote] = useState<boolean>(() => loadAutoPromote());
+  const [disabledIds, setDisabledIds] = useState<number[]>(() => loadDisabledIds());
+  const [promotedIds, setPromotedIds] = useState<number[]>([]);
+
+  useEffect(() => {
+    const syncPreview = () => setPreviewByChar(loadPreviewConfigs());
+    const syncPinned = () => setPinnedIds(loadPinnedIds());
+    const syncAutoPromote = () => setAutoPromote(loadAutoPromote());
+    const syncDisabled = () => setDisabledIds(loadDisabledIds());
+    const onStoragePreview = (e: StorageEvent) => {
+      if (e.key === PREVIEW_CFG_KEY) syncPreview();
+      if (e.key === PINNED_KEY) syncPinned();
+      if (e.key === AUTO_PROMOTE_KEY) syncAutoPromote();
+      if (e.key === DISABLED_KEY) syncDisabled();
+    };
+    window.addEventListener('nel:hit-detector-preview', syncPreview);
+    window.addEventListener('nel:hit-detector-pinned', syncPinned);
+    window.addEventListener('nel:hit-detector-autopromote', syncAutoPromote);
+    window.addEventListener('nel:hit-detector-disabled', syncDisabled);
+    window.addEventListener('storage', onStoragePreview);
+    return () => {
+      window.removeEventListener('nel:hit-detector-preview', syncPreview);
+      window.removeEventListener('nel:hit-detector-pinned', syncPinned);
+      window.removeEventListener('nel:hit-detector-autopromote', syncAutoPromote);
+      window.removeEventListener('nel:hit-detector-disabled', syncDisabled);
+      window.removeEventListener('storage', onStoragePreview);
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncSlots = () => {
+      try {
+        const raw = localStorage.getItem('eveLens:hitDetectorSlots');
+        setSelectedIds(raw ? (JSON.parse(raw) as number[]) : []);
+      } catch {
+        setSelectedIds([]);
+      }
+    };
+    const syncRunning = (e: Event) => {
+      setRunning((e as CustomEvent<boolean>).detail);
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'eveLens:hitDetectorSlots') syncSlots();
+      if (e.key === 'eveLens:hitDetectorRunning' && e.newValue !== null) {
+        setRunning(e.newValue === 'true');
+      }
+    };
+    window.addEventListener('nel:hit-detector-slots', syncSlots);
+    window.addEventListener('nel:hit-detector-running', syncRunning);
+    window.addEventListener('storage', onStorage);
+    void window.eveLens.hitDetector.getStatus().then((st) => {
+      setRunning(st.running);
+      setHitsByChar(st.hits ?? {});
+    });
+    const unsub = window.eveLens.hitDetector.onHit((evt) => {
+      setHitsByChar((prev) => ({ ...prev, [evt.characterName.toLowerCase()]: evt }));
+      const hitChar = characters.find(
+        (c) => c.characterName.toLowerCase() === evt.characterName.toLowerCase()
+      );
+      if (hitChar) {
+        setPromotedIds((prev) => [hitChar.characterId, ...prev.filter((id) => id !== hitChar.characterId)]);
+      }
+    });
+    const t = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => {
+      window.removeEventListener('nel:hit-detector-slots', syncSlots);
+      window.removeEventListener('nel:hit-detector-running', syncRunning);
+      window.removeEventListener('storage', onStorage);
+      unsub();
+      window.clearInterval(t);
+    };
+  }, []);
+
+  const selectedChars = selectedIds
+    .filter((id) => !disabledIds.includes(id))
+    .map((id) => characters.find((c) => c.characterId === id))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+  const hasPreviewEnabled = (charId: number) =>
+    (previewByChar[charId] ?? DEFAULT_PREVIEW_CONFIG).mode !== 'off';
+
+  const livePreviewChars: typeof selectedChars = [];
+  for (const c of selectedChars) {
+    if (livePreviewChars.length >= MAX_LIVE_PREVIEWS) break;
+    if (pinnedIds.includes(c.characterId) && hasPreviewEnabled(c.characterId)) {
+      livePreviewChars.push(c);
+    }
+  }
+  if (autoPromote) {
+    for (const id of promotedIds) {
+      if (livePreviewChars.length >= MAX_LIVE_PREVIEWS) break;
+      const c = selectedChars.find((sc) => sc.characterId === id);
+      if (c && hasPreviewEnabled(c.characterId) && !livePreviewChars.some((lc) => lc.characterId === id)) {
+        livePreviewChars.push(c);
+      }
+    }
+  }
+  for (const c of selectedChars) {
+    if (livePreviewChars.length >= MAX_LIVE_PREVIEWS) break;
+    if (hasPreviewEnabled(c.characterId) && !livePreviewChars.some((lc) => lc.characterId === c.characterId)) {
+      livePreviewChars.push(c);
+    }
+  }
+
+  const compactTileChars = selectedChars.filter(
+    (c) => !livePreviewChars.some((lc) => lc.characterId === c.characterId)
+  );
+
+  return (
+    <div className="flex h-full flex-col gap-2 overflow-y-auto p-2.5 text-xs">
+      <div className="flex shrink-0 items-center justify-between border border-eve-border bg-eve-panel px-2.5 py-1.5">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-accent">
+          {selectedChars.length} Pilot{selectedChars.length === 1 ? '' : 's'} Monitored
+        </span>
+        <button
+          type="button"
+          onClick={async () => {
+            const res = running
+              ? await window.eveLens.hitDetector.stop()
+              : await window.eveLens.hitDetector.start(getGamelogsDir());
+            setRunning(res.running);
+            localStorage.setItem('eveLens:hitDetectorRunning', String(res.running));
+            window.dispatchEvent(new CustomEvent('nel:hit-detector-running', { detail: res.running }));
+          }}
+          className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[10px] font-semibold ${
+            running
+              ? 'border-rose-500/60 bg-rose-500/15 text-rose-300'
+              : 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+          }`}
+        >
+          {running ? <Square className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
+          {running ? 'Stop' : 'Start Detecting'}
+        </button>
+      </div>
+
+      {selectedChars.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center p-4 text-center text-[11px] text-eve-muted">
+          Add characters in Intel → Hit Detector to monitor them here.
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
+          {livePreviewChars.length > 0 && (
+            <div
+              className={`grid min-h-0 flex-1 gap-1.5 ${
+                livePreviewChars.length === 1
+                  ? 'grid-cols-1 grid-rows-1'
+                  : livePreviewChars.length === 2
+                    ? 'grid-cols-2 grid-rows-1'
+                    : 'grid-cols-2 grid-rows-2'
+              }`}
+            >
+              {livePreviewChars.map((c) => {
+                const hit = hitsByChar[c.characterName.toLowerCase()];
+                const isFlashing = Boolean(hit && nowMs - hit.timestamp < 5000);
+                return (
+                  <button
+                    key={c.characterId}
+                    type="button"
+                    onClick={() => void window.eveLens.hitDetector.focusClient(c.characterName)}
+                    title={`Click to switch to EVE - ${c.characterName}`}
+                    className={`flex min-h-0 flex-col border p-1.5 text-left transition-all ${
+                      isFlashing
+                        ? 'animate-pulse border-rose-500 bg-rose-500/30 shadow-[0_0_12px_rgba(244,63,94,0.7)]'
+                        : 'border-eve-border bg-eve-panel hover:border-eve-accent'
+                    }`}
+                  >
+                    <div className="flex shrink-0 items-center gap-2">
+                      <EveIcon
+                        path={`characters/${c.characterId}/portrait?size=64`}
+                        size={24}
+                        alt={c.characterName}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[11px] font-semibold text-eve-text">
+                          {c.characterName}
+                        </div>
+                        <div className="truncate text-[9px] text-rose-300">
+                          {isFlashing && hit ? `-${hit.damage} (${hit.attacker})` : running ? 'Watching...' : 'Idle'}
+                        </div>
+                      </div>
+                    </div>
+                    <ClientPreviewCanvas
+                      characterName={c.characterName}
+                      config={previewByChar[c.characterId] ?? DEFAULT_PREVIEW_CONFIG}
+                      enabled={running}
+                      fillHeight
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {compactTileChars.length > 0 && (
+            <div className="grid shrink-0 grid-cols-3 gap-1">
+              {compactTileChars.map((c) => {
+                const hit = hitsByChar[c.characterName.toLowerCase()];
+                const isFlashing = Boolean(hit && nowMs - hit.timestamp < 5000);
+                return (
+                  <button
+                    key={c.characterId}
+                    type="button"
+                    onClick={() => void window.eveLens.hitDetector.focusClient(c.characterName)}
+                    title={`Click to switch to EVE - ${c.characterName}`}
+                    className={`flex items-center gap-1.5 border px-1.5 py-1 text-left transition-all ${
+                      isFlashing
+                        ? 'animate-pulse border-rose-500 bg-rose-500/30 shadow-[0_0_10px_rgba(244,63,94,0.7)]'
+                        : 'border-eve-border bg-eve-panel hover:border-eve-accent'
+                    }`}
+                  >
+                    <EveIcon
+                      path={`characters/${c.characterId}/portrait?size=64`}
+                      size={18}
+                      alt={c.characterName}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[10px] font-semibold text-eve-text">
+                        {c.characterName}
+                      </div>
+                      {isFlashing && hit && (
+                        <div className="truncate text-[8px] text-rose-300">-{hit.damage}</div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -378,7 +378,21 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
 
   useEffect(() => {
     void window.eveLens.mining.getLiveStatus().then(setLiveMining);
-    return window.eveLens.mining.onLiveUpdate(setLiveMining);
+    const unsub = window.eveLens.mining.onLiveUpdate(setLiveMining);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'eveLens:miningSessions') {
+        try {
+          setMiningSessions(JSON.parse(e.newValue || '[]'));
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      unsub();
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   useEffect(() => {
@@ -560,10 +574,10 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
             type="button"
             disabled={loading || !activeCharacterId}
             onClick={() => void sync()}
-            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 font-semibold text-eve-accent disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Sync Ledger
+            Sync Mining
           </button>
         </div>
       </div>

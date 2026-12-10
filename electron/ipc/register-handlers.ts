@@ -1,4 +1,4 @@
-import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell } from 'electron';
+import { BrowserWindow, Notification, app, clipboard, desktopCapturer, dialog, ipcMain, shell } from 'electron';
 import { errorLogger } from '../services/error-logger';
 import type { SdeImportProgress } from '@shared/types/esi';
 import type { AppSettings, EsiRequestOptions } from '@shared/types/ipc';
@@ -21,6 +21,7 @@ import type { KillboardService } from '../services/killboard-service';
 import type { MarketService } from '../services/market-service';
 import type { NavigationService } from '../services/navigation-service';
 import type { IntelTrackerService } from '../services/intel-tracker-service';
+import type { HitDetectorService } from '../services/hit-detector-service';
 import type { SkillPlannerService } from '../services/skill-planner-service';
 import type { StructureService } from '../services/structure-service';
 import type { MiningService } from '../services/mining-service';
@@ -52,6 +53,7 @@ export interface IpcDependencies {
   analyticsService: AnalyticsService;
   wormholeService: WormholeService;
   intelTrackerService: IntelTrackerService;
+  hitDetectorService: HitDetectorService;
   structureService: StructureService;
   fleetService: FleetService;
   assetsService: AssetsService;
@@ -642,6 +644,75 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('intelTracker:stop', () => {
     deps.intelTrackerService.stop();
   });
+  ipcMain.handle('hitDetector:start', (_e, dir?: string) => deps.hitDetectorService.start(dir));
+  ipcMain.handle('hitDetector:stop', () => deps.hitDetectorService.stop());
+  ipcMain.handle('hitDetector:getStatus', () => deps.hitDetectorService.getStatus());
+  ipcMain.handle('hitDetector:focusClient', (_e, characterName: string) =>
+    deps.hitDetectorService.focusEveClient(characterName)
+  );
+  let cachedSourceIds: { at: number; list: { id: string; name: string }[] } | null = null;
+  ipcMain.handle('hitDetector:getSourceId', async (_e, characterName: string) => {
+    try {
+      const now = Date.now();
+      if (!cachedSourceIds || now - cachedSourceIds.at > 2000) {
+        const list = await desktopCapturer.getSources({
+          types: ['window'],
+          thumbnailSize: { width: 1, height: 1 }
+        });
+        cachedSourceIds = { at: now, list: list.map((s) => ({ id: s.id, name: s.name })) };
+      }
+      const lower = characterName.toLowerCase();
+      const match =
+        cachedSourceIds.list.find((s) => s.name.toLowerCase() === `eve - ${lower}`) ??
+        cachedSourceIds.list.find(
+          (s) => s.name.toLowerCase().startsWith('eve - ') && s.name.toLowerCase().includes(lower)
+        );
+      return match?.id ?? null;
+    } catch {
+      return null;
+    }
+  });
+  let cachedSources: { at: number; list: Electron.DesktopCapturerSource[] } | null = null;
+  ipcMain.handle(
+    'hitDetector:captureClient',
+    async (
+      _e,
+      characterName: string,
+      crop?: { x: number; y: number; w: number; h: number }
+    ) => {
+      try {
+        const now = Date.now();
+        if (!cachedSources || now - cachedSources.at > 350) {
+          const list = await desktopCapturer.getSources({
+            types: ['window'],
+            thumbnailSize: { width: 2560, height: 1080 }
+          });
+          cachedSources = { at: now, list };
+        }
+        const lower = characterName.toLowerCase();
+        const match =
+          cachedSources.list.find((s) => s.name.toLowerCase() === `eve - ${lower}`) ??
+          cachedSources.list.find(
+            (s) => s.name.toLowerCase().startsWith('eve - ') && s.name.toLowerCase().includes(lower)
+          );
+        if (!match) return null;
+        let img = match.thumbnail;
+        if (crop) {
+          const size = img.getSize();
+          if (size.width > 0 && size.height > 0) {
+            const x = Math.max(0, Math.min(size.width - 1, Math.round((crop.x / 100) * size.width)));
+            const y = Math.max(0, Math.min(size.height - 1, Math.round((crop.y / 100) * size.height)));
+            const width = Math.max(10, Math.min(size.width - x, Math.round((crop.w / 100) * size.width)));
+            const height = Math.max(10, Math.min(size.height - y, Math.round((crop.h / 100) * size.height)));
+            img = img.crop({ x, y, width, height });
+          }
+        }
+        return `data:image/jpeg;base64,${img.toJPEG(65).toString('base64')}`;
+      } catch {
+        return null;
+      }
+    }
+  );
   ipcMain.handle('intelTracker:isRunning', () => deps.intelTrackerService.isRunning());
   ipcMain.handle('intelTracker:getLogDir', () => deps.intelTrackerService.getDefaultLogDir());
   ipcMain.handle(

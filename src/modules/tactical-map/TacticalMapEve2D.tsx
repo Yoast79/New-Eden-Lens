@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { KNOWN_ICE_SYSTEMS } from '@shared/constants/ice-systems';
 import type { FleetMemberLocationDto, MapSystemDto } from '@shared/types/modules-data';
+import { useTheme } from '@/core/contexts/ThemeContext';
 import coords2dRaw from '../../../resources/map-2d-coords.json';
 
 const coords2d = coords2dRaw as unknown as Record<string, [number, number]>;
@@ -124,6 +125,8 @@ export function TacticalMapEve2D({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const { settings } = useTheme();
+  const labelFontPx = Math.max(8, Math.round(((settings?.fontSizePx ?? 14) / 14) * 10));
   const [size, setSize] = useState({ width: 900, height: 600 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -473,7 +476,7 @@ export function TacticalMapEve2D({
         if (showLabels || isCurrent || isSelected) {
           const lx = p.x + nodeRadius + 5;
           const ly = p.y + 3;
-          ctx.font = '600 10px monospace';
+          ctx.font = `600 ${labelFontPx}px monospace`;
           ctx.fillStyle = '#e2e8f0';
           ctx.fillText(s.solarSystemName, lx, ly);
           const nameW = ctx.measureText(s.solarSystemName).width;
@@ -490,8 +493,8 @@ export function TacticalMapEve2D({
 
           if (parts.length > 0) {
             let sxCursor = lx;
-            const syLine = ly + 11;
-            ctx.font = '600 9px monospace';
+            const syLine = ly + labelFontPx + 1;
+            ctx.font = `600 ${Math.max(7, labelFontPx - 1)}px monospace`;
             parts.forEach((pt, idx) => {
               if (idx > 0) {
                 ctx.fillStyle = '#64748b';

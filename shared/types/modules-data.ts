@@ -626,6 +626,8 @@ export interface IntelTrackerSetupDto {
   systemAlertSound: AlertSoundId;
   alertOnNameCall?: boolean;
   nameCallSound?: AlertSoundId;
+  convoAlertEnabled?: boolean;
+  convoAlertSound?: AlertSoundId;
 }
 
 export interface IntelTrackerAlertEvent {

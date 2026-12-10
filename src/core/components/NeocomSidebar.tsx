@@ -59,20 +59,67 @@ export function NeocomSidebar({
 }: NeocomSidebarProps) {
   const { enabledModules, activeModuleId, setActiveModuleId } = useModules();
   const [unreadIntel, setUnreadIntel] = useState(false);
+  const [farmingActive, setFarmingActive] = useState(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:farmingLive');
+      return raw ? Boolean((JSON.parse(raw) as { running?: boolean }).running) : false;
+    } catch {
+      return false;
+    }
+  });
+  const [miningActive, setMiningActive] = useState(false);
 
   useEffect(() => {
-    if (activeModuleId === 'intel-tracker') {
+    if (activeModuleId === 'intel-hub') {
       setUnreadIntel(false);
     }
   }, [activeModuleId]);
 
   useEffect(() => {
-    return window.eveLens.intelTracker.onEvent(() => {
-      if (activeModuleId !== 'intel-tracker') {
+    const u1 = window.eveLens.intelTracker.onEvent(() => {
+      if (activeModuleId !== 'intel-hub') {
         setUnreadIntel(true);
       }
     });
+    const u2 = window.eveLens.killboard.onNewKill(() => {
+      if (activeModuleId !== 'intel-hub') {
+        setUnreadIntel(true);
+      }
+    });
+    return () => {
+      u1();
+      u2();
+    };
   }, [activeModuleId]);
+
+  useEffect(() => {
+    const syncFarm = () => {
+      try {
+        const raw = localStorage.getItem('eveLens:farmingLive');
+        setFarmingActive(raw ? Boolean((JSON.parse(raw) as { running?: boolean }).running) : false);
+      } catch {
+        setFarmingActive(false);
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'eveLens:farmingLive') syncFarm();
+    };
+    window.addEventListener('nel:farming-live', syncFarm);
+    window.addEventListener('storage', onStorage);
+    const pollMining = () => {
+      void window.eveLens.mining
+        .getLiveStatus()
+        .then((s) => setMiningActive(Boolean(s?.running)))
+        .catch(() => {});
+    };
+    pollMining();
+    const mTimer = window.setInterval(pollMining, 3000);
+    return () => {
+      window.removeEventListener('nel:farming-live', syncFarm);
+      window.removeEventListener('storage', onStorage);
+      window.clearInterval(mTimer);
+    };
+  }, []);
   const { activeCharacter, characters } = useAccounts();
   const { settings, updateSettings } = useTheme();
   const [unreadMailCount, setUnreadMailCount] = useState(0);
@@ -190,7 +237,7 @@ export function NeocomSidebar({
     };
 
     void fetchUnread();
-    const timer = window.setInterval(() => void fetchUnread(), 180_000);
+    const timer = window.setInterval(() => void fetchUnread(), 600_000);
     window.addEventListener('nel:mail-updated', onLocalRefresh);
     window.addEventListener('nel:mail-notif-settings', onLocalRefresh);
     return () => {
@@ -200,7 +247,7 @@ export function NeocomSidebar({
     };
   }, [characters.length]);
 
-  const expanded = settings?.neocomExpanded ?? false;
+  const expanded = settings?.neocomExpanded ?? true;
   const orderedUtilities = NEOCOM_UTILITY_ITEMS;
 
   const handleUtilityClick = (id: string) => {
@@ -248,39 +295,34 @@ export function NeocomSidebar({
         expanded ? 'w-52' : 'w-[52px]'
       }`}
     >
-      {/* Top Sidebar Emblem / Active Pilot Portrait */}
+      {/* Top Sidebar Toggle */}
       <button
         type="button"
         onClick={() => void updateSettings({ neocomExpanded: !expanded })}
-        title={
-          activeCharacter
-            ? `${activeCharacter.characterName}${activeCharacter.description ? ` - ${activeCharacter.description}` : ''}`
-            : expanded
-              ? 'Collapse Sidebar'
-              : 'Expand Sidebar'
-        }
-        className="flex h-11 w-full items-center justify-between border-b border-eve-border px-2.5 hover:bg-eve-elevated"
+        title={expanded ? 'Collapse Sidebar' : 'Expand Sidebar'}
+        className={`relative flex h-11 w-full items-center border-b border-eve-border hover:bg-eve-elevated ${
+          expanded ? 'justify-between px-2.5' : 'justify-center px-1'
+        }`}
       >
         <div className="flex items-center gap-2.5 overflow-hidden">
-          {activeCharacter ? (
-            <EveIcon
-              path={`characters/${activeCharacter.characterId}/portrait?size=64`}
-              size={30}
-              alt={activeCharacter.characterName}
-              className="border border-eve-accent/60"
+          <div className="flex h-[28px] w-[28px] shrink-0 items-center justify-center">
+            <img
+              src={new URL('../../../resources/Logo Transparent.png', import.meta.url).href}
+              alt="New Eden Lens"
+              className="h-6 w-6 object-contain"
             />
-          ) : (
-            <div className="flex h-[30px] w-[30px] shrink-0 items-center justify-center">
-              <NewEdenLensLogo size={26} />
-            </div>
-          )}
+          </div>
           {expanded && (
             <span className="truncate text-xs font-bold uppercase tracking-[0.16em] text-eve-text">
-              {activeCharacter ? activeCharacter.characterName : 'MODULES'}
+              MODULES
             </span>
           )}
         </div>
-        {expanded && <ChevronRight className="h-3.5 w-3.5 rotate-180 text-eve-muted" />}
+        <ChevronRight
+          className={`shrink-0 text-eve-accent transition-transform ${
+            expanded ? 'h-3.5 w-3.5 rotate-180' : 'absolute right-1 bottom-1 h-3 w-3'
+          }`}
+        />
       </button>
 
       {/* Module Navigation Icons */}
@@ -310,11 +352,19 @@ export function NeocomSidebar({
                 }`}
               />
               <div className="relative shrink-0">
-                <span style={{ color: mc?.iconColor || undefined }}>
+                <span
+                  style={{ color: mc?.iconColor || undefined }}
+                  className={
+                    (definition.id === 'farming-tracker' && farmingActive) ||
+                    (definition.id === 'mining-tracker' && miningActive)
+                      ? 'animate-pulse text-emerald-400 drop-shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                      : undefined
+                  }
+                >
                   <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
                 </span>
-                {definition.id === 'intel-tracker' && unreadIntel && (
-                  <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)]" />
+                {definition.id === 'intel-hub' && unreadIntel && (
+                  <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e]" />
                 )}
                 {definition.id === 'mail' &&
                   ((notifSettings.sidebarMailDot && unreadMailCount > 0) ||

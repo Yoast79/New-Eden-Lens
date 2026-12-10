@@ -173,7 +173,7 @@ export class AssetsService {
       const seenCorps = new Set<number>();
 
       for (const ch of targetChars) {
-        if (!ch.corporationId || seenCorps.has(ch.corporationId)) continue;
+        if (!ch.corporationId || ch.corporationId < 98_000_000 || seenCorps.has(ch.corporationId)) continue;
         if (!ch.scopes.includes('esi-assets.read_corporation_assets.v1')) continue;
         seenCorps.add(ch.corporationId);
 
@@ -200,7 +200,34 @@ export class AssetsService {
         const corpLabel = corpInfo?.ticker ? `Corp [${corpInfo.ticker}]` : `Corp #${ch.corporationId}`;
 
         const corpByItemId = new Map(corpAssets.map((a) => [a.item_id, a]));
-        const corpDtos: AssetItemDto[] = corpAssets.map((a) => {
+        const corpStationIds = new Set<number>();
+        const corpStructureTargets: Array<{ structureId: number; cid: number }> = [];
+        const seenCorpStructs = new Set<number>();
+        for (const a of corpAssets) {
+          let rootId = a.location_id;
+          for (let hop = 0; hop < 5; hop++) {
+            const parent = corpByItemId.get(rootId);
+            if (!parent) break;
+            rootId = parent.location_id;
+          }
+          if (rootId >= 60_000_000 && rootId < 64_000_000) {
+            corpStationIds.add(rootId);
+          } else if (rootId >= 1_000_000_000_000 && !seenCorpStructs.has(rootId)) {
+            seenCorpStructs.add(rootId);
+            corpStructureTargets.push({ structureId: rootId, cid: ch.characterId });
+          }
+        }
+        await this.resolveStationAndStructureNames(
+          Array.from(corpStationIds),
+          corpStructureTargets,
+          now
+        );
+
+        const SKIP_CORP_WRAPPER_TYPES = new Set([26, 27, 30]); // Station Services, Office, Alliance
+        const SKIP_CORP_TYPE_NAMES = new Set(['Office', 'Station Services', 'Alliance', 'System', 'Corporation']);
+        const corpDtos: AssetItemDto[] = corpAssets
+          .filter((a) => !SKIP_CORP_WRAPPER_TYPES.has(a.type_id))
+          .map((a) => {
           const typeRow = this.db.get<{ type_name: string; group_name: string | null }>(
             `SELECT t.type_name, g.group_name
              FROM sde_inv_types t
@@ -208,6 +235,9 @@ export class AssetsService {
              WHERE t.type_id = ?`,
             [a.type_id]
           );
+          if (typeRow?.type_name && SKIP_CORP_TYPE_NAMES.has(typeRow.type_name)) {
+            return null;
+          }
           const priceRow = this.db.get<{ unit_price: number }>(
             `SELECT COALESCE(
                (SELECT MIN(m.price) FROM market_orders_cache m
@@ -234,11 +264,13 @@ export class AssetsService {
           const locName =
             locCache?.name ??
             sysRow?.solar_system_name ??
-            (rootId >= 1_000_000_000_000
-              ? `Structure #${rootId}`
-              : rootId >= 60_000_000 && rootId < 64_000_000
-                ? `Station #${rootId}`
-                : `Location #${rootId}`);
+            (rootId === 3007
+              ? 'Alliance Office'
+              : rootId >= 1_000_000_000_000
+                ? `Structure #${rootId}`
+                : rootId >= 60_000_000 && rootId < 64_000_000
+                  ? `Station #${rootId}`
+                  : `Location #${rootId}`);
           const unitPrice = priceRow?.unit_price ?? 0;
           return {
             itemId: a.item_id,
@@ -256,8 +288,9 @@ export class AssetsService {
             unitPrice,
             totalValue: unitPrice * a.quantity,
             isCorp: true
-          };
-        });
+          } as AssetItemDto;
+        })
+          .filter((x): x is AssetItemDto => x !== null);
 
         this.corpAssetsCache.set(ch.corporationId, corpDtos);
       }

@@ -224,6 +224,25 @@ const bridgeApi: ElectronBridgeApi = {
     fetchTheraTurnur: (originSystemId?: number | null) =>
       ipcRenderer.invoke('wh:fetchTheraTurnur', originSystemId)
   },
+  hitDetector: {
+    start: (dir?: string) => ipcRenderer.invoke('hitDetector:start', dir),
+    stop: () => ipcRenderer.invoke('hitDetector:stop'),
+    getStatus: () => ipcRenderer.invoke('hitDetector:getStatus'),
+    focusClient: (characterName: string) =>
+      ipcRenderer.invoke('hitDetector:focusClient', characterName),
+    getSourceId: (characterName: string) =>
+      ipcRenderer.invoke('hitDetector:getSourceId', characterName),
+    captureClient: (characterName: string, crop?: { x: number; y: number; w: number; h: number }) =>
+      ipcRenderer.invoke('hitDetector:captureClient', characterName, crop),
+    onHit: (handler) => {
+      const listener = (_e: Electron.IpcRendererEvent, payload: Parameters<typeof handler>[0]) =>
+        handler(payload);
+      ipcRenderer.on('hitDetector:hit', listener);
+      return () => {
+        ipcRenderer.removeListener('hitDetector:hit', listener);
+      };
+    }
+  },
   intelTracker: {
     start: () => ipcRenderer.invoke('intelTracker:start'),
     stop: () => ipcRenderer.invoke('intelTracker:stop'),

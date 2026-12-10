@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  KILLBOARD_DISMISS_EVENT,
+  clearAllKillboardKills,
+  dismissSingleKillboardKill,
+  filterVisibleKills,
+  loadKillboardDismissed,
+  type KillboardDismissState
+} from './killboardDismiss';
 import {
   Crosshair,
   ExternalLink,
@@ -292,7 +300,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
       const hits = await window.eveLens.sde.searchSystems(locQuery, 8);
       if (!cancelled) setLocSysHits(hits);
     }, 180);
-    return () => {
+  return () => {
       cancelled = true;
       window.clearTimeout(t);
     };
@@ -326,7 +334,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
         .catch(() => {})
         .finally(() => setResolvingEsi(false));
     }, 280);
-    return () => window.clearTimeout(timer);
+  return () => window.clearTimeout(timer);
   }, [ruleKind, ruleQuery]);
 
   const refresh = useCallback(async () => {
@@ -352,7 +360,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
     const unsubPop = window.eveLens.killboard.onPopoutGroupChanged(() => {
       void window.eveLens.killboard.listGroups().then(setGroups);
     });
-    return () => {
+  return () => {
       unsubKill();
       unsubPop();
     };
@@ -451,7 +459,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
       const filtered = hits.filter((t) => {
         if (ruleKind === 'ship_type') return t.categoryId === 6;
         if (ruleKind === 'structure') {
-          return (
+  return (
             t.categoryId === 65 ||
             t.categoryId === 22 ||
             t.categoryId === 23 ||
@@ -526,6 +534,28 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
           .slice(0, 8)
       : [];
 
+  const [dismissedState, setDismissedState] = useState<KillboardDismissState>(() =>
+    loadKillboardDismissed()
+  );
+
+  useEffect(() => {
+    const sync = () => setDismissedState(loadKillboardDismissed());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'eveLens:killboardDismissed') sync();
+    };
+    window.addEventListener(KILLBOARD_DISMISS_EVENT, sync);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(KILLBOARD_DISMISS_EVENT, sync);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  const visibleKills = useMemo(
+    () => filterVisibleKills(kills, dismissedState),
+    [kills, dismissedState]
+  );
+
   return (
     <div className="flex h-full flex-col gap-3 p-4 overflow-hidden">
       {/* Top Bar */}
@@ -578,11 +608,22 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
         {/* Matched Killmail Feed */}
         <div className="photon-panel flex min-h-0 flex-col lg:col-span-8">
           <div className="photon-header flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wider">
-            <span>Matched Killmails ({kills.length})</span>
-            <span className="text-[10px] font-normal text-eve-muted">Click any kill to open on zKillboard</span>
+            <span>Matched Killmails ({visibleKills.length})</span>
+            <div className="flex items-center gap-3">
+              <span className="text-[10px] font-normal text-eve-muted">Click any kill to open on zKillboard</span>
+              {visibleKills.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => clearAllKillboardKills()}
+                  className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] font-semibold normal-case text-eve-muted hover:border-eve-danger/60 hover:text-eve-danger"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
           <div className="flex-1 overflow-auto">
-            {kills.length === 0 ? (
+            {visibleKills.length === 0 ? (
               <div className="flex h-full items-center justify-center p-8 text-center text-xs text-eve-muted">
                 {groups.length === 0
                   ? 'Click "Add New" to create a Tracker Group (systems, regions, ships, structures/MTUs, pilots, corps, alliances, or officers).'
@@ -598,12 +639,13 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                     <th className="px-3 py-2 text-right">Pilots</th>
                     <th className="px-3 py-2 text-right">Est. Value</th>
                     <th className="px-3 py-2 text-right">Time</th>
+                    <th className="w-8 px-2 py-2 text-center"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/50">
-                  {kills.map((k) => {
+                  {visibleKills.map((k) => {
                     const cls = k.classification ?? 'SMALL GANG';
-                    return (
+  return (
                       <tr
                         key={k.killmailId}
                         onClick={() =>
@@ -693,6 +735,16 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                             <span>{new Date(k.killmailTime).toLocaleTimeString()}</span>
                             <ExternalLink className="h-3 w-3 text-eve-muted/70" />
                           </div>
+                        </td>
+                        <td className="px-2 py-2 text-center" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => dismissSingleKillboardKill(k.killmailId)}
+                            title="Clear this kill"
+                            className="px-1 text-xs font-bold text-eve-muted hover:text-eve-danger"
+                          >
+                            ×
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1223,7 +1275,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                         (off) => officerSecFilter === 'all' || off.sec === officerSecFilter
                       ).map((off) => {
                         const secBadge = OFFICER_SEC_BADGE[off.sec];
-                        return (
+  return (
                           <button
                             key={off.name}
                             type="button"

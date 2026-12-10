@@ -176,10 +176,10 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
             type="button"
             onClick={() => void loadMonitor()}
             disabled={loading}
-            className="flex items-center gap-1.5 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Sync Skills &amp; Queue
+            Sync Skills
           </button>
         </div>
       </div>

@@ -14,13 +14,14 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const [assets, setAssets] = useState<AssetItemDto[]>([]);
   const [selectedCharId, setSelectedCharId] = useState<number | null>(null);
-  const [includeCorp, setIncludeCorp] = useState(true);
+  const [assetScope, setAssetScope] = useState<'player' | 'corp'>('player');
+  const includeCorp = assetScope === 'corp';
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [sortBy, setSortBy] = useState<AssetSortField>('totalValue');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
-  const [treeMode, setTreeMode] = useState(true);
-  const [expandedContainers, setExpandedContainers] = useState<Set<number>>(new Set());
+  const treeMode = true;
+  const [expandedContainers, setExpandedContainers] = useState<Set<number>>(() => new Set());
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const handleSetDestination = async (destId: number, label: string) => {
@@ -67,15 +68,16 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const scoped = assets.filter((a) => (assetScope === 'corp' ? Boolean(a.isCorp) : !a.isCorp));
     const list = q
-      ? assets.filter(
+      ? scoped.filter(
           (a) =>
             a.typeName.toLowerCase().includes(q) ||
             a.locationName.toLowerCase().includes(q) ||
             a.characterName.toLowerCase().includes(q) ||
             a.groupName.toLowerCase().includes(q)
         )
-      : [...assets];
+      : [...scoped];
 
     const mult = sortDir === 'asc' ? 1 : -1;
     list.sort((a, b) => {
@@ -151,64 +153,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
     <div className="relative flex h-full flex-col gap-3 p-4 overflow-hidden">
       {loading && <LoadingOverlay label="Syncing assets from ESI..." />}
       <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <Boxes className="h-4 w-4 text-eve-accent" />
-          <span className="text-xs font-semibold uppercase tracking-wider">
-            Assets &amp; Valuation
-          </span>
-
-          <div className="flex items-center gap-2 text-[11px]">
-            <select
-              value={selectedCharId === null ? 'all' : String(selectedCharId)}
-              onChange={(e) => {
-                const v = e.target.value;
-                setSelectedCharId(v === 'all' ? null : Number(v));
-              }}
-              className="border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] font-medium text-eve-text outline-none focus:border-eve-accent"
-            >
-              <option value="all">All Registered Characters</option>
-              {characters.map((c) => (
-                <option key={c.characterId} value={String(c.characterId)}>
-                  {c.characterName}
-                </option>
-              ))}
-            </select>
-            <label className="ml-1 inline-flex items-center gap-1 text-[11px] text-eve-muted">
-              <input
-                type="checkbox"
-                checked={includeCorp}
-                onChange={(e) => setIncludeCorp(e.target.checked)}
-              />
-              <span>Corp Assets</span>
-            </label>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setTreeMode((m) => !m)}
-            className={`border px-2.5 py-1 text-[11px] font-semibold ${
-              treeMode
-                ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
-            }`}
-          >
-            {treeMode ? 'Tree View' : 'Flat List'}
-          </button>
-          {treeMode && (
-            <button
-              type="button"
-              onClick={() =>
-                expandedContainers.size > 0
-                  ? setExpandedContainers(new Set())
-                  : expandAllContainers()
-              }
-              className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-muted hover:text-eve-text"
-            >
-              {expandedContainers.size > 0 ? 'Collapse All' : 'Expand All'}
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-eve-muted" />
             <input
@@ -219,14 +164,57 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
               className="w-60 border border-eve-border bg-eve-bg py-1 pl-8 pr-3 text-xs text-eve-text"
             />
           </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setAssetScope('player')}
+              className={`border px-2.5 py-1 text-[11px] font-semibold ${
+                assetScope === 'player'
+                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              }`}
+            >
+              Player Assets
+            </button>
+            <button
+              type="button"
+              onClick={() => setAssetScope('corp')}
+              className={`border px-2.5 py-1 text-[11px] font-semibold ${
+                assetScope === 'corp'
+                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              }`}
+            >
+              Corp Assets
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <select
+            value={selectedCharId === null ? 'all' : String(selectedCharId)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setSelectedCharId(v === 'all' ? null : Number(v));
+            }}
+            aria-label="Select character"
+            className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text outline-none focus:border-eve-accent"
+          >
+            <option value="all">All Registered Characters</option>
+            {characters.map((c) => (
+              <option key={c.characterId} value={String(c.characterId)}>
+                {c.characterName}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             disabled={loading}
             onClick={() => void handleSync()}
-            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Sync ESI Assets
+            Sync Assets
           </button>
         </div>
       </div>

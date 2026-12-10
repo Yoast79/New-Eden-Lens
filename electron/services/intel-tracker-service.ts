@@ -14,6 +14,7 @@ export class IntelTrackerService {
   private timer: NodeJS.Timeout | null = null;
   private fileOffsets = new Map<string, number>();
   private fileLocalSystem = new Map<string, string>();
+  private fileListener = new Map<string, string>();
   private watches: string[] = [];
   private setups: IntelTrackerSetupDto[] = [];
   private selectedChannels = new Set<string>();
@@ -140,17 +141,30 @@ export class IntelTrackerService {
     this.timer = null;
   }
 
+  getGamelogsDir(): string {
+    const custom = this.appRepo.getSettings().intelTrackerLogDir;
+    if (custom && fs.existsSync(custom)) {
+      const gameSub = path.join(custom, 'Gamelogs');
+      if (fs.existsSync(gameSub) && fs.statSync(gameSub).isDirectory()) return gameSub;
+      const sibling = path.join(path.dirname(custom), 'Gamelogs');
+      if (fs.existsSync(sibling) && fs.statSync(sibling).isDirectory()) return sibling;
+    }
+    return path.join(os.homedir(), 'Documents', 'EVE', 'logs', 'Gamelogs');
+  }
+
   private primeFileOffsets(): void {
-    const dir = this.getDefaultLogDir();
-    if (!fs.existsSync(dir)) return;
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.txt'));
-    for (const file of files) {
-      const full = path.join(dir, file);
-      try {
-        const stat = fs.statSync(full);
-        this.fileOffsets.set(full, stat.size);
-      } catch {
-        // ignore
+    const dirs = [this.getDefaultLogDir(), this.getGamelogsDir()];
+    for (const dir of dirs) {
+      if (!fs.existsSync(dir)) continue;
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.txt'));
+      for (const file of files) {
+        const full = path.join(dir, file);
+        try {
+          const stat = fs.statSync(full);
+          this.fileOffsets.set(full, stat.size);
+        } catch {
+          // ignore
+        }
       }
     }
   }
@@ -205,6 +219,107 @@ export class IntelTrackerService {
             const localSys = channelName === 'Local' ? this.fileLocalSystem.get(full) : undefined;
             const effectiveChannel = localSys ? `${localSys} Local` : channelName;
             this.processChatLine(effectiveChannel, rawLine);
+          }
+        } finally {
+          fs.closeSync(fd);
+        }
+      } catch {
+        // ignore locked files
+      }
+    }
+    this.pollGamelogs();
+  }
+
+  private pollGamelogs(): void {
+    const dir = this.getGamelogsDir();
+    if (!fs.existsSync(dir)) return;
+
+    const now = Date.now();
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.txt'));
+    for (const file of files) {
+      const full = path.join(dir, file);
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(full);
+      } catch {
+        continue;
+      }
+      if (now - stat.mtimeMs > 12 * 60 * 60 * 1000) continue;
+
+      if (!this.fileListener.has(full)) {
+        try {
+          const headBuf = Buffer.alloc(Math.min(1024, stat.size));
+          const fdHead = fs.openSync(full, 'r');
+          try {
+            fs.readSync(fdHead, headBuf, 0, headBuf.length, 0);
+          } finally {
+            fs.closeSync(fdHead);
+          }
+          const mListener = /Listener:\s*(.+)/i.exec(headBuf.toString('utf8'));
+          this.fileListener.set(full, mListener?.[1]?.trim() || 'Pilot');
+        } catch {
+          this.fileListener.set(full, 'Pilot');
+        }
+      }
+
+      const prevOffset = this.fileOffsets.get(full) ?? 0;
+      const liveSize = stat.size;
+      if (liveSize <= prevOffset) {
+        if (liveSize < prevOffset) this.fileOffsets.set(full, liveSize);
+        continue;
+      }
+
+      try {
+        const fd = fs.openSync(full, 'r');
+        try {
+          const len = liveSize - prevOffset;
+          const buf = Buffer.alloc(len);
+          fs.readSync(fd, buf, 0, len, prevOffset);
+          this.fileOffsets.set(full, liveSize);
+
+          const listener = this.fileListener.get(full) ?? 'Pilot';
+          const chunk = buf.toString('utf8');
+          for (const rawLine of chunk.split(/\r?\n/)) {
+            const convoMatch =
+              /\[\s*[\d.\s:]+\s*\]\s*\([^)]*\)\s*(?:<a\s+href=[^>]+>)?([^<]+?)(?:<\/a>)?\s+is inviting you to a conversation\./i.exec(
+                rawLine.trim()
+              );
+            if (!convoMatch) continue;
+            const inviter = convoMatch[1].trim();
+            const dedupKey = `convo|${inviter.toLowerCase()}|${listener.toLowerCase()}`;
+            const prevSeen = this.recentLineDedup.get(dedupKey);
+            if (prevSeen && now - prevSeen < 5000) continue;
+            this.recentLineDedup.set(dedupKey, now);
+
+            const msg = `${inviter} is inviting ${listener} to a conversation.`;
+            const event: IntelTrackerAlertEvent = {
+              id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+              timestamp: now,
+              channel: 'Convo Invite',
+              sender: inviter,
+              message: msg,
+              systemName: null,
+              solarSystemId: null,
+              jumpsAway: null,
+              detectedSystems: [],
+              matchedWatches: ['Conversation Invite'],
+              matchedSetupIds: [],
+              matchedSetupNames: [],
+              soundId: 'chime',
+              nameCalled: true,
+              inRange: true,
+              showInOverlay: true
+            };
+            this.recentEvents = [event, ...this.recentEvents].slice(0, 150);
+            for (const win of BrowserWindow.getAllWindows()) {
+              if (!win.isDestroyed()) win.webContents.send('intelTracker:event', event);
+            }
+            if (this.notifyEnabled && Notification.isSupported()) {
+              new Notification({
+                title: `Conversation Invite (${listener})`,
+                body: msg
+              }).show();
+            }
           }
         } finally {
           fs.closeSync(fd);

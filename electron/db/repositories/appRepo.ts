@@ -8,7 +8,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   esiClientId: '3c7490f12cde4e47b1ed6a16b9c6af70',
   esiCompatibilityDate: ESI_DEFAULT_COMPATIBILITY_DATE,
   clipboardAutoWatch: false,
-  neocomExpanded: false,
+  neocomExpanded: true,
   neocomUtilityOrder: ['accounts', 'modules', 'help', 'donate', 'settings'],
   neocomHiddenIds: [],
   moduleCustomNames: {},
@@ -41,7 +41,7 @@ export class AppRepository {
       esiClientId: (map.get('esiClientId') || '').trim() || DEFAULT_SETTINGS.esiClientId,
       esiCompatibilityDate: map.get('esiCompatibilityDate') ?? DEFAULT_SETTINGS.esiCompatibilityDate,
       clipboardAutoWatch: map.get('clipboardAutoWatch') === 'true',
-      neocomExpanded: map.get('neocomExpanded') === 'true',
+      neocomExpanded: map.has('neocomExpanded') ? map.get('neocomExpanded') === 'true' : true,
       neocomUtilityOrder: safeJsonParse(
         map.get('neocomUtilityOrder') ?? '',
         DEFAULT_SETTINGS.neocomUtilityOrder

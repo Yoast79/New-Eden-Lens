@@ -117,6 +117,9 @@ function stripEveHtml(html: string): string {
 export function MailModule({ activeCharacterId }: ModuleProps) {
   const { characters, accounts } = useAccounts();
   const [charScope, setCharScope] = useState<number | null>(null);
+  const [allCharsConfirmed, setAllCharsConfirmed] = useState(false);
+  const [allCharsPromptOpen, setAllCharsPromptOpen] = useState(true);
+  const [showSingleCharPicker, setShowSingleCharPicker] = useState(false);
   const [mailbox, setMailbox] = useState<MailSummaryDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
@@ -217,8 +220,12 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
   );
 
   useEffect(() => {
+    if (charScope === null && !allCharsConfirmed) {
+      setAllCharsPromptOpen(true);
+      return;
+    }
     void syncMailbox(false);
-  }, [syncMailbox]);
+  }, [syncMailbox, charScope, allCharsConfirmed]);
 
   const handleOpenMail = async (hdr: MailHeaderDto) => {
     setSelectedComm(null);
@@ -797,7 +804,19 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <select
             value={charScope === null ? 'all' : String(charScope)}
-            onChange={(e) => setCharScope(e.target.value === 'all' ? null : Number(e.target.value))}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === 'all') {
+                setCharScope(null);
+                if (!allCharsConfirmed) {
+                  setShowSingleCharPicker(false);
+                  setAllCharsPromptOpen(true);
+                }
+              } else {
+                setCharScope(Number(v));
+                setAllCharsPromptOpen(false);
+              }
+            }}
             className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
           >
             <option value="all">All Registered Characters</option>
@@ -835,9 +854,9 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
             type="button"
             disabled={loading}
             onClick={() => void syncMailbox(true)}
-            className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text hover:border-eve-accent disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
           >
-            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Sync Mail
           </button>
         </div>
@@ -1770,6 +1789,69 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
                 className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
               >
                 Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {allCharsPromptOpen && charScope === null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="photon-panel w-full max-w-md space-y-4 p-4 shadow-2xl">
+            <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
+              Load All Characters Mail
+            </div>
+            <p className="text-xs leading-relaxed text-eve-text">
+              You are about to load a large sum of data. Are you sure you want to load all your mail
+              across all characters?
+            </p>
+            {showSingleCharPicker && (
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase tracking-wider text-eve-muted">
+                  Select Character
+                </label>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setCharScope(Number(e.target.value));
+                    setAllCharsPromptOpen(false);
+                  }}
+                  className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+                >
+                  <option value="">Choose a character...</option>
+                  {characters.map((c) => (
+                    <option key={c.characterId} value={c.characterId}>
+                      {c.characterName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-eve-border pt-3">
+              <button
+                type="button"
+                onClick={() => setAllCharsPromptOpen(false)}
+                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSingleCharPicker(true)}
+                className="border border-eve-border-strong bg-eve-elevated px-3 py-1.5 text-xs font-medium text-eve-text hover:border-eve-accent"
+              >
+                Select a single character
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAllCharsConfirmed(true);
+                  setAllCharsPromptOpen(false);
+                }}
+                className="border border-eve-accent/60 bg-eve-accent-muted px-4 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+              >
+                Yes
               </button>
             </div>
           </div>

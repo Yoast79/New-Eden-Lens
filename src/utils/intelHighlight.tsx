@@ -55,6 +55,22 @@ export function renderHighlightedIntelMessage(
   matchedWatches: string[],
   detectedSystems?: Array<{ solarSystemName: string; jumpsAway: number | null }>
 ): React.ReactNode {
+  const convoMatch = /^(.+?)\s+is inviting\s+(.+?)\s+to a conversation\.$/i.exec(message.trim());
+  if (convoMatch) {
+    return (
+      <>
+        <span className="rounded bg-fuchsia-500/20 px-1 font-semibold text-fuchsia-300">
+          {convoMatch[1]}
+        </span>{' '}
+        is inviting{' '}
+        <span className="rounded bg-emerald-500/20 px-1 font-semibold text-emerald-300">
+          {convoMatch[2]}
+        </span>{' '}
+        to a conversation.
+      </>
+    );
+  }
+
   const watchSet = new Set(matchedWatches.map((w) => w.toLowerCase()));
   const sysMap = new Map<string, number | null>();
   if (systemName) sysMap.set(systemName.toLowerCase(), jumpsAway ?? null);

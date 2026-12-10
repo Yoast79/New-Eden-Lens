@@ -5,6 +5,7 @@ import type { ModuleProps } from '@shared/types/module';
 import type { CharacterLpBalanceDto, LpOfferDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { formatIsk } from '@/core/utils/format';
 
 const KNOWN_LP_CORPS: Array<{ id: number; name: string }> = [
@@ -49,6 +50,15 @@ function fuzzyScore(query: string, target: string): number {
 type SortKey = 'typeName' | 'lpCost' | 'iskCost' | 'netProfit' | 'iskPerLp';
 
 export function LpConversionModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && (activeCharacterId !== null || characters.length > 0)) {
+      setSelectedCharId(activeCharacterId ?? characters[0]?.characterId ?? null);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
+
   const [corpId, setCorpId] = useState<number>(1000130);
   const [corpName, setCorpName] = useState<string>('Sisters of EVE');
   const [corpQuery, setCorpQuery] = useState('');
@@ -88,21 +98,21 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
   }, [corpId, regionId, loadOffers]);
 
   useEffect(() => {
-    if (!activeCharacterId) {
+    if (!effectiveCharId) {
       setBalances([]);
       setScopeMissing(false);
       return;
     }
     void (async () => {
       try {
-        const res = await window.eveLens.market.getCharacterLp(activeCharacterId);
+        const res = await window.eveLens.market.getCharacterLp(effectiveCharId);
         setBalances(res.balances);
         setScopeMissing(Boolean(res.scopeMissing));
       } catch {
         setBalances([]);
       }
     })();
-  }, [activeCharacterId]);
+  }, [effectiveCharId]);
 
   useEffect(() => {
     void window.eveLens.market
@@ -196,15 +206,31 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadOffers(corpId, regionId)}
-          disabled={loading}
-          className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-medium text-white flex items-center gap-1.5"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh Store
-        </button>
+        <div className="flex items-center gap-2">
+          {characters.length > 0 && (
+            <select
+              value={effectiveCharId ?? ''}
+              onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
+              aria-label="Select character"
+              className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text"
+            >
+              {characters.map((c) => (
+                <option key={c.characterId} value={c.characterId}>
+                  {c.characterName}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadOffers(corpId, regionId)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Sync LP Store
+          </button>
+        </div>
       </div>
 
       {/* Character LP Balances (if available) */}
