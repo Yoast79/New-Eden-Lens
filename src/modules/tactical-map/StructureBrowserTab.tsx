@@ -48,6 +48,48 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
   const [sysHits, setSysHits] = useState<SolarSystemRow[]>([]);
   const [stations, setStations] = useState<StationServiceInfoDto[]>([]);
   const [loading, setLoading] = useState(false);
+  const [sortCol, setSortCol] = useState<'name' | 'system' | 'jumps' | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const toggleSort = (col: 'name' | 'system' | 'jumps') => {
+    if (sortCol === col) {
+      if (sortDir === 'asc') setSortDir('desc');
+      else setSortCol(null);
+    } else {
+      setSortCol(col);
+      setSortDir('asc');
+    }
+  };
+  const sortArrow = (col: 'name' | 'system' | 'jumps') =>
+    sortCol === col ? (sortDir === 'asc' ? '▲' : '▼') : '⇅';
+  const [jumpsBySystem, setJumpsBySystem] = useState<Record<number, number>>({});
+  const [originSystemId, setOriginSystemId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!activeCharacterId) {
+      setOriginSystemId(null);
+      return;
+    }
+    void window.eveLens.esi
+      .request<{ solar_system_id?: number }>(`/characters/${activeCharacterId}/location/`, {
+        characterId: activeCharacterId
+      })
+      .then((loc) => {
+        if (loc?.solar_system_id) setOriginSystemId(loc.solar_system_id);
+      })
+      .catch(() => {});
+  }, [activeCharacterId]);
+
+  useEffect(() => {
+    if (!originSystemId || stations.length === 0) {
+      setJumpsBySystem({});
+      return;
+    }
+    const sysIds = Array.from(new Set(stations.map((s) => s.solarSystemId)));
+    void window.eveLens.sde
+      .getJumpsFromSystem(originSystemId, sysIds)
+      .then((res) => setJumpsBySystem(res))
+      .catch(() => {});
+  }, [originSystemId, stations]);
   const [serviceFilter, setServiceFilter] = useState('all');
   const [textFilter, setTextFilter] = useState('');
   const [destMsg, setDestMsg] = useState<string | null>(null);
@@ -313,8 +355,36 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
         <table className="w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase text-slate-400">
             <tr>
-              <th className="px-3 py-2">Station / Structure</th>
-              <th className="px-3 py-2">System</th>
+              <th className="px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => toggleSort('name')}
+                  className="inline-flex items-center gap-1 uppercase hover:text-slate-200"
+                >
+                  <span>Station / Structure</span>
+                  <span className="text-[9px]">{sortArrow('name')}</span>
+                </button>
+              </th>
+              <th className="px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => toggleSort('system')}
+                  className="inline-flex items-center gap-1 uppercase hover:text-slate-200"
+                >
+                  <span>System</span>
+                  <span className="text-[9px]">{sortArrow('system')}</span>
+                </button>
+              </th>
+              <th className="px-3 py-2 text-right">
+                <button
+                  type="button"
+                  onClick={() => toggleSort('jumps')}
+                  className="inline-flex items-center gap-1 uppercase hover:text-slate-200"
+                >
+                  <span>Jumps</span>
+                  <span className="text-[9px]">{sortArrow('jumps')}</span>
+                </button>
+              </th>
               <th className="px-3 py-2">Services</th>
               <th className="px-3 py-2 text-right">Action</th>
             </tr>
@@ -322,19 +392,29 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
           <tbody className="divide-y divide-slate-800/60">
             {loading && stations.length === 0 ? (
               <tr>
-                <td colSpan={4} className="py-10 text-center text-slate-400">
+                <td colSpan={5} className="py-10 text-center text-slate-400">
                   <Loader2 className="mr-2 inline h-4 w-4 animate-spin text-sky-400" />
                   Scanning ESI station &amp; structure services...
                 </td>
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={4} className="py-8 text-center text-slate-500">
+                <td colSpan={5} className="py-8 text-center text-slate-500">
                   No stations/structures match this service filter. Click Scan Region Stations or search a specific system.
                 </td>
               </tr>
             ) : (
-              filtered.map((st) => (
+              (sortCol
+                ? [...filtered].sort((a, b) => {
+                    const dir = sortDir === 'asc' ? 1 : -1;
+                    if (sortCol === 'name') return a.name.localeCompare(b.name) * dir;
+                    if (sortCol === 'system') return a.solarSystemName.localeCompare(b.solarSystemName) * dir;
+                    const da = originSystemId === a.solarSystemId ? 0 : (jumpsBySystem[a.solarSystemId] ?? 9999);
+                    const db = originSystemId === b.solarSystemId ? 0 : (jumpsBySystem[b.solarSystemId] ?? 9999);
+                    return (da - db) * dir;
+                  })
+                : filtered
+              ).map((st) => (
                 <tr key={`${st.kind}-${st.id}`} className="hover:bg-slate-800/40">
                   <td className="px-3 py-2">
                     <div className="font-medium text-slate-100">{st.name}</div>
@@ -347,6 +427,13 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
                     <span className={`font-mono text-[11px] ${getSecurityColorClass(st.security)}`}>
                       {st.security.toFixed(1)}
                     </span>
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono text-slate-300">
+                    {originSystemId === st.solarSystemId
+                      ? '0'
+                      : jumpsBySystem[st.solarSystemId] !== undefined
+                        ? jumpsBySystem[st.solarSystemId]
+                        : '—'}
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-1">

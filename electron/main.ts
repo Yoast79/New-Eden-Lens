@@ -23,6 +23,8 @@ import { IntelTrackerService } from './services/intel-tracker-service';
 import { HitDetectorService } from './services/hit-detector-service';
 import { BackgroundScheduler } from './services/scheduler';
 import { SdeImporter } from './services/sde-importer';
+
+app.commandLine.appendSwitch('disable-features', 'AllowWgcWindowCapturer');
 import { SkillPlannerService } from './services/skill-planner-service';
 import { StructureService } from './services/structure-service';
 import { MiningService } from './services/mining-service';

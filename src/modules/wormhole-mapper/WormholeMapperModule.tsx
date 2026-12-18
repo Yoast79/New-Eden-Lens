@@ -30,6 +30,8 @@ function classColor(whClass: string): string {
 }
 
 export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId: number | null }) {
+  const [characters, setCharacters] = useState<Array<{ characterId: number; characterName: string }>>([]);
+  const [trackedCharId, setTrackedCharId] = useState<number | null>(activeCharacterId);
   const [chain, setChain] = useState<WhChainState>(() => loadWhChain());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -39,6 +41,16 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
   const lastSysRef = useRef<{ id: number; name: string; security: number } | null>(null);
   const [celestials, setCelestials] = useState<Record<number, { planets: number; moons: number; belts: number; stations: number }>>({});
 
+  useEffect(() => {
+    window.eveLens.auth
+      .listCharacters()
+      .then((list) => {
+        setCharacters(list);
+        setTrackedCharId((prev) => prev ?? activeCharacterId ?? list[0]?.characterId ?? null);
+      })
+      .catch(() => {});
+  }, [activeCharacterId]);
+
   // Sync from storage events (e.g. if cleared or updated elsewhere)
   useEffect(() => {
     const onSync = () => setChain(loadWhChain());
@@ -46,13 +58,13 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
     return () => window.removeEventListener(WH_CHAIN_EVENT, onSync);
   }, []);
 
-  // Poll active character location and auto-build wormhole chain
+  // Poll tracked character location and auto-build wormhole chain
   const pollLocation = useCallback(async () => {
-    if (!activeCharacterId) return;
+    if (!trackedCharId) return;
     try {
       const loc = await window.eveLens.esi.request<{ solar_system_id: number }>(
-        `/characters/${activeCharacterId}/location`,
-        { characterId: activeCharacterId }
+        `/characters/${trackedCharId}/location`,
+        { characterId: trackedCharId }
       );
       if (!loc?.solar_system_id) return;
       const sysId = loc.solar_system_id;
@@ -162,7 +174,7 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
     } catch {
       // ignore transient ESI errors
     }
-  }, [activeCharacterId]);
+  }, [trackedCharId]);
 
   useEffect(() => {
     void pollLocation();
@@ -209,6 +221,25 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
           <span className="font-semibold uppercase tracking-wider text-eve-accent">
             Wormhole Mapper
           </span>
+          <select
+            value={trackedCharId === null ? '' : String(trackedCharId)}
+            onChange={(e) => {
+              lastSysRef.current = null;
+              setTrackedCharId(e.target.value ? Number(e.target.value) : null);
+            }}
+            className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text outline-none focus:border-eve-accent"
+            title="Character to track in Wormhole Mapper"
+          >
+            {characters.length === 0 ? (
+              <option value="">No Characters</option>
+            ) : (
+              characters.map((c) => (
+                <option key={c.characterId} value={String(c.characterId)}>
+                  {c.characterName}
+                </option>
+              ))
+            )}
+          </select>
           <span className="text-eve-muted">
             {Object.keys(chain.nodes).length} systems in chain
           </span>

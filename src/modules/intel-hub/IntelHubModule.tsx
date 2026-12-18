@@ -61,7 +61,7 @@ export function IntelHubModule(props: ModuleProps) {
         </button>
         <button type="button" onClick={() => setTab('hits')} className={tabClass(tab === 'hits')}>
           <ShieldAlert className="h-3.5 w-3.5" />
-          Hit Detector
+          Multibox Monitor
         </button>
         <button type="button" onClick={() => setTab('standings')} className={tabClass(tab === 'standings')}>
           <Award className="h-3.5 w-3.5" />

@@ -13,7 +13,8 @@ export const industryCalculatorModule: ModuleDefinition = {
   requiredEsiScopes: [
     'esi-characters.read_blueprints.v1',
     'esi-industry.read_character_jobs.v1',
-    'esi-skills.read_skills.v1'
+    'esi-skills.read_skills.v1',
+    'esi-assets.read_assets.v1'
   ],
   acceptedClipboardFormats: [],
   component: IndustryCalculatorModule

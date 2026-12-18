@@ -3,7 +3,7 @@ import { Monitor, Pin, Play, ShieldAlert, Square, Volume2 } from 'lucide-react';
 import { EveIcon } from '@/core/components/EveIcon';
 import { getGamelogsDir } from '@/core/utils/eveLogs';
 import { useAccounts } from '@/core/contexts/AccountContext';
-import { ALERT_SOUND_OPTIONS, playAlertSound } from '@/core/utils/alertSounds';
+import { ALERT_SOUND_OPTIONS, isTtsSound, playAlertSound } from '@/core/utils/alertSounds';
 import type { AlertSoundId } from '@shared/types/modules-data';
 
 const SLOTS_KEY = 'eveLens:hitDetectorSlots';
@@ -13,7 +13,19 @@ export const PREVIEW_CFG_KEY = 'eveLens:hitDetectorPreviewByChar';
 export const PINNED_KEY = 'eveLens:hitDetectorPinned';
 export const AUTO_PROMOTE_KEY = 'eveLens:hitDetectorAutoPromote';
 export const DISABLED_KEY = 'eveLens:hitDetectorDisabled';
+export const PREVIEW_MUTED_KEY = 'eveLens:hitDetectorPreviewMuted';
+export const SAVED_AREAS_KEY = 'eveLens:hitDetectorSavedAreasByChar';
 export const MAX_LIVE_PREVIEWS = 4;
+
+export interface SavedPreviewArea {
+  id: string;
+  name: string;
+  description: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export interface PreviewCropConfig {
   mode: 'off' | 'full' | 'custom';
@@ -68,6 +80,73 @@ export function loadDisabledIds(): number[] {
   }
 }
 
+export function loadPreviewMutedIds(): number[] {
+  try {
+    const raw = localStorage.getItem(PREVIEW_MUTED_KEY);
+    return raw ? (JSON.parse(raw) as number[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function useCharacterSystems(characterIds: number[], enabled: boolean): Record<number, string> {
+  const [systems, setSystems] = useState<Record<number, string>>({});
+  const idsKey = characterIds.join(',');
+
+  useEffect(() => {
+    if (!enabled || characterIds.length === 0) return;
+    let cancelled = false;
+    const fetchAll = async () => {
+      const next: Record<number, string> = {};
+      await Promise.all(
+        characterIds.map(async (id) => {
+          try {
+            const loc = await window.eveLens.esi.request<{ solar_system_id?: number }>(
+              `/characters/${id}/location/`,
+              { characterId: id }
+            );
+            const sysId = loc?.solar_system_id;
+            if (!sysId) return;
+            const sys = await window.eveLens.esi.request<{ name?: string }>(
+              `/universe/systems/${sysId}/`
+            );
+            if (sys?.name) next[id] = sys.name;
+          } catch {
+            // ignore
+          }
+        })
+      );
+      if (!cancelled && Object.keys(next).length > 0) {
+        setSystems((prev) => ({ ...prev, ...next }));
+      }
+    };
+    void fetchAll();
+    const t = window.setInterval(() => void fetchAll(), 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+    };
+  }, [idsKey, enabled]);
+
+  return systems;
+}
+
+type DwmSlotPayload = {
+  key: string;
+  characterName: string;
+  rect: { left: number; top: number; right: number; bottom: number };
+  crop?: { x: number; y: number; w: number; h: number };
+};
+const activeDwmSlots = new Map<string, DwmSlotPayload>();
+let dwmFlushRaf = 0;
+function scheduleDwmFlush() {
+  if (dwmFlushRaf) return;
+  dwmFlushRaf = requestAnimationFrame(() => {
+    dwmFlushRaf = 0;
+    void window.eveLens.hitDetector.dwmSync(Array.from(activeDwmSlots.values()));
+  });
+}
+
 export function ClientPreviewCanvas({
   characterName,
   config,
@@ -79,123 +158,63 @@ export function ClientPreviewCanvas({
   enabled: boolean;
   fillHeight?: boolean;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const slotRef = useRef<HTMLDivElement | null>(null);
+  const keyRef = useRef(`dwm-${Math.random().toString(36).slice(2)}`);
 
   useEffect(() => {
-    if (!enabled || config.mode === 'off') return;
-    let cancelled = false;
-    let stream: MediaStream | null = null;
-    let rafId = 0;
-    let retryTimer = 0;
-    let video: HTMLVideoElement | null = null;
-    let lastDraw = 0;
+    if (!enabled || config.mode === 'off') {
+      activeDwmSlots.delete(keyRef.current);
+      scheduleDwmFlush();
+      return;
+    }
 
-    const cleanupStream = () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = 0;
-      if (video) {
-        video.srcObject = null;
-        video = null;
-      }
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-        stream = null;
-      }
-    };
-
-    const startStream = async () => {
-      cleanupStream();
-      try {
-        const sourceId = await window.eveLens.hitDetector.getSourceId(characterName);
-        if (cancelled) return;
-        if (!sourceId) {
-          retryTimer = window.setTimeout(() => void startStream(), 3000);
-          return;
-        }
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            mandatory: {
-              chromeMediaSource: 'desktop',
-              chromeMediaSourceId: sourceId,
-              maxWidth: 5760,
-              maxHeight: 2160,
-              maxFrameRate: 24
-            }
-          } as unknown as MediaTrackConstraints
+    const updateRect = () => {
+      const el = slotRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) {
+        activeDwmSlots.delete(keyRef.current);
+      } else {
+        activeDwmSlots.set(keyRef.current, {
+          key: keyRef.current,
+          characterName,
+          rect: {
+            left: Math.round(r.left),
+            top: Math.round(r.top),
+            right: Math.round(r.right),
+            bottom: Math.round(r.bottom)
+          },
+          crop: config.mode === 'custom' ? { x: config.x, y: config.y, w: config.w, h: config.h } : undefined
         });
-        if (cancelled) {
-          cleanupStream();
-          return;
-        }
-        const track = stream.getVideoTracks()[0];
-        if (track) {
-          track.onended = () => {
-            if (!cancelled) {
-              retryTimer = window.setTimeout(() => void startStream(), 2000);
-            }
-          };
-        }
-        video = document.createElement('video');
-        video.muted = true;
-        video.playsInline = true;
-        video.srcObject = stream;
-        await video.play();
-        if (cancelled) {
-          cleanupStream();
-          return;
-        }
-
-        const renderLoop = (now: number) => {
-          if (cancelled) return;
-          rafId = requestAnimationFrame(renderLoop);
-          if (now - lastDraw < 42) return; // ~24 FPS cap
-          lastDraw = now;
-          if (!video || !canvasRef.current || video.readyState < 2) return;
-          const vw = video.videoWidth;
-          const vh = video.videoHeight;
-          if (vw <= 0 || vh <= 0) return;
-          const ctx = canvasRef.current.getContext('2d');
-          if (!ctx) return;
-          const cw = canvasRef.current.width;
-          const ch = canvasRef.current.height;
-          const crop =
-            config.mode === 'full' ? { x: 0, y: 0, w: 100, h: 100 } : config;
-          const sx = Math.max(0, Math.min(vw - 1, (crop.x / 100) * vw));
-          const sy = Math.max(0, Math.min(vh - 1, (crop.y / 100) * vh));
-          const sw = Math.max(10, Math.min(vw - sx, (crop.w / 100) * vw));
-          const sh = Math.max(10, Math.min(vh - sy, (crop.h / 100) * vh));
-          ctx.clearRect(0, 0, cw, ch);
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'high';
-          ctx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch);
-        };
-        rafId = requestAnimationFrame(renderLoop);
-      } catch {
-        if (!cancelled) {
-          retryTimer = window.setTimeout(() => void startStream(), 3000);
-        }
       }
+      scheduleDwmFlush();
     };
 
-    void startStream();
+    const rafCheck = requestAnimationFrame(updateRect);
+    const ro = new ResizeObserver(updateRect);
+    if (slotRef.current) ro.observe(slotRef.current);
+    window.addEventListener('resize', updateRect);
+    window.addEventListener('scroll', updateRect, true);
+
     return () => {
-      cancelled = true;
-      if (retryTimer) window.clearTimeout(retryTimer);
-      cleanupStream();
+      cancelAnimationFrame(rafCheck);
+      ro.disconnect();
+      window.removeEventListener('resize', updateRect);
+      window.removeEventListener('scroll', updateRect, true);
+      activeDwmSlots.delete(keyRef.current);
+      scheduleDwmFlush();
     };
-  }, [characterName, config, enabled]);
+  }, [characterName, config.mode, config.x, config.y, config.w, config.h, enabled]);
 
   if (!enabled || config.mode === 'off') return null;
+
   return (
-    <canvas
-      ref={canvasRef}
-      width={640}
-      height={360}
+    <div
+      ref={slotRef}
       className={
         fillHeight
-          ? 'mt-1.5 min-h-0 w-full flex-1 border border-eve-border bg-black object-contain'
-          : 'mt-2 w-full border border-eve-border bg-black object-contain'
+          ? 'mt-1.5 min-h-0 w-full flex-1 border border-eve-border bg-black/40'
+          : 'mt-2 aspect-video w-full border border-eve-border bg-black/40'
       }
     />
   );
@@ -235,9 +254,31 @@ export function HitDetectorTab() {
   const [pinnedIds, setPinnedIds] = useState<number[]>(() => loadPinnedIds());
   const [autoPromote, setAutoPromote] = useState<boolean>(() => loadAutoPromote());
   const [disabledIds, setDisabledIds] = useState<number[]>(() => loadDisabledIds());
+  const [previewMutedIds, setPreviewMutedIds] = useState<number[]>(() => loadPreviewMutedIds());
   const [cropPicker, setCropPicker] = useState<{ charId: number; img: string } | null>(null);
+  const [cropZoom, setCropZoom] = useState(1);
   const [dragBox, setDragBox] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const [pendingBox, setPendingBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [areaName, setAreaName] = useState('');
+  const [areaDesc, setAreaDesc] = useState('');
+  const [savedAreasByChar, setSavedAreasByChar] = useState<Record<number, SavedPreviewArea[]>>(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_AREAS_KEY);
+      if (raw) return JSON.parse(raw) as Record<number, SavedPreviewArea[]>;
+    } catch {
+      // ignore
+    }
+    return {};
+  });
+  const saveAreasForChar = (charId: number, next: SavedPreviewArea[]) => {
+    setSavedAreasByChar((prev) => {
+      const updated = { ...prev, [charId]: next };
+      localStorage.setItem(SAVED_AREAS_KEY, JSON.stringify(updated));
+      return updated;
+    });
+  };
   const cropImgRef = useRef<HTMLImageElement | null>(null);
+  const lastTtsAtRef = useRef<number>(0);
 
   useEffect(() => {
     localStorage.setItem(PREVIEW_CFG_KEY, JSON.stringify(previewByChar));
@@ -258,6 +299,16 @@ export function HitDetectorTab() {
     localStorage.setItem(DISABLED_KEY, JSON.stringify(disabledIds));
     window.dispatchEvent(new Event('nel:hit-detector-disabled'));
   }, [disabledIds]);
+
+  useEffect(() => {
+    localStorage.setItem(PREVIEW_MUTED_KEY, JSON.stringify(previewMutedIds));
+  }, [previewMutedIds]);
+
+  const togglePreviewMuted = (charId: number) => {
+    setPreviewMutedIds((prev) =>
+      prev.includes(charId) ? prev.filter((id) => id !== charId) : [...prev, charId]
+    );
+  };
 
   const toggleEnabled = (charId: number) => {
     setDisabledIds((prev) =>
@@ -305,7 +356,15 @@ export function HitDetectorTab() {
       const key = evt.characterName.toLowerCase();
       setHitsByChar((prev) => ({ ...prev, [key]: evt }));
       if (soundId !== 'none') {
-        playAlertSound(soundId, volumePct);
+        if (isTtsSound(soundId)) {
+          const nowMs = Date.now();
+          if (nowMs - lastTtsAtRef.current >= 7000) {
+            lastTtsAtRef.current = nowMs;
+            playAlertSound(soundId, volumePct, `${evt.characterName} hit by ${evt.attacker || 'unknown'}`);
+          }
+        } else {
+          playAlertSound(soundId, volumePct);
+        }
       }
     });
     const onRunningEvent = (e: Event) => {
@@ -340,6 +399,10 @@ export function HitDetectorTab() {
   const selectedChars = selectedIds
     .map((id) => characters.find((c) => c.characterId === id))
     .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  const systemByChar = useCharacterSystems(
+    selectedChars.filter((c) => !disabledIds.includes(c.characterId)).map((c) => c.characterId),
+    selectedChars.length > 0
+  );
 
   const availableToAdd = characters.filter((c) => !selectedIds.includes(c.characterId));
 
@@ -350,7 +413,7 @@ export function HitDetectorTab() {
           <ShieldAlert className="h-4 w-4 text-rose-400" />
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-              Multibox Hit Detector
+              Multibox Monitor
             </div>
             <div className="text-[11px] text-eve-muted">
               Flashes red when incoming hits are logged. Click any pilot tile to switch to their EVE client.
@@ -481,15 +544,65 @@ export function HitDetectorTab() {
                       <option value="custom">Preview: Crop</option>
                     </select>
                     {charCfg.mode === 'custom' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const img = await window.eveLens.hitDetector.captureClient(c.characterName);
+                            if (img) {
+                              setPendingBox(null);
+                              setAreaName('');
+                              setAreaDesc('');
+                              setCropZoom(1);
+                              setCropPicker({ charId: c.characterId, img });
+                            }
+                          }}
+                          className="border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                        >
+                          Set Area
+                        </button>
+                        {(savedAreasByChar[c.characterId]?.length ?? 0) > 0 && (
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              const area = (savedAreasByChar[c.characterId] ?? []).find((a) => a.id === e.target.value);
+                              if (area) {
+                                updateCharPreview(c.characterId, {
+                                  mode: 'custom',
+                                  x: area.x,
+                                  y: area.y,
+                                  w: area.w,
+                                  h: area.h
+                                });
+                              }
+                            }}
+                            title="Apply a saved crop area for this character"
+                            className="max-w-[120px] border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-text outline-none"
+                          >
+                            <option value="" disabled>
+                              Saved Areas...
+                            </option>
+                            {(savedAreasByChar[c.characterId] ?? []).map((a) => (
+                              <option key={a.id} value={a.id} title={a.description || a.name}>
+                                {a.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </>
+                    )}
+                    {charCfg.mode !== 'off' && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          const img = await window.eveLens.hitDetector.captureClient(c.characterName);
-                          if (img) setCropPicker({ charId: c.characterId, img });
-                        }}
-                        className="border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+                        onClick={() => togglePreviewMuted(c.characterId)}
+                        title="Turn this pilot's live preview ON or OFF without changing its Full/Crop setting"
+                        className={`border px-1.5 py-0.5 text-[10px] font-semibold ${
+                          !previewMutedIds.includes(c.characterId)
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                            : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                        }`}
                       >
-                        Set Area
+                        {!previewMutedIds.includes(c.characterId) ? 'Preview: ON' : 'Preview: OFF'}
                       </button>
                     )}
                     <button
@@ -535,6 +648,11 @@ export function HitDetectorTab() {
                     />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-bold text-eve-text">{c.characterName}</div>
+                      {systemByChar[c.characterId] && (
+                        <div className="truncate text-[10px] text-eve-accent">
+                          {systemByChar[c.characterId]}
+                        </div>
+                      )}
                       {isFlashing && hit ? (
                         <div className="mt-0.5 truncate text-[10px] text-rose-300">
                           -{hit.damage} ({hit.quality}) · {hit.attacker}
@@ -549,7 +667,7 @@ export function HitDetectorTab() {
                   <ClientPreviewCanvas
                     characterName={c.characterName}
                     config={charCfg}
-                    enabled={running && !isDisabled}
+                    enabled={running && !isDisabled && !previewMutedIds.includes(c.characterId) && !cropPicker}
                   />
                 </div>
               </div>
@@ -559,68 +677,230 @@ export function HitDetectorTab() {
       )}
 
       {cropPicker && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4">
           <div className="photon-panel flex max-w-[95vw] flex-col gap-3 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
                 Click and drag over your Drone window (or desired region)
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setCropPicker(null);
-                  setDragBox(null);
-                }}
-                className="text-xs text-eve-muted hover:text-eve-text"
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCropZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
+                  className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-eve-text hover:border-eve-accent"
+                  title="Zoom out"
+                >
+                  -
+                </button>
+                <span className="num-mono w-10 text-center text-[11px] text-eve-accent">{cropZoom.toFixed(1)}x</span>
+                <button
+                  type="button"
+                  onClick={() => setCropZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))))}
+                  className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[11px] text-eve-text hover:border-eve-accent"
+                  title="Zoom in"
+                >
+                  +
+                </button>
+                {cropZoom !== 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setCropZoom(1)}
+                    className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-muted hover:text-eve-text"
+                  >
+                    Reset
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCropPicker(null);
+                    setDragBox(null);
+                  }}
+                  className="ml-2 text-xs text-eve-muted hover:text-eve-text"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
             <div
-              className="relative cursor-crosshair select-none overflow-hidden border border-eve-border bg-black"
-              onMouseDown={(e) => {
-                const rect = (cropImgRef.current ?? e.currentTarget).getBoundingClientRect();
-                const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-                const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
-                setDragBox({ x1: x, y1: y, x2: x, y2: y });
-              }}
-              onMouseMove={(e) => {
-                if (!dragBox) return;
-                const rect = (cropImgRef.current ?? e.currentTarget).getBoundingClientRect();
-                const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-                const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
-                setDragBox((prev) => (prev ? { ...prev, x2: x, y2: y } : null));
-              }}
-              onMouseUp={() => {
-                if (!dragBox) return;
-                const x = Number(Math.min(dragBox.x1, dragBox.x2).toFixed(2));
-                const y = Number(Math.min(dragBox.y1, dragBox.y2).toFixed(2));
-                const w = Math.max(1, Number(Math.abs(dragBox.x2 - dragBox.x1).toFixed(2)));
-                const h = Math.max(1, Number(Math.abs(dragBox.y2 - dragBox.y1).toFixed(2)));
-                updateCharPreview(cropPicker.charId, { mode: 'custom', x, y, w, h });
-                setCropPicker(null);
-                setDragBox(null);
+              className="max-h-[70vh] overflow-auto border border-eve-border bg-black"
+              onWheel={(e) => {
+                e.preventDefault();
+                setCropZoom((z) =>
+                  e.deltaY < 0
+                    ? Math.min(4, Number((z + 0.25).toFixed(2)))
+                    : Math.max(1, Number((z - 0.25).toFixed(2)))
+                );
               }}
             >
-              <img
-                ref={cropImgRef}
-                src={cropPicker.img}
-                alt="EVE Client"
-                draggable={false}
-                className="block max-h-[82vh] max-w-full w-auto"
-              />
-              {dragBox && (
-                <div
-                  className="pointer-events-none absolute border-2 border-emerald-400 bg-emerald-400/20"
-                  style={{
-                    left: `${Math.min(dragBox.x1, dragBox.x2)}%`,
-                    top: `${Math.min(dragBox.y1, dragBox.y2)}%`,
-                    width: `${Math.abs(dragBox.x2 - dragBox.x1)}%`,
-                    height: `${Math.abs(dragBox.y2 - dragBox.y1)}%`
-                  }}
+              <div
+                className="relative cursor-crosshair select-none"
+                style={{ width: `${cropZoom * 100}%` }}
+                onMouseDown={(e) => {
+                  const rect = (cropImgRef.current ?? e.currentTarget).getBoundingClientRect();
+                  const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+                  const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+                  setPendingBox(null);
+                  setDragBox({ x1: x, y1: y, x2: x, y2: y });
+                }}
+                onMouseMove={(e) => {
+                  if (!dragBox) return;
+                  const rect = (cropImgRef.current ?? e.currentTarget).getBoundingClientRect();
+                  const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+                  const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+                  setDragBox((prev) => (prev ? { ...prev, x2: x, y2: y } : null));
+                }}
+                onMouseUp={() => {
+                  if (!dragBox) return;
+                  const x = Number(Math.min(dragBox.x1, dragBox.x2).toFixed(2));
+                  const y = Number(Math.min(dragBox.y1, dragBox.y2).toFixed(2));
+                  const w = Math.max(1, Number(Math.abs(dragBox.x2 - dragBox.x1).toFixed(2)));
+                  const h = Math.max(1, Number(Math.abs(dragBox.y2 - dragBox.y1).toFixed(2)));
+                  setPendingBox({ x, y, w, h });
+                  setDragBox(null);
+                }}
+              >
+                <img
+                  ref={cropImgRef}
+                  src={cropPicker.img}
+                  alt="EVE Client"
+                  draggable={false}
+                  className="block w-full h-auto"
                 />
-              )}
+                {(dragBox || pendingBox) && (
+                  <div
+                    className="pointer-events-none absolute border-2 border-emerald-400 bg-emerald-400/20"
+                    style={
+                      dragBox
+                        ? {
+                            left: `${Math.min(dragBox.x1, dragBox.x2)}%`,
+                            top: `${Math.min(dragBox.y1, dragBox.y2)}%`,
+                            width: `${Math.abs(dragBox.x2 - dragBox.x1)}%`,
+                            height: `${Math.abs(dragBox.y2 - dragBox.y1)}%`
+                          }
+                        : {
+                            left: `${pendingBox!.x}%`,
+                            top: `${pendingBox!.y}%`,
+                            width: `${pendingBox!.w}%`,
+                            height: `${pendingBox!.h}%`
+                          }
+                    }
+                  />
+                )}
+              </div>
             </div>
+            {pendingBox && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-eve-border pt-2 text-xs">
+                <div
+                  className="relative h-14 w-24 shrink-0 overflow-hidden border border-emerald-500/60 bg-black"
+                  title="Preview of selected crop area"
+                >
+                  <div
+                    className="h-full w-full bg-no-repeat"
+                    style={{
+                      backgroundImage: `url(${cropPicker.img})`,
+                      backgroundSize: `${(100 / Math.max(1, pendingBox.w)) * 100}% ${(100 / Math.max(1, pendingBox.h)) * 100}%`,
+                      backgroundPosition: `${pendingBox.w < 100 ? (pendingBox.x / (100 - pendingBox.w)) * 100 : 0}% ${pendingBox.h < 100 ? (pendingBox.y / (100 - pendingBox.h)) * 100 : 0}%`
+                    }}
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={areaName}
+                  onChange={(e) => setAreaName(e.target.value)}
+                  placeholder="Area name (e.g. Drone Bay)"
+                  className="w-44 border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
+                />
+                <input
+                  type="text"
+                  value={areaDesc}
+                  onChange={(e) => setAreaDesc(e.target.value)}
+                  placeholder="Description (optional)"
+                  className="min-w-[180px] flex-1 border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
+                />
+                <button
+                  type="button"
+                  disabled={!areaName.trim()}
+                  onClick={() => {
+                    const newArea: SavedPreviewArea = {
+                      id: `${Date.now()}`,
+                      name: areaName.trim(),
+                      description: areaDesc.trim(),
+                      ...pendingBox
+                    };
+                    const existing = savedAreasByChar[cropPicker.charId] ?? [];
+                    saveAreasForChar(cropPicker.charId, [...existing, newArea]);
+                    updateCharPreview(cropPicker.charId, { mode: 'custom', ...pendingBox });
+                    setCropPicker(null);
+                    setPendingBox(null);
+                  }}
+                  className="border border-emerald-500/60 bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+                >
+                  Save &amp; Apply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCharPreview(cropPicker.charId, { mode: 'custom', ...pendingBox });
+                    setCropPicker(null);
+                    setPendingBox(null);
+                  }}
+                  className="border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+                >
+                  Apply Only
+                </button>
+              </div>
+            )}
+            {(savedAreasByChar[cropPicker.charId]?.length ?? 0) > 0 && (
+              <div className="border-t border-eve-border pt-2">
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+                  Saved Areas
+                </div>
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                  {(savedAreasByChar[cropPicker.charId] ?? []).map((a) => (
+                    <div
+                      key={a.id}
+                      className="flex items-center gap-1.5 border border-eve-border bg-eve-bg px-2 py-1 text-[11px]"
+                      title={a.description || `${a.w}% × ${a.h}%`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateCharPreview(cropPicker.charId, {
+                            mode: 'custom',
+                            x: a.x,
+                            y: a.y,
+                            w: a.w,
+                            h: a.h
+                          });
+                          setCropPicker(null);
+                          setPendingBox(null);
+                        }}
+                        className="text-left hover:text-eve-accent"
+                      >
+                        <span className="font-semibold text-eve-text">{a.name}</span>
+                        {a.description && (
+                          <span className="ml-1.5 text-[10px] text-eve-muted">({a.description})</span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          saveAreasForChar(
+                            cropPicker.charId,
+                            (savedAreasByChar[cropPicker.charId] ?? []).filter((item) => item.id !== a.id)
+                          )
+                        }
+                        className="text-[10px] text-eve-muted hover:text-eve-danger"
+                        title="Delete saved area"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

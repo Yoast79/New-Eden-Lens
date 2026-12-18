@@ -10,7 +10,11 @@ export const intelHubModule: ModuleDefinition = {
   icon: Radar,
   requiredEsiScopes: [
     'esi-location.read_location.v1',
-    'esi-characters.read_standings.v1'
+    'esi-characters.read_standings.v1',
+    'esi-characters.read_contacts.v1',
+    'esi-characters.write_contacts.v1',
+    'esi-corporations.read_contacts.v1',
+    'esi-alliances.read_contacts.v1'
   ],
   acceptedClipboardFormats: ['local', 'dscan'],
   defaultEnabled: true,

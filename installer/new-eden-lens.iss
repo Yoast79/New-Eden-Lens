@@ -1,5 +1,5 @@
 #define MyAppName "New Eden Lens"
-#define MyAppVersion "0.9.0"
+#define MyAppVersion "0.9.2"
 #define MyAppPublisher "New Eden Lens"
 #define MyAppURL "https://new-eden-lens.com"
 #define MyAppExeName "New Eden Lens.exe"
@@ -30,7 +30,7 @@ WizardSmallImageFile=wizard-small.bmp
 WizardResizable=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -67,12 +67,57 @@ begin
   BitmapCtrl.Bitmap.Canvas.Font.Color := $F8BD38;
   BitmapCtrl.Bitmap.Canvas.Brush.Style := bsClear;
   TW := BitmapCtrl.Bitmap.Canvas.TextWidth(VerText);
-  BitmapCtrl.Bitmap.Canvas.TextOut((BitmapCtrl.Bitmap.Width - TW) div 2, 208, VerText);
+  BitmapCtrl.Bitmap.Canvas.TextOut((BitmapCtrl.Bitmap.Width - TW) div 2, 56, VerText);
 end;
 
 procedure InitializeWizard();
 begin
+  WizardForm.Color := $0020120B;
+  WizardForm.WelcomePage.Color := $0020120B;
+  WizardForm.InnerPage.Color := $0020120B;
+  WizardForm.FinishedPage.Color := $0020120B;
+  WizardForm.MainPanel.Color := $002B1A11;
+
+  WizardForm.WelcomeLabel1.Font.Color := $00F1F5F9;
+  WizardForm.WelcomeLabel2.Font.Color := $00CBD5E1;
+  WizardForm.PageNameLabel.Font.Color := $00F1F5F9;
+  WizardForm.PageDescriptionLabel.Font.Color := $00CBD5E1;
+  WizardForm.FinishedHeadingLabel.Font.Color := $00F1F5F9;
+  WizardForm.FinishedLabel.Font.Color := $00CBD5E1;
+  WizardForm.SelectDirLabel.Font.Color := $00CBD5E1;
+  WizardForm.SelectDirBrowseLabel.Font.Color := $00CBD5E1;
+  WizardForm.DiskSpaceLabel.Font.Color := $00CBD5E1;
+  WizardForm.ReadyLabel.Font.Color := $00CBD5E1;
+  WizardForm.SelectTasksLabel.Font.Color := $00CBD5E1;
+  WizardForm.StatusLabel.Font.Color := $00CBD5E1;
+  WizardForm.FilenameLabel.Font.Color := $0094A3B8;
+  WizardForm.TasksList.Color := $0020120B;
+  WizardForm.TasksList.Font.Color := $00F1F5F9;
+  WizardForm.RunList.Color := $0020120B;
+  WizardForm.RunList.Font.Color := $00F1F5F9;
+
   DrawSidebarVersion(WizardForm.WizardBitmapImage);
   DrawSidebarVersion(WizardForm.WizardBitmapImage2);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  UserDataDir: string;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    UserDataDir := ExpandConstant('{userappdata}\new-eden-lens');
+    if not DirExists(UserDataDir) then
+      UserDataDir := ExpandConstant('{userappdata}\New Eden Lens');
+    if DirExists(UserDataDir) then
+    begin
+      if MsgBox('Do you also want to remove your local New Eden Lens data (registered characters, settings, database, and cache)?' + #13#10#13#10 +
+                'Click Yes to delete all local data, or No to keep it for future installs.',
+                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      begin
+        DelTree(UserDataDir, True, True, True);
+      end;
+    end;
+  end;
 end;
 

@@ -38,6 +38,44 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const notifiedAttacksRef = useRef(new Set<string>());
+  const [lpFilter, setLpFilter] = useState<{ corpIds: number[]; itemName: string } | null>(() => {
+    try {
+      const raw = window.localStorage.getItem('nel:structuresLpFilter');
+      return raw ? (JSON.parse(raw) as { corpIds: number[]; itemName: string }) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [lpStations, setLpStations] = useState<
+    Array<{
+      stationId: number;
+      stationName: string;
+      solarSystemId: number;
+      solarSystemName: string;
+      security: number;
+      corporationId: number;
+    }>
+  >([]);
+
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<{ corpIds: number[]; itemName: string }>).detail;
+      if (detail?.corpIds?.length) setLpFilter(detail);
+    };
+    window.addEventListener('eveLens:openStructuresForLp', onOpen);
+    return () => window.removeEventListener('eveLens:openStructuresForLp', onOpen);
+  }, []);
+
+  useEffect(() => {
+    if (!lpFilter?.corpIds?.length) {
+      setLpStations([]);
+      return;
+    }
+    void window.eveLens.sde
+      .getStationsByCorps(lpFilter.corpIds)
+      .then((rows) => setLpStations(rows))
+      .catch(() => setLpStations([]));
+  }, [lpFilter]);
 
   // Manual war-target / custom timer form
   const [name, setName] = useState('');
@@ -181,6 +219,47 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
   return (
     <div className="flex h-full flex-col gap-3 overflow-hidden p-4">
       {/* Header + Tabs */}
+      {lpFilter && (
+        <div className="photon-panel flex max-h-60 flex-col gap-2 border border-eve-accent/50 p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-eve-accent">
+              LP Store Stations for &ldquo;{lpFilter.itemName}&rdquo; ({lpStations.length} stations)
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                window.localStorage.removeItem('nel:structuresLpFilter');
+                setLpFilter(null);
+                setLpStations([]);
+              }}
+              className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-muted hover:text-eve-text"
+            >
+              Clear Filter
+            </button>
+          </div>
+          <div className="overflow-y-auto">
+            {lpStations.length === 0 ? (
+              <div className="py-2 text-xs text-eve-muted">No NPC stations found for these corporations.</div>
+            ) : (
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                {lpStations.map((st) => (
+                  <div
+                    key={st.stationId}
+                    className="flex items-center justify-between border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="truncate text-eve-text" title={st.stationName}>
+                      {st.stationName}
+                    </span>
+                    <span className="ml-2 shrink-0 text-[10px] text-eve-accent">
+                      {st.solarSystemName} ({st.security.toFixed(1)})
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">

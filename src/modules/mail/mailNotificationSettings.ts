@@ -1,18 +1,23 @@
 import type { CommunicationDto, MailHeaderDto } from '@shared/types/modules-data';
+import { speakTts } from '@/core/utils/alertSounds';
 
 export type MailSoundId =
   | 'aura-ping'
   | 'concord-chime'
   | 'envelope-drop'
   | 'crystal-note'
-  | 'neocom-pop';
+  | 'neocom-pop'
+  | 'tts-male'
+  | 'tts-female';
 
 export const MAIL_SOUND_OPTIONS: Array<{ id: MailSoundId; label: string }> = [
   { id: 'aura-ping', label: 'Aura Soft Ping' },
   { id: 'concord-chime', label: 'CONCORD Dispatch' },
   { id: 'envelope-drop', label: 'Mail Drop' },
   { id: 'crystal-note', label: 'Crystal Note' },
-  { id: 'neocom-pop', label: 'Neocom Pop' }
+  { id: 'neocom-pop', label: 'Neocom Pop' },
+  { id: 'tts-male', label: 'TTS Voice (Male)' },
+  { id: 'tts-female', label: 'TTS Voice (Female)' }
 ];
 
 export type CommCategoryKey =
@@ -318,7 +323,7 @@ export function isCommNotifEnabled(n: CommunicationDto, s: MailNotificationSetti
 
 type MailTone = { freq: number; delay: number; duration: number; type: OscillatorType; scale?: number };
 
-const MAIL_SOUND_PATTERNS: Record<MailSoundId, MailTone[]> = {
+const MAIL_SOUND_PATTERNS: Record<Exclude<MailSoundId, 'tts-male' | 'tts-female'>, MailTone[]> = {
   'aura-ping': [
     { freq: 523.25, delay: 0, duration: 0.14, type: 'sine', scale: 0.9 },
     { freq: 659.25, delay: 0.1, duration: 0.22, type: 'sine', scale: 1.0 }
@@ -341,7 +346,11 @@ const MAIL_SOUND_PATTERNS: Record<MailSoundId, MailTone[]> = {
   ]
 };
 
-export function playMailNotificationSound(soundId: MailSoundId, volume = 0.6): void {
+export function playMailNotificationSound(soundId: MailSoundId, volume = 0.6, ttsText?: string): void {
+  if (soundId === 'tts-male' || soundId === 'tts-female') {
+    speakTts(ttsText || 'New EVE Mail', soundId === 'tts-female' ? 'female' : 'male', volume);
+    return;
+  }
   try {
     const AudioCtx =
       window.AudioContext ||

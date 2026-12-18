@@ -10,6 +10,12 @@ files:
 extraResources:
   - from: resources
     to: .
+    filter:
+      - "**/*"
+      - "!Screenshots/**"
+      - "!Screenshots"
+  - from: native/dwm-thumbnail/build/Release/dwm_thumbnail.node
+    to: native/dwm-thumbnail/build/Release/dwm_thumbnail.node
 win:
   target:
     - dir

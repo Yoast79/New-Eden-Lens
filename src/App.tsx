@@ -90,6 +90,12 @@ function LensWorkspace() {
     };
   }, []);
 
+  const [sdeUpdatePrompt, setSdeUpdatePrompt] = useState<{
+    remoteTag: string;
+    downloading: boolean;
+    error?: string;
+  } | null>(null);
+
   useEffect(() => {
     const t = window.setTimeout(() => {
       void window.eveLens.app
@@ -111,6 +117,35 @@ function LensWorkspace() {
   }, []);
 
   useEffect(() => {
+    if (!sdeStatus?.installed) return;
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      void window.eveLens.sde
+        .checkUpdate()
+        .then((res) => {
+          if (cancelled || !res.available || !res.remoteTag) return;
+          const skipped = window.localStorage.getItem('nel:sde-skipped-tag');
+          const lastTag = window.localStorage.getItem('nel:sde-last-remote-tag');
+          if (skipped === res.remoteTag || lastTag === res.remoteTag) return;
+          if (!lastTag && sdeStatus.importedAt) {
+            const remoteMs = Date.parse(res.remoteTag);
+            const localMs = sdeStatus.importedAt;
+            if (Number.isFinite(remoteMs) && Number.isFinite(localMs) && remoteMs <= localMs) {
+              window.localStorage.setItem('nel:sde-last-remote-tag', res.remoteTag);
+              return;
+            }
+          }
+          setSdeUpdatePrompt({ remoteTag: res.remoteTag, downloading: false });
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [sdeStatus?.installed, sdeStatus?.importedAt]);
+
+  useEffect(() => {
     const onSendToSkillPlanner = (e: Event) => {
       const eft = (e as CustomEvent<string>).detail;
       if (!eft) return;
@@ -118,7 +153,17 @@ function LensWorkspace() {
       setActiveModuleId('skill-planner');
     };
     window.addEventListener('eveLens:sendToSkillPlanner', onSendToSkillPlanner);
-    return () => window.removeEventListener('eveLens:sendToSkillPlanner', onSendToSkillPlanner);
+    const onOpenStructuresForLp = (e: Event) => {
+      const detail = (e as CustomEvent<{ corpIds: number[]; itemName: string }>).detail;
+      if (!detail?.corpIds?.length) return;
+      window.localStorage.setItem('nel:structuresLpFilter', JSON.stringify(detail));
+      setActiveModuleId('tactical-map');
+    };
+    window.addEventListener('eveLens:openStructuresForLp', onOpenStructuresForLp);
+    return () => {
+      window.removeEventListener('eveLens:sendToSkillPlanner', onSendToSkillPlanner);
+      window.removeEventListener('eveLens:openStructuresForLp', onOpenStructuresForLp);
+    };
   }, [setActiveModuleId]);
 
   const refreshTelemetry = useCallback(async () => {
@@ -275,7 +320,66 @@ function LensWorkspace() {
       {accountManagerOpen && <AccountManagerModal onClose={() => setAccountManagerOpen(false)} />}
       {moduleManagerOpen && <ModuleManagerModal onClose={() => setModuleManagerOpen(false)} />}
       {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
-      <MotdModal />
+      {!updatePrompt && !sdeUpdatePrompt && <MotdModal />}
+      {!updatePrompt && sdeUpdatePrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="photon-panel w-full max-w-md border border-eve-border-strong bg-eve-panel p-5 shadow-2xl">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-eve-accent">
+              New SDE Available
+            </h2>
+            <p className="mt-2 text-xs text-eve-text">
+              A newer Static Data Export (SDE) is available from Fuzzwork ({sdeUpdatePrompt.remoteTag}).
+              Updating ensures new ships, modules, and event items show their proper names.
+            </p>
+            {sdeUpdatePrompt.error && (
+              <p className="mt-2 text-xs text-eve-danger">{sdeUpdatePrompt.error}</p>
+            )}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={sdeUpdatePrompt.downloading}
+                onClick={() => {
+                  window.localStorage.setItem('nel:sde-skipped-tag', sdeUpdatePrompt.remoteTag);
+                  setSdeUpdatePrompt(null);
+                }}
+                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text disabled:opacity-50"
+              >
+                Skip This Version
+              </button>
+              <button
+                type="button"
+                disabled={sdeUpdatePrompt.downloading}
+                onClick={async () => {
+                  setSdeUpdatePrompt((prev) => (prev ? { ...prev, downloading: true, error: undefined } : null));
+                  try {
+                    const next = await window.eveLens.sde.importFuzzwork();
+                    window.localStorage.setItem('nel:sde-last-remote-tag', sdeUpdatePrompt.remoteTag);
+                    setSdeStatus(next);
+                    if (next.installed) {
+                      setSdeRevision((r) => r + 1);
+                      setVisitedModuleIds(activeModule ? new Set([activeModule.definition.id]) : new Set());
+                    }
+                    setSdeUpdatePrompt(null);
+                  } catch (err) {
+                    setSdeUpdatePrompt((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            downloading: false,
+                            error: err instanceof Error ? err.message : 'Failed to download SDE'
+                          }
+                        : null
+                    );
+                  }
+                }}
+                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
+              >
+                {sdeUpdatePrompt.downloading ? 'Downloading SDE...' : 'Download SDE'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {moduleHelpOpen && activeModule && (
         <ModuleHelpModal
           moduleId={activeModule.definition.id}

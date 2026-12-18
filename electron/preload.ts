@@ -58,9 +58,14 @@ const bridgeApi: ElectronBridgeApi = {
   sde: {
     getStatus: () => ipcRenderer.invoke('sde:getStatus'),
     importFuzzwork: () => ipcRenderer.invoke('sde:importFuzzwork'),
+    checkUpdate: () => ipcRenderer.invoke('sde:checkUpdate'),
     importLocalSqlite: () => ipcRenderer.invoke('sde:importLocalSqlite'),
     searchTypes: (query: string, limit?: number) =>
       ipcRenderer.invoke('sde:searchTypes', query, limit),
+    getStationsByCorps: (corpIds: number[]) =>
+      ipcRenderer.invoke('sde:getStationsByCorps', corpIds),
+    getJumpsFromSystem: (originSystemId: number, targetSystemIds: number[]) =>
+      ipcRenderer.invoke('sde:getJumpsFromSystem', originSystemId, targetSystemIds),
     lookupTypesByNames: (names: string[]) =>
       ipcRenderer.invoke('sde:lookupTypesByNames', names),
     searchSystems: (query: string, limit?: number) =>
@@ -99,6 +104,11 @@ const bridgeApi: ElectronBridgeApi = {
     deleteInvestment: (id: number) => ipcRenderer.invoke('market:deleteInvestment', id),
     getLpOffers: (corporationId: number, regionId: number) =>
       ipcRenderer.invoke('market:getLpOffers', corporationId, regionId),
+    buildLpIndex: () => ipcRenderer.invoke('market:buildLpIndex'),
+    findStoresForType: (typeId: number, regionId: number) =>
+      ipcRenderer.invoke('market:findStoresForType', typeId, regionId),
+    searchLpItems: (query: string, limit?: number) =>
+      ipcRenderer.invoke('market:searchLpItems', query, limit),
     getCharacterLp: (characterId: number) => ipcRenderer.invoke('market:getCharacterLp', characterId),
     listNpcCorporations: () => ipcRenderer.invoke('market:listNpcCorporations'),
     getCharacterOrders: (characterId: number | null, forceRefresh?: boolean) =>
@@ -232,6 +242,15 @@ const bridgeApi: ElectronBridgeApi = {
       ipcRenderer.invoke('hitDetector:focusClient', characterName),
     getSourceId: (characterName: string) =>
       ipcRenderer.invoke('hitDetector:getSourceId', characterName),
+    dwmSync: (
+      slots: Array<{
+        key: string;
+        characterName: string;
+        rect: { left: number; top: number; right: number; bottom: number };
+        crop?: { x: number; y: number; w: number; h: number };
+      }>
+    ) => ipcRenderer.invoke('hitDetector:dwmSync', slots),
+    dwmClear: () => ipcRenderer.invoke('hitDetector:dwmClear'),
     captureClient: (characterName: string, crop?: { x: number; y: number; w: number; h: number }) =>
       ipcRenderer.invoke('hitDetector:captureClient', characterName, crop),
     onHit: (handler) => {

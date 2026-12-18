@@ -26,6 +26,80 @@ export class SdeRepository {
     };
   }
 
+  getJumpsFromSystem(originSystemId: number, targetSystemIds: number[]): Record<number, number> {
+    const out: Record<number, number> = {};
+    if (!originSystemId || targetSystemIds.length === 0) return out;
+    const targets = new Set(targetSystemIds.filter((id) => id > 0));
+    out[originSystemId] = 0;
+    if (targets.size === 1 && targets.has(originSystemId)) return out;
+    try {
+      const gates = this.db.all<{ from_solar_system_id: number; to_solar_system_id: number }>(
+        'SELECT from_solar_system_id, to_solar_system_id FROM sde_stargates'
+      );
+      const adj = new Map<number, number[]>();
+      for (const g of gates) {
+        let list = adj.get(g.from_solar_system_id);
+        if (!list) {
+          list = [];
+          adj.set(g.from_solar_system_id, list);
+        }
+        list.push(g.to_solar_system_id);
+      }
+      const visited = new Set<number>([originSystemId]);
+      const queue: Array<[number, number]> = [[originSystemId, 0]];
+      let head = 0;
+      let foundCount = targets.has(originSystemId) ? 1 : 0;
+      while (head < queue.length && foundCount < targets.size) {
+        const [cur, dist] = queue[head++];
+        const neighbors = adj.get(cur);
+        if (!neighbors) continue;
+        for (const nxt of neighbors) {
+          if (visited.has(nxt)) continue;
+          visited.add(nxt);
+          const nd = dist + 1;
+          if (targets.has(nxt)) {
+            out[nxt] = nd;
+            foundCount++;
+          }
+          queue.push([nxt, nd]);
+        }
+      }
+    } catch {
+      // ignore if sde_stargates not imported
+    }
+    return out;
+  }
+
+  getStationsByCorps(corpIds: number[]) {
+    const ids = Array.from(new Set((corpIds ?? []).filter((id) => Number.isFinite(id) && id > 0)));
+    if (ids.length === 0) return [];
+    const ph = ids.map(() => '?').join(',');
+    try {
+      return this.db.all<{
+        stationId: number;
+        stationName: string;
+        solarSystemId: number;
+        solarSystemName: string;
+        security: number;
+        corporationId: number;
+      }>(
+        `SELECT st.station_id AS stationId, st.station_name AS stationName,
+                st.solar_system_id AS solarSystemId,
+                COALESCE(sys.solar_system_name, 'System ' || st.solar_system_id) AS solarSystemName,
+                COALESCE(sys.security, 0) AS security,
+                st.corporation_id AS corporationId
+         FROM sde_sta_stations st
+         LEFT JOIN sde_solar_systems sys ON sys.solar_system_id = st.solar_system_id
+         WHERE st.corporation_id IN (${ph})
+         ORDER BY sys.security DESC, st.station_name ASC
+         LIMIT 250`,
+        ids
+      );
+    } catch {
+      return [];
+    }
+  }
+
   searchTypes(query: string, limit = 40): InvTypeRow[] {
     const trimmed = query.trim();
     if (!trimmed) return [];

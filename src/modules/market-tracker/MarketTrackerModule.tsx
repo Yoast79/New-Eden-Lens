@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
   Bar,
@@ -64,7 +64,12 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   const [searchQuery, setSearchQuery] = useState('');
   const [searchHits, setSearchHits] = useState<InvTypeRow[]>([]);
 
+  const suppressSearchRef = useRef(false);
   useEffect(() => {
+    if (suppressSearchRef.current) {
+      suppressSearchRef.current = false;
+      return;
+    }
     if (searchQuery.length < 2) {
       setSearchHits([]);
       return;
@@ -91,7 +96,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   });
 
   const [investments, setInvestments] = useState<MarketInvestmentRow[]>([]);
-  const [buyQty, setBuyQty] = useState('10');
+  const [buyQty, setBuyQty] = useState('');
   const [buyPrice, setBuyPrice] = useState('');
   const [brokerPct, setBrokerPct] = useState('3.0');
   const [taxPct, setTaxPct] = useState('3.6');
@@ -219,6 +224,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   const selectType = async (item: InvTypeRow) => {
     setSelectedItem(item);
     setSearchHits([]);
+    suppressSearchRef.current = true;
     setSearchQuery(item.typeName);
     const [hist, quotes] = await Promise.all([
       window.eveLens.market.getHistory(regionId, item.typeId),
@@ -736,7 +742,11 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                   <button
                     key={t.typeId}
                     type="button"
-                    onClick={() => void selectType(t)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setSearchHits([]);
+                      void selectType(t);
+                    }}
                     className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-eve-accent-muted"
                   >
                     <EveIcon path={`types/${t.typeId}/icon?size=64`} size={20} alt={t.typeName} />
@@ -770,7 +780,10 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="photon-panel flex h-72 flex-col p-3 lg:col-span-6">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider">
-            <span>
+            <span className="flex items-center gap-2">
+              {selectedItem && (
+                <EveIcon path={`types/${selectedItem.typeId}/icon?size=64`} size={20} alt={selectedItem.typeName} />
+              )}
               {selectedItem ? `${selectedItem.typeName} - 60d Market History` : 'Select an Item to View Price History'}
             </span>
             {selectedItem && (
@@ -881,7 +894,10 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                     <span className="num-mono font-semibold text-eve-accent">{sell > 0 ? formatIsk(sell) : '-'}</span>
                   </div>
                   <div className="flex items-center justify-between border-b border-eve-border/40 pb-1">
-                    <span className="text-eve-muted">Spread / Margin</span>
+                    <div>
+                      <div className="text-eve-muted">Spread / Margin (Sell − Buy)</div>
+                      <div className="text-[10px] text-eve-muted/75">Difference between best sell and best buy</div>
+                    </div>
                     <span className="num-mono text-emerald-300">
                       {spread > 0 ? `${formatIsk(spread)} (${spreadPct.toFixed(1)}%)` : '-'}
                     </span>
@@ -893,12 +909,15 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                     </span>
                   </div>
                   <div className="flex items-center justify-between border-b border-eve-border/40 pb-1">
-                    <span className="text-eve-muted">7d / 30d Avg Vol</span>
+                    <div>
+                      <div className="text-eve-muted">7d / 30d Avg Vol</div>
+                      <div className="text-[10px] text-eve-muted/75">Average daily units traded over the last 7 days vs 30 days</div>
+                    </div>
                     <span className="num-mono text-eve-text">
                       {history.length > 0 ? `${avg7.toLocaleString()} / ${avg30.toLocaleString()}` : '-'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between" title="Lowest and highest daily price over the last 60 days">
                     <span className="text-eve-muted">60d Low / High</span>
                     <span className="num-mono text-eve-muted">
                       {history.length > 0 ? `${formatIsk(low60)} / ${formatIsk(high60)}` : '-'}
@@ -911,8 +930,11 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
         </div>
 
         <form onSubmit={(e) => void handleAddInvestment(e)} className="photon-panel flex flex-col justify-between gap-2 p-3 lg:col-span-3">
-          <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider">
-            Log Personal Investment
+          <div className="border-b border-eve-border pb-2">
+            <div className="text-xs font-semibold uppercase tracking-wider">Log Personal Investment</div>
+            <div className="mt-0.5 text-[10px] text-eve-muted">
+              Record a buy position to track live profit/loss after fees.
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <label className="space-y-1">
@@ -921,6 +943,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                 type="number"
                 value={buyQty}
                 onChange={(e) => setBuyQty(e.target.value)}
+                placeholder="e.g. 10"
                 className="num-mono w-full border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
               />
             </label>
@@ -960,10 +983,10 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
               type="button"
               disabled={!selectedItem}
               onClick={handleTrackItem}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 border border-eve-border bg-eve-bg py-1.5 text-xs font-semibold uppercase tracking-wider text-eve-text hover:border-eve-accent/60 hover:text-eve-accent disabled:opacity-40"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted py-1.5 text-xs font-semibold uppercase tracking-wider text-eve-accent disabled:opacity-40"
             >
               <Plus className="h-3.5 w-3.5" />
-              Track Item
+              Bookmark Item
             </button>
             <button
               type="submit"

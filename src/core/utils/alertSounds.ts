@@ -18,8 +18,45 @@ export const ALERT_SOUND_OPTIONS: AlertSoundOption[] = [
   { id: 'bell', label: 'Ship Bell' },
   { id: 'alert-pulse', label: 'Alert Pulse' },
   { id: 'subtle-tick', label: 'Subtle Tick' },
+  { id: 'tts-male', label: 'TTS Voice (Male)' },
+  { id: 'tts-female', label: 'TTS Voice (Female)' },
   { id: 'none', label: 'Silent (None)' }
 ];
+
+export function isTtsSound(id: AlertSoundId): boolean {
+  return id === 'tts-male' || id === 'tts-female';
+}
+
+let cachedVoices: SpeechSynthesisVoice[] = [];
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  cachedVoices = window.speechSynthesis.getVoices();
+  window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+    cachedVoices = window.speechSynthesis.getVoices();
+  });
+}
+
+export function speakTts(text: string, gender: 'male' | 'female', volume = 0.7): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
+  try {
+    const utter = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices();
+    const allVoices = voices.length > 0 ? voices : cachedVoices;
+    const enVoices = allVoices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+    const pool = enVoices.length > 0 ? enVoices : allVoices;
+    const match = pool.find((v) =>
+      gender === 'female'
+        ? /female|zira|hazel|susan|samantha|victoria|karen|aria|jenny|libby|sonia/i.test(v.name)
+        : /male|david|mark|george|daniel|alex|ryan|guy/i.test(v.name)
+    );
+    if (match) utter.voice = match;
+    utter.pitch = gender === 'female' ? 1.25 : 0.85;
+    utter.rate = 1.05;
+    utter.volume = Math.max(0, Math.min(1, volume));
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore speechSynthesis errors
+  }
+}
 
 type ToneStep = {
   freq: number;
@@ -30,7 +67,7 @@ type ToneStep = {
   gainScale?: number;
 };
 
-const SOUND_PATTERNS: Record<Exclude<AlertSoundId, 'none'>, ToneStep[]> = {
+const SOUND_PATTERNS: Record<Exclude<AlertSoundId, 'none' | 'tts-male' | 'tts-female'>, ToneStep[]> = {
   chime: [
     { freq: 880, delay: 0, duration: 0.25, type: 'sine', gainScale: 1 },
     { freq: 1174.66, delay: 0.12, duration: 0.35, type: 'sine', gainScale: 0.85 }
@@ -81,8 +118,12 @@ const SOUND_PATTERNS: Record<Exclude<AlertSoundId, 'none'>, ToneStep[]> = {
   ]
 };
 
-export function playAlertSound(soundId: AlertSoundId | undefined, volumePct = 70): void {
+export function playAlertSound(soundId: AlertSoundId | undefined, volumePct = 70, ttsText?: string): void {
   if (!soundId || soundId === 'none') return;
+  if (soundId === 'tts-male' || soundId === 'tts-female') {
+    speakTts(ttsText || 'Alert', soundId === 'tts-female' ? 'female' : 'male', volumePct / 100);
+    return;
+  }
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;

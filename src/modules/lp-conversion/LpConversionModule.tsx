@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Award, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
 import type { ModuleProps } from '@shared/types/module';
@@ -8,22 +8,69 @@ import { SortableHeader, type SortDirection } from '@/core/components/SortableHe
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { formatIsk } from '@/core/utils/format';
 
-const KNOWN_LP_CORPS: Array<{ id: number; name: string }> = [
-  { id: 1000130, name: 'Sisters of EVE' },
-  { id: 1000035, name: 'Caldari Navy' },
-  { id: 1000120, name: 'Federation Navy' },
-  { id: 1000051, name: 'Republic Fleet' },
-  { id: 1000125, name: 'CONCORD' },
-  { id: 1000129, name: 'Outer Ring Excavations' },
-  { id: 1000160, name: 'Thukker Mix' },
-  { id: 1000127, name: 'Guristas' },
-  { id: 1000135, name: 'Serpentis Corporation' },
-  { id: 1000134, name: 'Blood Raiders' },
-  { id: 1000179, name: '24th Imperial Crusade' },
-  { id: 1000180, name: 'State Protectorate' },
-  { id: 1000181, name: 'Federal Defense Union' },
-  { id: 1000182, name: 'Tribal Liberation Force' }
+const LP_FACTIONS: Array<{ faction: string; corps: Array<{ id: number; name: string }> }> = [
+  {
+    faction: 'Independent & CONCORD',
+    corps: [
+      { id: 1000130, name: 'Sisters of EVE' },
+      { id: 1000125, name: 'CONCORD' },
+      { id: 1000137, name: 'DED' },
+      { id: 1000129, name: 'Outer Ring Excavations' },
+      { id: 1000160, name: 'Thukker Mix' },
+      { id: 1000138, name: "Mordu's Legion" },
+      { id: 1000513, name: 'Nexus FreeNet' }
+    ]
+  },
+  {
+    faction: 'Caldari State',
+    corps: [
+      { id: 1000035, name: 'Caldari Navy' },
+      { id: 1000180, name: 'State Protectorate' },
+      { id: 1000003, name: 'Kaalakiota Corporation' },
+      { id: 1000009, name: 'Ishukone Corporation' },
+      { id: 1000006, name: 'Lai Dai Corporation' }
+    ]
+  },
+  {
+    faction: 'Gallente Federation',
+    corps: [
+      { id: 1000120, name: 'Federation Navy' },
+      { id: 1000181, name: 'Federal Defense Union' },
+      { id: 1000115, name: 'Duvolle Laboratories' },
+      { id: 1000110, name: 'CreoDron' }
+    ]
+  },
+  {
+    faction: 'Amarr Empire',
+    corps: [
+      { id: 1000179, name: '24th Imperial Crusade' },
+      { id: 1000084, name: 'Amarr Navy' },
+      { id: 1000092, name: 'Ministry of Internal Order' },
+      { id: 1000064, name: 'Carthum Conglomerate' }
+    ]
+  },
+  {
+    faction: 'Minmatar Republic',
+    corps: [
+      { id: 1000051, name: 'Republic Fleet' },
+      { id: 1000182, name: 'Tribal Liberation Force' },
+      { id: 1000049, name: 'Brutor Tribe' },
+      { id: 1000055, name: 'Boundless Creation' }
+    ]
+  },
+  {
+    faction: 'Pirate Factions',
+    corps: [
+      { id: 1000127, name: 'Guristas' },
+      { id: 1000135, name: 'Serpentis Corporation' },
+      { id: 1000134, name: 'Blood Raiders' },
+      { id: 1000124, name: 'Angel Cartel' },
+      { id: 1000136, name: "Sansha's Nation" }
+    ]
+  }
 ];
+
+const KNOWN_LP_CORPS: Array<{ id: number; name: string }> = LP_FACTIONS.flatMap((f) => f.corps);
 
 function fuzzyScore(query: string, target: string): number {
   const q = query.toLowerCase().trim();
@@ -49,6 +96,88 @@ function fuzzyScore(query: string, target: string): number {
 
 type SortKey = 'typeName' | 'lpCost' | 'iskCost' | 'netProfit' | 'iskPerLp';
 
+function LpItemSearchInput({
+  onSelectItem,
+  onClear
+}: {
+  onSelectItem: (item: { typeId: number; typeName: string }) => void;
+  onClear: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<Array<{ typeId: number; typeName: string }>>([]);
+  const skipNextRef = useRef(false);
+
+  useEffect(() => {
+    if (skipNextRef.current) {
+      skipNextRef.current = false;
+      return;
+    }
+    const q = query.trim();
+    if (q.length < 2) {
+      setHits([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void window.eveLens.market
+        .searchLpItems(q, 15)
+        .then((rows) => setHits(rows))
+        .catch(() => setHits([]));
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  return (
+    <div className="relative flex-1 min-w-[170px]">
+      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => {
+          const val = e.target.value;
+          setQuery(val);
+          if (!val.trim()) onClear();
+        }}
+        placeholder="Search items across stores..."
+        className="w-full bg-slate-950 border border-slate-700 rounded pl-8 pr-7 py-1.5 text-xs text-slate-100 placeholder-slate-500"
+      />
+      {query && (
+        <button
+          type="button"
+          onClick={() => {
+            setQuery('');
+            setHits([]);
+            onClear();
+          }}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+          title="Clear"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+      {hits.length > 0 && (
+        <div className="absolute z-20 left-0 mt-1 w-72 bg-slate-950 border border-slate-700 rounded shadow-xl max-h-60 overflow-auto">
+          {hits.map((item) => (
+            <button
+              key={item.typeId}
+              type="button"
+              onClick={() => {
+                skipNextRef.current = true;
+                setQuery(item.typeName);
+                setHits([]);
+                onSelectItem(item);
+              }}
+              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800"
+            >
+              <EveIcon path={`types/${item.typeId}/icon?size=32`} size={16} alt={item.typeName} />
+              <span className="truncate">{item.typeName}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function LpConversionModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
@@ -60,6 +189,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
   const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
 
   const [corpId, setCorpId] = useState<number>(1000130);
+  const [selectedFaction, setSelectedFaction] = useState<string>('All');
   const [corpName, setCorpName] = useState<string>('Sisters of EVE');
   const [corpQuery, setCorpQuery] = useState('');
   const [corpHits, setCorpHits] = useState<Array<{ id: number; name: string }>>([]);
@@ -68,10 +198,14 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
   const [regionId, setRegionId] = useState<number>(TRADE_HUBS[0].regionId);
   const [priceMode, setPriceMode] = useState<'buy' | 'sell'>('buy');
   const [searchQuery, setSearchQuery] = useState('');
+  const [itemHits, setItemHits] = useState<Array<{ typeId: number; typeName: string }>>([]);
   const [minIskPerLp, setMinIskPerLp] = useState('0');
 
   const [offers, setOffers] = useState<LpOfferDto[]>([]);
+  const [viewMode, setViewMode] = useState<'store' | 'top50' | 'search'>('store');
+  const [confirmTop50Open, setConfirmTop50Open] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [balances, setBalances] = useState<CharacterLpBalanceDto[]>([]);
@@ -80,22 +214,123 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
   const [sortKey, setSortKey] = useState<SortKey>('iskPerLp');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
 
+  const loadSeqRef = useRef(0);
   const loadOffers = useCallback(async (targetCorpId: number, targetRegionId: number) => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
+    setOffers([]);
     try {
       const data = await window.eveLens.market.getLpOffers(targetCorpId, targetRegionId);
-      setOffers(data);
+      if (seq === loadSeqRef.current) {
+        setOffers(data);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load LP store offers.');
+      if (seq === loadSeqRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load LP store offers.');
+      }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
+    if (viewMode !== 'store') return;
     void loadOffers(corpId, regionId);
-  }, [corpId, regionId, loadOffers]);
+  }, [corpId, regionId, viewMode, loadOffers]);
+
+  const loadTop50 = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    setViewMode('top50');
+    setLoading(true);
+    setError(null);
+    setOffers([]);
+    try {
+      const targetCorps =
+        balances.length > 0
+          ? [...balances]
+              .filter((b) => b.loyaltyPoints > 0)
+              .sort((a, b) => b.loyaltyPoints - a.loyaltyPoints)
+              .map((b) => ({ id: b.corporationId, name: b.corporationName }))
+          : KNOWN_LP_CORPS.slice(0, 8);
+      setScanProgress({ done: 0, total: targetCorps.length });
+      const collected: LpOfferDto[] = [];
+      for (let i = 0; i < targetCorps.length; i += 1) {
+        if (seq !== loadSeqRef.current) return;
+        const c = targetCorps[i];
+        try {
+          const list = await window.eveLens.market.getLpOffers(c.id, regionId);
+          collected.push(...list.map((o) => ({ ...o, corporationName: c.name })));
+        } catch {
+          // skip failed store
+        }
+        if (seq === loadSeqRef.current) {
+          setScanProgress({ done: i + 1, total: targetCorps.length });
+        }
+      }
+      if (seq !== loadSeqRef.current) return;
+      const flat = collected
+        .filter((o) => o.lpCost > 0 && o.iskPerLpSell > 0)
+        .sort((a, b) => b.iskPerLpSell - a.iskPerLpSell)
+        .slice(0, 50);
+      setOffers(flat);
+    } catch (err) {
+      if (seq === loadSeqRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to scan LP stores.');
+      }
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+        setScanProgress(null);
+      }
+    }
+  }, [balances, regionId]);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setItemHits([]);
+      if (viewMode === 'search') setViewMode('store');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void window.eveLens.market
+        .searchLpItems(q, 15)
+        .then((rows) => {
+          setItemHits(rows);
+        })
+        .catch(() => setItemHits([]));
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, viewMode]);
+
+  const selectSearchedItem = useCallback(
+    async (item: { typeId: number; typeName: string }) => {
+      const seq = ++loadSeqRef.current;
+      setItemHits([]);
+      setSearchQuery(item.typeName);
+      setMinIskPerLp('');
+      setViewMode('search');
+      setLoading(true);
+      setError(null);
+      setOffers([]);
+      try {
+        const res = await window.eveLens.market.findStoresForType(item.typeId, regionId);
+        if (seq === loadSeqRef.current) {
+          setOffers(res);
+        }
+      } catch (err) {
+        if (seq === loadSeqRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to look up stores for item.');
+        }
+      } finally {
+        if (seq === loadSeqRef.current) setLoading(false);
+      }
+    },
+    [regionId]
+  );
 
   useEffect(() => {
     if (!effectiveCharId) {
@@ -132,21 +367,23 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
       .catch(() => {});
   }, []);
 
-  // Live fuzzy suggestions restricted strictly to official NPC corporations
+  // Live fuzzy suggestions restricted strictly to official NPC corporations (debounced so fast typing never drops keys)
   useEffect(() => {
     const trimmed = corpQuery.trim();
     if (trimmed.length < 2) {
       setCorpHits([]);
       return;
     }
-    const localMatches = npcCorps
-      .map((c) => ({ ...c, score: fuzzyScore(trimmed, c.name) }))
-      .filter((c) => c.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 12)
-      .map(({ id, name }) => ({ id, name }));
-
-    setCorpHits(localMatches);
+    const timer = window.setTimeout(() => {
+      const localMatches = npcCorps
+        .map((c) => ({ ...c, score: fuzzyScore(trimmed, c.name) }))
+        .filter((c) => c.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 12)
+        .map(({ id, name }) => ({ id, name }));
+      setCorpHits(localMatches);
+    }, 150);
+    return () => window.clearTimeout(timer);
   }, [corpQuery, npcCorps]);
 
   const handleSort = (key: string) => {
@@ -257,6 +494,45 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
         </div>
       )}
 
+      {scanProgress && (
+        <div className="rounded-lg border border-amber-500/30 bg-slate-900/70 px-3 py-2">
+          <div className="mb-1 flex items-center justify-between text-[11px] text-amber-200">
+            <span>Scanning wallet LP stores...</span>
+            <div className="flex items-center gap-2">
+              <span>
+                {scanProgress.done} / {scanProgress.total} stores
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  loadSeqRef.current++;
+                  setLoading(false);
+                  setScanProgress(null);
+                  setViewMode('store');
+                }}
+                className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] hover:bg-amber-500/20"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded bg-slate-800">
+            <div
+              className="h-full bg-amber-400 transition-all duration-300"
+              style={{
+                width: `${scanProgress.total > 0 ? Math.round((scanProgress.done / scanProgress.total) * 100) : 0}%`
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {corpId === 1000513 && (
+        <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
+          Nexus FreeNet (Winter Nexus) uses physical event tokens in your hangar rather than LP in your wallet.
+        </div>
+      )}
+
       {scopeMissing && activeCharacterId && (
         <div className="px-3 py-1.5 rounded bg-amber-950/40 border border-amber-800/50 text-[11px] text-amber-200">
           Character LP balances require ESI scope <code className="font-mono">esi-characters.read_loyalty.v1</code>; public LP stores still work below.
@@ -265,24 +541,57 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
 
       {/* Controls */}
       <div className="flex flex-wrap items-center gap-2 bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
-        <div className="flex flex-wrap items-center gap-1">
-          {KNOWN_LP_CORPS.slice(0, 7).map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => {
-                setCorpId(c.id);
-                setCorpName(c.name);
-              }}
-              className={`px-2 py-1 rounded text-[11px] border ${
-                corpId === c.id
-                  ? 'bg-sky-500/20 border-sky-500/60 text-sky-200'
-                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {c.name}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            value={selectedFaction}
+            onChange={(e) => {
+              const nextFaction = e.target.value;
+              setSelectedFaction(nextFaction);
+              const pool =
+                nextFaction === 'All'
+                  ? [...npcCorps].sort((a, b) => a.name.localeCompare(b.name))
+                  : (LP_FACTIONS.find((f) => f.faction === nextFaction)?.corps ?? []);
+              const firstCorp = pool[0];
+              if (firstCorp) {
+                setCorpId(firstCorp.id);
+                setCorpName(firstCorp.name);
+              }
+            }}
+            className="rounded border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-200 outline-none focus:border-sky-500"
+          >
+            <option value="All">All Factions</option>
+            {LP_FACTIONS.map((f) => (
+              <option key={f.faction} value={f.faction}>
+                {f.faction}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-slate-500">&raquo;</span>
+          <select
+            value={corpId}
+            onChange={(e) => {
+              const nextId = Number(e.target.value);
+              const pool =
+                selectedFaction === 'All'
+                  ? npcCorps
+                  : (LP_FACTIONS.find((f) => f.faction === selectedFaction)?.corps ?? []);
+              const corp = pool.find((c) => c.id === nextId);
+              if (corp) {
+                setCorpId(corp.id);
+                setCorpName(corp.name);
+              }
+            }}
+            className="rounded border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-200 outline-none focus:border-sky-500"
+          >
+            {(selectedFaction === 'All'
+              ? [...npcCorps].sort((a, b) => a.name.localeCompare(b.name))
+              : (LP_FACTIONS.find((f) => f.faction === selectedFaction)?.corps ?? [])
+            ).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="relative">
@@ -377,26 +686,45 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
           title="Minimum ISK per LP"
         />
 
-        <div className="relative flex-1 min-w-[150px]">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter items..."
-            className="w-full bg-slate-950 border border-slate-700 rounded pl-8 pr-7 py-1.5 text-xs text-slate-100 placeholder-slate-500"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
-              title="Clear"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        <LpItemSearchInput
+          onSelectItem={(item) => void selectSearchedItem(item)}
+          onClear={() => {
+            setSearchQuery('');
+            if (viewMode === 'search') setViewMode('store');
+          }}
+        />
+
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => setConfirmTop50Open(true)}
+          title="Scan LP in wallet and show the top 50 best ISK/LP items across all stores"
+          className={`inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+            viewMode === 'top50'
+              ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+              : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-sky-500'
+          }`}
+        >
+          <Award className="h-3.5 w-3.5 text-amber-400" />
+          {scanProgress ? `Scanning ${scanProgress.done}/${scanProgress.total}...` : 'Top 50'}
+        </button>
+
+        {viewMode === 'search' && offers.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              const corpIds = Array.from(new Set(offers.map((o) => o.corporationId)));
+              window.dispatchEvent(
+                new CustomEvent('eveLens:openStructuresForLp', {
+                  detail: { corpIds, itemName: searchQuery }
+                })
+              );
+            }}
+            className="inline-flex items-center gap-1 rounded border border-sky-500/60 bg-sky-500/15 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+          >
+            Show in Structure Browser
+          </button>
+        )}
       </div>
 
       {error && (
@@ -452,8 +780,18 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                     </td>
                     <td className="py-2 px-3 whitespace-nowrap">
                       <div className="flex items-center gap-1.5 text-slate-300">
-                        <EveIcon path={`corporations/${o.corporationId}/logo?size=32`} size={18} alt={corpName} />
-                        <span>{corpName}</span>
+                        {(() => {
+                          const rowCorpName =
+                            (o as LpOfferDto & { corporationName?: string }).corporationName ??
+                            npcCorps.find((c) => c.id === o.corporationId)?.name ??
+                            corpName;
+                          return (
+                            <>
+                              <EveIcon path={`corporations/${o.corporationId}/logo?size=32`} size={18} alt={rowCorpName} />
+                              <span>{rowCorpName}</span>
+                            </>
+                          );
+                        })()}
                       </div>
                     </td>
                     <td className="py-2 px-3 font-mono text-slate-300">x{o.quantity}</td>
@@ -509,6 +847,37 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
           </tbody>
         </table>
       </div>
+      {confirmTop50Open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-amber-300">Scan All Wallet LP Stores?</h3>
+            <p className="mt-2 text-xs text-slate-300">
+              You are about to fetch LP offers and market prices for{' '}
+              {balances.filter((b) => b.loyaltyPoints > 0).length || 8} stores. This is a large batch of data
+              and can take a while on the first run (cached for 5 minutes afterward).
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmTop50Open(false)}
+                className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmTop50Open(false);
+                  void loadTop50();
+                }}
+                className="rounded border border-amber-500/60 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -58,6 +58,18 @@ const JUMP_SHIPS: JumpShipSpec[] = [
 
 export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
   const { navigateToMapSystem, setCynoRangeOverlay, cynoRangeOverlay } = useNavigationState();
+  const [characters, setCharacters] = useState<Array<{ characterId: number; characterName: string }>>([]);
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+
+  useEffect(() => {
+    window.eveLens.auth
+      .listCharacters()
+      .then((list) => {
+        setCharacters(list);
+        setSelectedCharId((prev) => prev ?? activeCharacterId ?? list[0]?.characterId ?? null);
+      })
+      .catch(() => {});
+  }, [activeCharacterId]);
 
   const [shipName, setShipName] = useState<string>('Redeemer');
   const [jdcLevel, setJdcLevel] = useState<number>(5);
@@ -138,14 +150,14 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
   }, [originSystem, maxRangeLy]);
 
   const handleSyncSkills = async () => {
-    if (!activeCharacterId) {
+    if (!selectedCharId) {
       setStatusMsg('Select an active pilot in the top bar to sync skills.');
       return;
     }
     try {
       const res = await window.eveLens.esi.request<{
         skills?: Array<{ skill_id: number; active_skill_level: number }>;
-      }>(`/characters/${activeCharacterId}/skills`, { characterId: activeCharacterId });
+      }>(`/characters/${selectedCharId}/skills`, { characterId: selectedCharId });
       const skills = res?.skills ?? [];
       const findLvl = (id: number) => skills.find((s) => s.skill_id === id)?.active_skill_level ?? 0;
       setJdcLevel(findLvl(21611));
@@ -157,15 +169,21 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
     }
   };
 
+  useEffect(() => {
+    if (selectedCharId) {
+      void handleSyncSkills();
+    }
+  }, [selectedCharId]);
+
   const handleUsePilotLocation = async () => {
-    if (!activeCharacterId) {
+    if (!selectedCharId) {
       setStatusMsg('Select an active pilot in the top bar.');
       return;
     }
     try {
       const loc = await window.eveLens.esi.request<{ solar_system_id: number }>(
-        `/characters/${activeCharacterId}/location`,
-        { characterId: activeCharacterId }
+        `/characters/${selectedCharId}/location`,
+        { characterId: selectedCharId }
       );
       if (loc?.solar_system_id) {
         const hits = await window.eveLens.nav.getMapData(null);
@@ -202,14 +220,22 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
             Cyno Jump Planner
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleSyncSkills()}
-              className="inline-flex items-center gap-1 border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
+            <select
+              value={selectedCharId === null ? '' : String(selectedCharId)}
+              onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
+              className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text outline-none focus:border-eve-accent"
+              title="Character for Skills Sync and Current Location"
             >
-              <RefreshCw className="h-3 w-3 text-eve-accent" />
-              Sync Pilot Skills
-            </button>
+              {characters.length === 0 ? (
+                <option value="">No Characters</option>
+              ) : (
+                characters.map((c) => (
+                  <option key={c.characterId} value={String(c.characterId)}>
+                    {c.characterName}
+                  </option>
+                ))
+              )}
+            </select>
             <button
               type="button"
               onClick={() => void handleUsePilotLocation()}

@@ -4,7 +4,7 @@ import { MODULE_REGISTRY } from '@/modules/registry';
 import { MODULE_HELP } from './ModuleHelpModal';
 import { checkLatestVersion } from '../utils/versionCheck';
 
-export const APP_VERSION = 'v0.9.0';
+export const APP_VERSION = 'v0.9.2';
 
 export function HelpModal({ onClose }: { onClose: () => void }) {
   const [activeTab, setActiveTab] = useState<'walkthroughs' | 'disclaimers'>('walkthroughs');
@@ -350,11 +350,21 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
 
             <div className="space-y-2 border border-eve-border bg-eve-bg/60 p-4 text-eve-muted">
               <div className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Trademarks &amp; Ownership
+                Trademarks &amp; Data Attribution
               </div>
-              <p>• All New Eden Lens assets belong to Fenris Creations and are trademarked.</p>
+              <p>• New Eden Lens is an independent passion project made by an EVE Online player.</p>
               <p>• EVE Online and all associated logos, ships, items, and icons are trademarks of Fenris Creations.</p>
-              <p>• App Version: <span className="num-mono text-eve-accent">{APP_VERSION}</span> (Major.Minor.Patch - minor increments for new modules/features, patch increments for fixes).</p>
+              <p>
+                • All Thera / Turnur wormhole connections are maintained by{' '}
+                <button
+                  type="button"
+                  onClick={() => void window.eveLens.app.openExternal('https://www.eve-scout.com/')}
+                  className="text-eve-accent underline hover:text-eve-text"
+                >
+                  EVE-Scout (https://www.eve-scout.com/)
+                </button>
+                .
+              </p>
             </div>
           </div>
         )}

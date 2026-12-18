@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+import { app } from 'electron';
 import type { EsiRequestOptions } from '@shared/types/ipc';
 import type {
   CharacterContractDto,
@@ -60,10 +63,50 @@ export class MarketService {
       }
     }
 
-    // Fetch missing/stale types in small concurrent batches
+    // Fast batch lookup via Fuzzwork Market API (200 types per request instead of 1 ESI call per type)
+    const remainingStale: number[] = [];
+    for (let i = 0; i < staleIds.length; i += 200) {
+      const chunk = staleIds.slice(i, i + 200);
+      try {
+        const url = `https://market.fuzzwork.co.uk/aggregates/?region=${regionId}&types=${chunk.join(',')}`;
+        const res = await fetch(url, {
+          headers: { 'User-Agent': 'NewEdenLens/0.9.2', Accept: 'application/json' }
+        });
+        if (!res.ok) {
+          remainingStale.push(...chunk);
+          continue;
+        }
+        const data = (await res.json()) as Record<
+          string,
+          { buy?: { max?: string; volume?: string }; sell?: { min?: string; volume?: string } }
+        >;
+        const fetchedAt = Date.now();
+        for (const typeId of chunk) {
+          const entry = data[String(typeId)];
+          const buyMax = Number(entry?.buy?.max ?? 0) || 0;
+          const sellMin = Number(entry?.sell?.min ?? 0) || 0;
+          const buyVolume = Number(entry?.buy?.volume ?? 0) || 0;
+          const sellVolume = Number(entry?.sell?.volume ?? 0) || 0;
+          result[typeId] = {
+            typeId,
+            regionId,
+            buyMax,
+            sellMin,
+            split: buyMax > 0 && sellMin > 0 ? (buyMax + sellMin) / 2 : buyMax || sellMin,
+            buyVolume,
+            sellVolume,
+            fetchedAt
+          };
+        }
+      } catch {
+        remainingStale.push(...chunk);
+      }
+    }
+
+    // Fallback: fetch any remaining types via ESI in small concurrent batches
     const concurrency = 6;
-    for (let i = 0; i < staleIds.length; i += concurrency) {
-      const batch = staleIds.slice(i, i + concurrency);
+    for (let i = 0; i < remainingStale.length; i += concurrency) {
+      const batch = remainingStale.slice(i, i + concurrency);
       const quotes = await Promise.all(
         batch.map(async (typeId) => {
           const effRegion = resolveEffectiveRegion(regionId, typeId);
@@ -349,7 +392,14 @@ export class MarketService {
     this.db.run('DELETE FROM market_investments WHERE id = ?', [id]);
   }
 
-  async getLpOffers(corporationId: number, regionId: number): Promise<LpOfferDto[]> {
+  private lpOffersCache = new Map<string, { at: number; data: LpOfferDto[] }>();
+
+  async getLpOffers(corporationId: number, regionId: number, forceRefresh = false): Promise<LpOfferDto[]> {
+    const cacheKey = `${corporationId}:${regionId}`;
+    const cached = this.lpOffersCache.get(cacheKey);
+    if (!forceRefresh && cached && Date.now() - cached.at < 5 * 60_000) {
+      return cached.data;
+    }
     interface EsiLpOffer {
       offer_id: number;
       type_id: number;
@@ -443,7 +493,111 @@ export class MarketService {
     });
 
     results.sort((a, b) => b.iskPerLpBuy - a.iskPerLpBuy);
+    this.lpOffersCache.set(cacheKey, { at: Date.now(), data: results });
     return results;
+  }
+
+  private getLpIndexPath(): string {
+    return path.join(app.getPath('userData'), 'lp-store-index.json');
+  }
+
+  private readLpIndex(): { builtAt: number; byType: Record<number, number[]> } | null {
+    const candidates = [
+      this.getLpIndexPath(),
+      path.join(process.resourcesPath ?? '', 'lp-store-index.json'),
+      path.join(app.getAppPath(), 'resources', 'lp-store-index.json'),
+      path.join(process.cwd(), 'resources', 'lp-store-index.json')
+    ];
+    for (const p of candidates) {
+      try {
+        if (p && fs.existsSync(p)) {
+          return JSON.parse(fs.readFileSync(p, 'utf8')) as { builtAt: number; byType: Record<number, number[]> };
+        }
+      } catch {
+        // try next
+      }
+    }
+    return null;
+  }
+
+  async buildLpStoreIndex(): Promise<{ storeCount: number; typeCount: number }> {
+    const corps = await this.listNpcCorporations();
+    const byType: Record<number, number[]> = {};
+    const BATCH = 15;
+    for (let i = 0; i < corps.length; i += BATCH) {
+      const chunk = corps.slice(i, i + BATCH);
+      await Promise.all(
+        chunk.map(async (c) => {
+          try {
+            const res = await fetch(
+              `https://esi.evetech.net/latest/loyalty/stores/${c.id}/offers/?datasource=tranquility`,
+              { headers: { 'User-Agent': 'NewEdenLens/0.9.2', Accept: 'application/json' } }
+            );
+            if (!res.ok) return;
+            const offers = (await res.json()) as Array<{ type_id?: number }>;
+            if (!Array.isArray(offers)) return;
+            for (const o of offers) {
+              if (!o.type_id) continue;
+              if (!byType[o.type_id]) byType[o.type_id] = [];
+              if (!byType[o.type_id].includes(c.id)) byType[o.type_id].push(c.id);
+            }
+          } catch {
+            // skip
+          }
+        })
+      );
+    }
+    const payload = { builtAt: Date.now(), byType };
+    fs.writeFileSync(this.getLpIndexPath(), JSON.stringify(payload), 'utf8');
+    return { storeCount: corps.length, typeCount: Object.keys(byType).length };
+  }
+
+  async findStoresForType(typeId: number, regionId: number): Promise<Array<LpOfferDto & { corporationName?: string }>> {
+    let index = this.readLpIndex();
+    if (!index) {
+      await this.buildLpStoreIndex();
+      index = this.readLpIndex();
+    }
+    const corpIds = index?.byType[typeId] ?? [];
+    if (corpIds.length === 0) return [];
+    const corps = await this.listNpcCorporations();
+    const corpNameMap = new Map(corps.map((c) => [c.id, c.name]));
+    const results: Array<LpOfferDto & { corporationName?: string }> = [];
+    for (let i = 0; i < corpIds.length; i += 4) {
+      const batch = corpIds.slice(i, i + 4);
+      const batchRes = await Promise.all(
+        batch.map(async (cid) => {
+          try {
+            const offers = await this.getLpOffers(cid, regionId);
+            return offers
+              .filter((o) => o.typeId === typeId)
+              .map((o) => ({ ...o, corporationName: corpNameMap.get(cid) ?? `Corp ${cid}` }));
+          } catch {
+            return [];
+          }
+        })
+      );
+      results.push(...batchRes.flat());
+    }
+    return results.sort((a, b) => b.iskPerLpSell - a.iskPerLpSell);
+  }
+
+  searchLpItems(query: string, limit = 15): Array<{ typeId: number; typeName: string }> {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const index = this.readLpIndex();
+    if (!index) return [];
+    const lpTypeIds = Object.keys(index.byType).map(Number).filter((id) => id > 0);
+    if (lpTypeIds.length === 0) return [];
+    const ph = lpTypeIds.map(() => '?').join(',');
+    const rows = this.db.all<{ type_id: number; type_name: string }>(
+      `SELECT type_id, type_name FROM sde_inv_types
+       WHERE type_id IN (${ph}) AND LOWER(type_name) LIKE ?
+       ORDER BY CASE WHEN LOWER(type_name) LIKE ? THEN 0 ELSE 1 END, LENGTH(type_name) ASC
+       LIMIT ?`,
+      [...lpTypeIds, `%${q}%`, `${q}%`, limit]
+    );
+    return rows.map((r) => ({ typeId: r.type_id, typeName: r.type_name }));
   }
 
   async getCharacterLp(

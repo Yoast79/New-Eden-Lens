@@ -597,6 +597,8 @@ export type AlertSoundId =
   | 'bell'
   | 'alert-pulse'
   | 'subtle-tick'
+  | 'tts-male'
+  | 'tts-female'
   | 'none';
 
 export interface IntelTrackerWatchRuleDto {

@@ -3,6 +3,8 @@ import { Rocket, Settings, X } from 'lucide-react';
 import { FACTION_THEMES } from '@shared/constants/eve';
 import type { DateFormatOption } from '@shared/types/ipc';
 import { useTheme } from '@/core/contexts/ThemeContext';
+import { checkLatestVersion } from '../utils/versionCheck';
+import { APP_VERSION } from './HelpModal';
 import { getEveLogsRoot, setGlobalEveLogsFolder, subscribeEveLogsRoot } from '@/core/utils/eveLogs';
 
 const DATE_FORMAT_OPTIONS: Array<{ value: DateFormatOption; label: string }> = [
@@ -29,6 +31,12 @@ export function SettingsModal({
   onOpenQuickSetup: () => void;
 }) {
   const { settings, theme, setTheme, updateSettings } = useTheme();
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateResult, setUpdateResult] = useState<{
+    hasUpdate: boolean;
+    latestVersion: string | null;
+    downloadUrl: string;
+  } | null>(null);
   const [closeToTray, setCloseToTray] = useState(settings?.closeToTray ?? true);
   const [sdeInstalled, setSdeInstalled] = useState(false);
 
@@ -137,6 +145,41 @@ export function SettingsModal({
                 ))}
               </select>
             </label>
+
+            <label className="flex items-center justify-between gap-2 border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-text sm:col-span-2">
+              <span>My Time Zone</span>
+              <select
+                value={localStorage.getItem('eveLens:timeZone') || 'local'}
+                onChange={(e) => {
+                  const tz = e.target.value;
+                  localStorage.setItem('eveLens:timeZone', tz);
+                  window.dispatchEvent(new CustomEvent('eveLens:timeZoneChanged', { detail: tz }));
+                }}
+                className="max-w-[220px] border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text focus:border-eve-accent focus:outline-none"
+              >
+                <option value="local">Local PC Time</option>
+                {(typeof Intl.supportedValuesOf === 'function'
+                  ? Intl.supportedValuesOf('timeZone')
+                  : [
+                      'UTC',
+                      'America/New_York',
+                      'America/Chicago',
+                      'America/Denver',
+                      'America/Los_Angeles',
+                      'Europe/London',
+                      'Europe/Berlin',
+                      'Europe/Amsterdam',
+                      'Europe/Paris',
+                      'Asia/Tokyo',
+                      'Australia/Sydney'
+                    ]
+                ).map((tz) => (
+                  <option key={tz} value={tz}>
+                    {tz}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <label className="flex cursor-pointer items-center justify-between border border-eve-border bg-eve-bg/60 px-3 py-2 text-xs">
@@ -211,7 +254,40 @@ export function SettingsModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-eve-border pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-eve-border pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={async () => {
+                  setCheckingUpdate(true);
+                  try {
+                    const res = await checkLatestVersion();
+                    setUpdateResult(res);
+                  } finally {
+                    setCheckingUpdate(false);
+                  }
+                }}
+                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text hover:border-eve-accent hover:text-eve-accent disabled:opacity-50"
+              >
+                {checkingUpdate ? 'Checking...' : 'Check for Updates'}
+              </button>
+              {updateResult && (
+                updateResult.hasUpdate ? (
+                  <button
+                    type="button"
+                    onClick={() => void window.eveLens.app.openExternal(updateResult.downloadUrl)}
+                    className="border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30"
+                  >
+                    Download {updateResult.latestVersion}
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-eve-muted">
+                    Up to date ({APP_VERSION})
+                  </span>
+                )
+              )}
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"

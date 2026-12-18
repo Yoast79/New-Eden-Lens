@@ -521,10 +521,10 @@ export function SkillFarmingTab() {
             void loadFarmers();
           }}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 border border-eve-border bg-eve-bg px-3 py-1 text-xs text-eve-text hover:border-eve-accent"
+          className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-medium text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
         >
-          <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Sync Skills
         </button>
       </div>
 
@@ -590,9 +590,16 @@ export function SkillFarmingTab() {
 
       {/* Grouped Farmer Accounts */}
       {groupedFarmers.length === 0 ? (
-        <div className="photon-panel p-6 text-center text-xs text-eve-muted">
-          No skill farmer pilots selected yet. Pick a pilot above and click Add Farmer.
-        </div>
+        farmerIds.length > 0 ? (
+          <div className="photon-panel flex flex-col items-center justify-center gap-2 p-6 text-center text-xs text-eve-muted">
+            <RefreshCw className="h-5 w-5 animate-spin text-eve-accent" />
+            <span>Loading skill farmer data from ESI...</span>
+          </div>
+        ) : (
+          <div className="photon-panel p-6 text-center text-xs text-eve-muted">
+            No skill farmer pilots selected yet. Pick a pilot above and click Add Farmer.
+          </div>
+        )
       ) : (
         groupedFarmers.map(([accountName, pilots]) => {
           const isClaimed = freeSpClaimed[accountName] === weekKey;

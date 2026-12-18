@@ -10,268 +10,259 @@ export const MODULE_HELP: Record<string, ModuleHelpEntry> = {
   'tactical-map': {
     title: 'Navigation & Maps',
     summary:
-      'Your all-in-one navigation hub for exploring New Eden, checking live danger, planning safe or fast routes, tracking wormholes, and planning cyno jumps.',
+      'Your all-in-one navigation command center for New Eden: switch between 3D, 2.5D, and 2D maps, inspect live PvP/PvE activity, track your alts and fleetmates, plan safe or fast routes with live GPS, browse Thera/Turnur wormholes, map J-space chains, plan cyno jumps, and search NPC mission agents.',
     steps: [
-      'Switching Map Views (2.5D Map vs Flat Map): Choose 2.5D Map in the toolbar when you want to view all of New Eden, see multiple regions for cyno jumps, or use the full galaxy overview. Switch to Flat Map when inspecting a single region for a clean, easy-to-read layout (including the special Pochven triangle).',
-      'Using Map Overlays: Open the Overlay dropdown in the toolbar to switch what colors the systems. You can check Security Status, Ship Kills, Pod Kills, NPC Kills, Ship Jumps, Sovereignty, Factional Warfare, Active Incursions, or EDENCOM / Triglavian systems (Red for Triglavian/Pochven, Blue for EDENCOM).',
-      'Inspecting Systems & Factional Warfare: Click any system node on the map to open its details on the right panel. For Factional Warfare systems, you will also see which faction controls it and whether it is contested. Right-click any system to set your in-game EVE Autopilot destination or save a note.',
-      'Tracking Fleet Members: Turn on Fleet Members to display your fleetmates by name directly on the map. Click Fleet List to open a movable list showing each pilot, their ship, their current system name, and how many jumps away they are from your location. Click any pilot in the list to jump the map straight to them.',
-      'Chatlog Alerts & Ice Belts: Turn on Chatlog Alerts to make systems blink on the map whenever they are mentioned in a tracked intel chatlog within the last 2 hours. Toggle Ice Belts to highlight systems with ice anomalies.',
-      'Route Planner Tab: Pick your Origin and Destination (or click Swap between them), choose Shortest, Safest, Avoid Low/Null, or Most Dangerous, and click Calculate Route. Drag waypoints in the list to reorder them, add extra waypoints on the fly, or open the Avoid System Manager and Jump Gate Manager.',
-      'Route ETA & Live GPS: Open ETA Settings to enter your ship align time, warp speed, and whether you warp manually or autopilot. Your settings are remembered automatically. The route bar shows your total travel time, and the table shows each jump time plus the running total. Toggle GPS On to automatically remove systems from the route as you enter them (if you take a detour, it waits and picks back up when you rejoin the route).',
-      'zKill & Threat Warnings: Systems with recent PvP activity show Low, Medium, High, or Ganker threat warnings, or "Mentioned in Live Chatlog!". Click the zKill button on any warned system to open its zKillboard page in your browser.',
-      'Cyno Jump Planner Tab: Pick your jump ship, set your Jump Drive Calibration and Fuel Conservation skills (or sync them from your active pilot), and set your starting system (remembered for next time). Highsec systems are hidden automatically since jump drives cannot cyno into highsec. Click any reachable system to open the dedicated 2.5D Cyno Range Map showing only the reachable regions with your jump circle and system names.',
-      'Thera / Turnur & Wormhole Mapper Tabs: Check live EVE-Scout wormhole connections into Thera and Turnur, or auto-track your J-space wormhole chain as you jump between systems.',
-      'Agent Finder Tab: Search all 10,800+ reachable NPC mission agents by level (L1-L5), faction, corporation, division, Locator, or Special Missions (Epic Arc, Story Line, Cosmos, Data Center). Select a character in "Show jumps from" to check jump distances, see eligible characters for Epic Arcs and Locator agents, and click Set Destination.'
+      'Map Modes (3D Map, 2.5D Map, 2D Map): Use the top-left toggle in the Tactical Map toolbar to switch views. 3D Map gives a rotatable galaxy view; 2.5D Map is ideal for multi-region overviews, overlays, and cyno range circles; 2D Map renders a crisp, flat schematic layout per region (including the Pochven triangle).',
+      'Show/Hide Overlays & Security Filters (2D & 2.5D): Toggle Incursions (red pulse on active incursion constellations), Ice Belts (crystalline markers on ice systems), Chatlog Alerts (blinks systems called in tracked intel channels within the last 2 hours), Fleet Members (displays fleetmate names directly on map nodes), My Characters (shows your alts on the map, listing up to 3 names or 2 + "+X more" per system), and Thera / Turnur (glowing purple nodes for live EVE-Scout wormhole exits). Filter by High, Low, or NULL security, and toggle True Sec to switch between rounded (0.1) and exact (0.12) security status.',
+      'My Characters & Fleet List Panels: Click My Characters (x) in the top-left of the map to expand your alt list, and click any pilot to center and zoom the map to their system (highlighted with a lime-green glow). When your selected pilot is in a fleet, Fleet List (x) appears beside it; click to view each fleetmate, ship, and current system.',
+      'System Info Panel & Autopilot: Click any system to inspect 1h Ship Kills, Pod Kills, NPC Kills, Ship Jumps, Factional Warfare control/contested state, Active Incursions, Thera/Turnur wormhole links (destination, IN/OUT signatures, TTL, and max ship size), and any of your characters or fleet members in that system (with ship type and Docked / In Space status). Right-click any system to Set Destination, Add Waypoint, or save personal notes.',
+      'Route Planner Tab: Enter Origin and Destination (or Swap), choose Shortest, Safest, Avoid Low/Null, or Most Dangerous, and click Calculate Route. Drag waypoints to reorder, add extra stops mid-route, or configure the Avoid System Manager and Jump Gate Manager. Configure ETA Settings (align time, warp speed, manual vs autopilot) and toggle GPS ON to automatically clear systems as you jump.',
+      'Cyno Jump Planner Tab: Select a character in the dropdown next to Use Pilot Location to automatically sync Jump Drive Calibration, Jump Fuel Conservation, and Jump Freighters skills from ESI. Pick your jump ship, set your origin, and click any reachable system (highsec is excluded automatically) to open the 2.5D Cyno Range Map with fuel costs and jump range circles.',
+      'Thera / Turnur & Wormhole Mapper Tabs: Browse live EVE-Scout shortcuts through Thera and Turnur filtered by ship size, security class, and remaining TTL. In Wormhole Mapper, pick which character to track in the toolbar dropdown to auto-build your J-space chain as you jump, and paste Probe Scanner signatures onto any system.',
+      'Agent Finder & Sightseeing Tour Tabs: Search 10,800+ NPC mission agents by level (L1–L5), faction, corporation, division, Locator, or Special Missions (Epic Arc, Storyline, Cosmos, Data Center) with jump distances from your selected character, or plan multi-stop Sightseeing Tours.'
     ]
   },
   'intel-hub': {
     title: 'Intel',
     summary:
-      'Combined intelligence hub housing Local & D-Scan Intel, Live Chatlog Intel, Killboard Tracker, and Multibox Hit Detector in one sidebar item.',
+      'Combined intelligence suite housing Local & D-Scan Intel, Live Chatlog Intel, Killboard Tracker, Standings, and the Multibox Monitor in one unified workspace.',
     steps: [
-      'Local & D-Scan Tab: Paste Local or D-Scan results to see ship classes, killboard danger, and personal/corp standings.',
-      'Live Chatlog Intel Tab: Monitor EVE chatlogs in real time for hostile system mentions and private conversation invites, and trigger map/audio alerts.',
-      'Killboard Tab: Track live zKillboard feeds with custom alert groups, global audio alerts, and per-entry or full clear buttons.',
-      'Hit Detector Tab: Monitor multiple EVE clients at once for incoming combat damage. Add your pilots, toggle each pilot ON or OFF for your current fleet, and click Start Detecting. When a pilot takes damage, their card flashes red and plays an optional alert sound; after 5 seconds without a hit, it reverts to Watching. Click any card or overlay tile to switch directly to that EVE client.',
-      'Live Previews & Smart Spotlight: Set each pilot preview to Off, Full, or Crop (click Set Area and drag over your Drone box or desired UI region). Up to 4 live previews run at ~24 FPS in the overlay - Pin up to 4 priority pilots, and enable Auto-Promote on Hit to automatically swap any non-previewed pilot taking damage into an unpinned preview slot. All other ON pilots appear as compact click-to-focus tiles.'
+      'Local & D-Scan Tab: Paste Local pilot lists (Ctrl+A, Ctrl+C in EVE) to instantly see corporations, alliances, personal/corp/alliance standings, and zKillboard threat levels. Paste D-Scan results to group ships into Capitals, Recon/Cyno, Logistics, Tackle, Subcaps, Mining, and Haulers.',
+      'Live Chatlog Intel Tab: Point New Eden Lens at your EVE Documents Chatlogs folder, create channel trackers (e.g., alliance intel channels), and configure keywords, system names, and custom audio alerts. Any system mentioned within the last 2 hours automatically blinks on the Tactical Map and warns you in the Route Planner.',
+      'Killboard Tab: Watch the live New Eden killstream or filter by your saved Tracker Groups. Search any Pilot, Corporation, Alliance, Ship, or System with fuzzy matching, filter by All / Kills / Losses, and click any killmail to open it on zKillboard.',
+      'Standings Tab: View, search, and annotate all personal, corporation, alliance, and custom in-app standings in one place (cached 5 minutes for fast switching). Push or pull contact updates when write scopes are authorized; changes sync immediately with Local & D-Scan Intel.',
+      'Multibox Monitor Tab: Add your EVE clients, toggle active pilots ON/OFF, and click Start Detecting to monitor incoming combat damage in real time. Cards flash red with an optional audio alert on hit and revert to Watching after 5 seconds. Enable Full or Crop live previews (up to 4 at ~24 FPS), Pin priority pilots, and turn on Auto-Promote on Hit to spotlight whoever is taking damage.'
     ]
   },
   'local-intel': {
     title: 'Local & D-Scan Intel',
     summary:
-      'Quickly check who is in Local with you or what ships are on your Directional Scan, complete with ship classes, killboard danger, and your personal or corp standings.',
+      'Rapidly evaluate who is in Local with you or what ships are on your Directional Scan, complete with ship classes, killboard danger, and personal/corp/alliance standings.',
     steps: [
-      'Checking Local Chat: In EVE Online, click inside the Local pilot list, press Ctrl+A then Ctrl+C to copy everyone, and paste it here (Ctrl+V). You will immediately see each pilot, their corporation, alliance, and any standing set by you, your corp, or your alliance.',
-      'Standings & Notes: Standings are pulled automatically from EVE and cached for 5 minutes so loading stays fast. Click a pilot to inspect their public killboard stats, or add your own in-app standing and custom note.',
-      'Checking D-Scan: Click inside your D-Scan window in EVE, press Ctrl+A then Ctrl+C, and paste here. Ships are grouped into clear categories like Capitals, Recon / Cyno, Logistics, Tackle, Frigates to Battleships, Mining, and Haulers so you can spot threats in seconds.'
+      'Checking Local Chat: Click inside the Local pilot list in EVE Online, press Ctrl+A then Ctrl+C, and paste here (Ctrl+V). Each pilot is resolved with their corporation, alliance, and effective standing from your pilot, corporation, or alliance.',
+      'Killboard Threat & Custom Notes: Click any pilot row to inspect their recent zKillboard activity, danger ratio, and top ships, or assign an in-app standing and custom note.',
+      'Checking D-Scan: Copy your Directional Scan window in EVE (Ctrl+A, Ctrl+C) and paste here. Ships are automatically categorized into Capitals, Recon / Cyno, Logistics, Tackle, Frigates through Battleships, Mining, and Haulers with total hull counts.'
     ]
   },
   'intel-tracker': {
     title: 'Live Chatlog Intel',
     summary:
-      'Watches your EVE Online chat log folder in the background and alerts you right away when hostiles or systems are called out in your intel channels.',
+      'Monitors your EVE Online chat log folder in real time and triggers visual and audio alerts when hostiles, keywords, or solar systems are reported.',
     steps: [
-      'Set Your Chatlog Folder: By default, New Eden Lens looks in your standard EVE Documents Chatlogs folder. If you keep logs somewhere else, select your custom folder at the top.',
-      'Create Trackers: Add one or more trackers and pick which chat channel names to watch (for example, your alliance intel channels).',
-      'Set Keywords & Alerts: Add keywords, system names, or pilot names to watch for, and choose a custom sound alert for each tracker. Trackers you turn off minimize cleanly to the bottom so you can turn them back on anytime.',
-      'Map & Route Integration: Any system mentioned in a tracked chatlog within the last 2 hours automatically triggers a warning in the Route Planner and blinks on the Tactical Map.'
+      'Select Chatlog Folder: Uses your default EVE Documents Chatlogs directory automatically, or lets you browse to a custom folder if your logs live elsewhere.',
+      'Configure Trackers: Create separate trackers for each intel channel or private conversation alert, toggle them ON/OFF independently, and assign distinct alert sounds.',
+      'Keywords & Map Integration: Add pilot names, ship types, or custom keywords. Any solar system mentioned in an active tracker within the last 2 hours blinks on the Tactical Map and raises a threat banner in the Route Planner.'
     ]
   },
   killboard: {
     title: 'Killboard',
     summary:
-      'Watch a live stream of zKillboard kills and search for any pilot, corporation, alliance, ship, or solar system.',
+      'Stream live zKillboard kills across New Eden and look up detailed combat history for any pilot, corporation, alliance, ship, or solar system.',
     steps: [
-      'Live Killstream: Watch kills happen across New Eden in real time, or filter the feed using your saved Tracker Groups.',
-      'Quick Lookup: Use the search bar to find any Pilot, Corporation, Alliance, Ship, or System with fuzzy matching (partial names work fine).',
-      'Inspect Kills & Add to Tracker: Filter results by All, Kills, or Losses, click any row to open the full killmail on zKillboard, or click Add to Tracker to keep watching that target live.'
+      'Live Killstream: Monitor real-time kills across New Eden or filter the feed using your custom Tracker Groups and global audio alert toggles.',
+      'Entity Lookup: Search any Pilot, Corporation, Alliance, Ship, or System with partial/fuzzy matching and filter results by All, Kills, or Losses.',
+      'Inspect & Track: Click any kill row to open the full killmail on zKillboard, or click Add to Tracker to receive live notifications whenever that entity scores or suffers a kill.'
     ]
   },
   standings: {
     title: 'Standings',
     summary:
-      'View, search, note, and manage all your personal, corporation, and alliance standings from EVE Online alongside your own custom in-app standings.',
+      'Centralized manager for personal, corporation, alliance, and custom in-app standings, synced across Intel and Tactical tools.',
     steps: [
-      'Viewing Game Standings: Pick a single character or view all registered characters, corporations, and alliances together. Standings from EVE are cached for 5 minutes to avoid slow reloads.',
-      'Who Set the Standing: Every entry clearly shows whether it was set by your Pilot, your Corporation, your Alliance, or inside New Eden Lens.',
-      'Notes & Updating EVE: Add notes to remind yourself why someone is blue or red, and pull or push standing updates back to EVE when your character has the contacts write permission.',
-      'Synced Everywhere: Any standings you view or set here automatically show up in the Local & D-Scan Intel tool.'
+      'Browse All Standings: View standings for a single pilot or across all registered characters, corporations, and alliances (cached for 5 minutes).',
+      'Source Clarity & Notes: Each entry shows whether the standing comes from your Pilot, Corporation, Alliance, or local New Eden Lens override, along with your custom notes.',
+      'Two-Way Sync: Pull fresh contacts from EVE or push standing updates back to the game when character contact-write permissions are enabled.'
     ]
   },
   'skill-planner': {
     title: 'Skills & Training',
     summary:
-      'Keep an eye on your active training queue, plan future ship or module unlocks, and calculate how many Skill Injectors you need.',
+      'Monitor active training queues, plan future ship/module unlocks with exact Skill Injector math, and manage SP farming alts in one place.',
     steps: [
-      'Active Skill Queue: Select a pilot to see what skill is training right now, live countdown timers, exact completion dates, your character attributes, and plugged-in implants.',
-      'Training & Injector Calculator: Search for any ship, module, or skill (or paste an EFT ship fit) to see which skills you are missing, how long they take to train naturally, and how many Large or Small Skill Injectors it would take to fly it today.',
-      'Skill Farming: Add your SP farmer alts, track their active queue progress, get <24h idle and training-clone warnings, sync Omega expiry with Statistics, and compare PLEX and MPTC profitability against Skill Injector prices.'
+      'Active Skill Monitor: Select any pilot to inspect their currently training skill, live countdown timer, exact completion date, neural attributes, and plugged-in implants.',
+      'Training & Injector Calculator: Search for any ship, module, or skill (or paste an EFT fit) to list missing prerequisites, natural training time, and the exact number of Large or Small Skill Injectors needed (accounting for SP diminishing returns).',
+      'Skill Farming Tab: Add your SP farmer pilots and click Sync Skills to pull their live queues and SP totals (a spinning indicator displays while ESI loads). Spot <24h idle or training-clone warnings, track weekly free NES SP claims per account, sync Omega expiry with Statistics, and compare PLEX/MPTC costs against Skill Injector profit.'
     ]
   },
   'market-tracker': {
     title: 'Finance',
     summary:
-      'Everything related to your ISK: item appraisals, 60-day market price charts, active market orders, contracts, and NPC Loyalty Point (LP) store conversions.',
+      'Complete ISK toolkit: clipboard item appraisals, 60-day market price & volume charts, personal investment P&L tracking, active orders, contracts, wallet journal, LP store conversions, and hauling calculator.',
     steps: [
-      'Item Appraisal: Copy items from your EVE Hangar, Cargo, Contract, or Assets window (Ctrl+C) and paste them here to see total Jita, Amarr, Dodixie, Rens, or Hek Buy, Sell, and Split prices plus total volume in m3.',
-      'Market History & Trade Volume: Search any item to view its 60-day price trend and how many units sell per day before placing orders.',
-      'Active Orders & Contracts: Sync your character orders and contracts from EVE. Undercut buy or sell orders are flagged in red, while top orders stay green.',
-      'LP Conversion: Pick an NPC corporation to compare ISK-per-LP payouts across trade hubs, factoring in ISK fees and required trade-in items.',
-      'Hauling Calculator: Fill out the courier contract questionnaire to get recommended ship class, reward, and contract setup advice.'
+      'Market & Investments Tab: Search any market-sellable item (non-market/account-bound items are filtered automatically) to view its 60-day price history, Best Buy/Sell orders, Spread / Margin (Sell − Buy), 7d / 30d Avg Vol, and 60d Low / High across Jita, Amarr, Dodixie, Rens, and Hek. Click Bookmark Item to pin favorites, or log a personal investment (Quantity, Buy Price, Broker Fee %, Sales Tax %) to track live net profit.',
+      'Item Appraisal Tab: Copy items from your EVE Hangar, Cargo, Contract, or Assets window (Ctrl+C) and paste to calculate Buy, Sell, and Split totals plus total m³ volume across major trade hubs.',
+      'Orders, Contracts & Wallet Tabs: Sync your character market orders (undercut orders are flagged in red, top orders in green), inspect active/finished contracts with item breakdowns, and review wallet transactions and journal entries.',
+      'LP Conversion & Hauling Calculator Tabs: Compare ISK-per-LP payouts for any NPC corporation factoring in ISK fees and trade-in items, or use the Hauling Calculator for courier collateral, reward, and ship class guidance.'
     ]
   },
   'pilot-analytics': {
     title: 'Statistics',
     summary:
-      'Track your wealth over time, check active jump clones and implants, and inspect your Corporation and Alliance details.',
+      'Track net worth and ISK/hour trends, inspect jump clones and implants, review Corporation/Alliance details, and monitor all pilots in one overview.',
     steps: [
-      'Net Worth & ISK/hr: View your wallet and asset value history for one pilot or across all your registered characters combined.',
-      'Clones & Implants: Check where your jump clones are parked, what implants are installed in each body, and whether your jump clone or home station timers are ready.',
-      'Corp & Alliance Overview: Switch to the Corporation or Alliance tabs to view member counts, tax rates, CEO, home station, and accessible corp wallets.',
-      'All Pilots Overview: View all registered pilots grouped by account with their current system, docked/in-space status, ship, ISK balance, top 5 queued skills, and manual Omega expiry warnings.'
+      'Net Worth & Wealth History: View combined wallet and asset value history for a single pilot or across all registered characters.',
+      'Clones & Implants: Inspect every jump clone location, installed implant set, home station, and jump clone cooldown readiness.',
+      'Corporation & Alliance Tabs: Review member counts, tax rates, CEO, home station, and accessible corporation wallet balances.',
+      'All Pilots Overview: View every registered pilot grouped by account with their current solar system, Docked / In Space status, active ship type, ISK balance, top 5 queued skills, and manual Omega expiry reminders.'
     ]
   },
   mail: {
     title: 'EVE Mail',
     summary:
-      'Read, reply to, compose, and organize your in-game EVE Mail across one or all of your characters.',
+      'Read, compose, reply to, and organize your in-game EVE Mail across individual pilots or all registered characters at once.',
     steps: [
-      'Reading Mail: Choose a single pilot or switch to All Registered Characters to read all your inboxes in one place. A red dot on the sidebar icon lets you know when unread mail is waiting.',
-      'Sending & Replying: Write new EVE Mail to pilots, corporations, alliances, or mailing lists, or reply directly to any message.',
-      'Managing Inbox: Mark messages as read or unread, filter by labels or mailing lists, and delete old mails cleanly.'
+      'Unified or Per-Pilot Inbox: Switch between a single character or All Registered Characters to read every inbox in one view; an unread badge appears on the sidebar icon when new mail arrives.',
+      'Compose & Reply: Send new EVE Mail to pilots, corporations, alliances, or mailing lists, or reply directly with full thread context.',
+      'Organize & Clean Up: Filter by mail labels or mailing lists, mark messages read/unread, and delete old mails.'
     ]
   },
   calendar: {
     title: 'Calendar',
     summary:
-      'Keep track of upcoming personal, corporation, alliance, and official EVE Online events.',
+      'Stay on top of personal, corporation, alliance, and official EVE Online events with EVE Time scheduling and one-click RSVP.',
     steps: [
-      'View Upcoming Events: Sync your character calendar to see scheduled fleet ops, alliance meetings, and in-game events.',
-      'Event Details & RSVP: Click any event to read the full description, start time in EVE Time (UTC), and respond (Accept, Tentative, or Decline).'
+      'Sync Upcoming Events: Fetch your character calendar to view scheduled fleet ops, structure timers, alliance meetings, and official CCP events.',
+      'Inspect & RSVP: Click any event to read its full description and start time in EVE Time (UTC), and respond directly with Accept, Tentative, or Decline.'
     ]
   },
   'assets-browser': {
     title: 'Assets Browser',
     summary:
-      'Find any ship, module, blueprint, or stack of items across all your stations, Upwell structures, and containers anywhere in New Eden.',
+      'Search every ship, module, blueprint, and item stack across all stations, Upwell structures, and containers for one or all characters.',
     steps: [
-      'Sync All Characters: Sync assets for your active pilot or toggle All Characters to search across every alt at once.',
-      'Search & Filter: Type any item name, station name, or system name to locate where your stuff is hiding, including items inside ships or secure containers.',
-      'Estimated Value & Routing: See estimated market values for each location and click Set Dest to plot your EVE Autopilot straight to that station.'
+      'Single or All-Character Sync: Sync assets for your active pilot or toggle All Characters to index your entire account network.',
+      'Deep Search: Filter by item name, station, structure, or solar system, including items nested inside ship hangars and secure containers.',
+      'Valuation & Routing: View estimated market values per location and click Set Dest to plot your in-game EVE Autopilot route straight to any asset location.'
     ]
   },
   'structure-timers': {
     title: 'Structures',
     summary:
-      'Monitor your corporation Upwell structures for low fuel and reinforcement timers, plus track manual war-target timers.',
+      'Monitor corporation Upwell structure fuel levels and reinforcement windows alongside manual war-target timers.',
     steps: [
-      'Corp Structure Sync: Sync owned structures from EVE to see remaining fuel days (structures with under 7 days of fuel are highlighted), vulnerability windows, and state.',
-      'Manual Timers: Add hostile or target structures manually with Shield, Armor, Hull, or Anchoring countdown timers so your fleet never misses a timer.',
-      'Quick Routing: Click Set Dest next to any structure to set your in-game destination to its solar system.'
+      'Corporation Structure Sync: Pull owned structures from EVE to track fuel days remaining (structures under 7 days are highlighted), reinforcement windows, and operational state.',
+      'Manual Target Timers: Add hostile or third-party timers for Shield, Armor, Hull, or Anchoring events with live countdowns.',
+      'One-Click Routing: Click Set Dest next to any structure to set your in-game destination to its solar system.'
     ]
   },
   'ship-fitter': {
     title: 'Ship Fitter',
     summary:
-      'Import, build, and simulate EVE ship fittings with accurate DPS, tank, capacitor, speed, and fitting stats.',
+      'Import, build, and simulate EVE ship fittings with accurate DPS, EHP/tank, capacitor stability, speed, and slot/skill calculations.',
     steps: [
-      'Import or Sync Fits: Paste any EFT text fit from your clipboard, or sync your saved fittings straight from EVE.',
-      'Hardware Browser & Hull Restrictions: Browse the EVE-accurate Hardware tree (Top Category -> Module Group -> Size Tier -> Meta Tier), filter by slot or Hull Restrictions, and use the bottom Cargo Search bar to fuzzy-search boosters, implants, and deployables.',
-      'Drag, Drop & Swap: Drag modules between slots to move or swap them without shifting other slots, drag modules or items to Cargo, and drop ammo onto a slot or the ship wheel to load charges.',
-      'Active vs Passive States: Click a module or use its hover Power button to turn it On, Overheated, or Off. Turned-off active modules keep their CPU/PG load, while turned-off passive modules remove their bonuses so you can compare stats.',
-      'Drones & Simulation: Adjust drone quantities with the up/down buttons (capped by drone bandwidth), and test your fit using your active pilot skills or All Level 0–5 with implants.'
+      'Import & ESI Sync: Paste any EFT fit from your clipboard or sync saved fittings directly from your EVE character.',
+      'Hardware Browser & Cargo Search: Navigate the EVE-accurate Hardware tree (Category -> Group -> Size -> Meta Tier), filter by slot or Hull Restrictions, and search boosters, implants, and deployables in the bottom Cargo bar.',
+      'Drag, Drop & Module States: Drag modules between slots to move or swap without shifting other slots, drop charges onto modules or the ship wheel, and click modules to toggle On, Overheated, or Off.',
+      'Drones & Skill Simulation: Adjust drone counts within bandwidth limits and simulate performance using your active pilot skills or All Level 0–5 presets with implants.'
     ]
   },
   'fleet-planner': {
     title: 'Fleet Composer',
     summary:
-      'Build fleet compositions, assign multiple roles per ship, import your live fleet, and copy chat links.',
+      'Design fleet doctrines and compositions, assign multiple roles per hull, import your live in-game fleet, and export EVE chat links.',
     steps: [
-      'Create a Fleet: Name is optional — you can edit, duplicate, or delete fleets anytime.',
-      'Add Ships: Pick from saved fits, paste an EFT fit directly, or click Import current fleet (requires Fleet Boss).',
-      'Roles & Links: Assign multiple roles (including Bridger or custom roles), click any ship to view its fit, and use Copy Ships or Copy Chatlinks for EVE chat and MOTD.'
+      'Manage Fleet Doctrines: Create, rename, duplicate, or delete fleet compositions with optional fleet notes.',
+      'Add Ships & Import Live Fleet: Add hulls from your saved Ship Fitter fits, paste EFT text directly, or click Import Current Fleet (requires Fleet Boss).',
+      'Assign Roles & Export: Tag ships with multiple roles (Logistics, Tackle, Bridger, Links, etc.), click any hull to inspect its fit, and copy formatted ship lists or EVE chatlinks for fleet MOTDs.'
     ]
   },
   'industry-calculator': {
     title: 'Industry',
     summary:
-      'Plan manufacturing, reactions, and invention runs with recursive bill-of-materials trees, structure/rig/implant bonuses, owned-asset deduction, and live craft-vs-buy optimization.',
+      'Plan manufacturing, reactions, and invention runs with recursive material trees, facility/rig/implant bonuses, owned-asset deduction, and craft-vs-buy optimization.',
     steps: [
-      'Blueprint & Runs: Search for any blueprint or load one directly from the Blueprint Browser (with Name, ME, TE, and Runs sorting). Set Runs, ME (0–10%), and TE (0–20%).',
-      'Facility, Taxes & Market Hub: Choose your structure (Station, Raitaru, Azbel, Sotiyo, Athanor, Tatara), rig bonus, system cost index, facility tax %, market hub (e.g. Jita), and manufacturing implants.',
-      'Optimization Modes (Cheapest / Fastest / Custom): Cheapest recursively compares Buy ISK vs Craft ISK for every sub-component; Fastest buys all sub-components directly; Custom lets you toggle Craft vs Buy or Mine vs Buy per node.',
-      'Collapsible Material Tree & Suggestions: Expand or collapse sub-components with the ▸/▾ buttons (all collapsed by default). The Suggestion column shows Craft Cheaper or Buy Cheaper pills comparing total buy vs craft cost.',
-      'Character Selector & Own Materials: Pick a specific pilot or All Characters and enable Use Own Materials to deduct hangar/container assets from your required buy quantities and see Owned savings.',
-      'Shopping, Gathering & Crafting Queue: Switch tabs on the right to view aggregated Shopping Lists (with Copy Multibuy), Gathering/Mining targets, and step-by-step Crafting Queues.'
+      'Blueprint & Run Setup: Search any blueprint or load from your synced Blueprint Browser (sortable by Name, ME, TE, and Runs) and configure Runs, ME (0–10%), and TE (0–20%).',
+      'Facility & Cost Inputs: Select your structure (Station, Raitaru, Azbel, Sotiyo, Athanor, Tatara), rig bonus, system cost index, facility tax %, market hub, and manufacturing implants.',
+      'Cheapest / Fastest / Custom Optimization: Cheapest recursively compares Buy vs Craft ISK for every sub-component; Fastest buys all sub-components; Custom lets you toggle Craft vs Buy or Mine vs Buy per node.',
+      'Own Materials & Output Queues: Pick a pilot or All Characters and enable Use Own Materials to deduct hangar/container assets from buy quantities, then export Shopping Lists (with Copy Multibuy), Gathering targets, and step-by-step Crafting Queues.'
     ]
   },
   'farming-tracker': {
     title: 'Farming Tracker',
     summary:
-      'Track your Ratting, Mission, Incursion, and Abyssal Deadspace sessions with live ISK/hour, loot appraisal, and Hours to 500 PLEX.',
+      'Track Ratting, Missions, Incursions, and Abyssal Deadspace sessions with automatic bounty/LP pulls, loot appraisal, live ISK/hour, and Hours to 500 PLEX.',
     steps: [
-      'Pick a Mode: Choose Ratting, Missions, Abyssals, or Incursions from the dropdown (in the main view or overlay) before starting.',
-      'Start & Name Your Session: Click Start Session, give it a name and optional note, and add bounties or deduct filament costs.',
-      'Loot Box & Top 5 Items: Copy your cargo contents from EVE (Ctrl+C), paste them into the Loot Box, and click Add to Totals to include the Jita value in your ISK/hour. Clicking any saved run shows its Top 5 Loot Items.',
-      'Hours to 500 PLEX & History: Watch your live Hours to 500 PLEX estimate, income progression chart, and click Stop & Save to keep the session in your history.'
+      'Select Activity Mode: Choose Ratting, Missions, Abyssals, or Incursions in the main view or overlay before starting.',
+      'Run & Auto-Pull Sessions: Click Start Session, name your run, and let New Eden Lens pull bounty ticks/LP or deduct filament costs automatically.',
+      'Loot Box & Top 5 Drops: Copy loot from your EVE cargo (Ctrl+C), paste into the Loot Box, and click Add to Totals to include Jita value in your ISK/hour. Saved runs display their Top 5 Loot Items.',
+      'PLEX Progress & History: Monitor live Hours to 500 PLEX and income progression charts, and click Stop & Save to archive the session.'
     ]
   },
   'mining-tracker': {
     title: 'Mining',
     summary:
-      'Track your ESI mining ledger, run live Gamelog mining sessions, and split fleet payouts.',
+      'Sync your ESI mining ledger, run live Gamelog mining sessions with m³/h and ISK/h readouts, and calculate fleet payout splits.',
     steps: [
-      'Ledger & Reprocessing: Sync your ESI mining ledger to compare compressed vs. reprocessed ISK values.',
-      'Mining Tracker: Click Select Folder to pick your EVE Gamelogs folder, choose your ship preset, and click Start Session to track live m³/h, ISK/h, and mined ore/gas/ice (also in the Overlay Mine tab).',
-      'Fleet Payout Splits: Enter the Fleet ISK Pool, import your fleet or add pilots with roles, ships, and share weights, then record payouts with Paid checkboxes.'
+      'ESI Mining Ledger: Sync your character mining ledger to compare raw, compressed, and reprocessed ISK values.',
+      'Live Gamelog Session: Select your EVE Gamelogs folder, pick your ship preset, and click Start Session to track live m³/h, ISK/h, and ore/gas/ice totals (also available in the Overlay Mine tab).',
+      'Fleet Payout Splits: Enter the total Fleet ISK Pool, import your fleet or add pilots with ship roles and share weights, and track payouts with Paid checkboxes.'
     ]
   },
   'planetary-interaction': {
     title: 'Planetary Interaction',
     summary:
-      'Keep your PI colonies running smoothly with live extractor countdowns, storage fill bars, and P1-to-P4 profit charts.',
+      'Monitor PI extractor timers, launchpad fill levels, hourly output, and P1–P4 colony profitability across all your characters.',
     steps: [
-      'Colonies & Timers: Sync colonies across one or all registered characters to see which extractors are about to expire, how full your launchpads are, and hourly output rates.',
-      'Quick Navigation: Click Set Dest on any planet system to route there when it is time to haul or reset heads.',
-      'Profit & Planet Guide: Compare daily profit across P1 through P4 products (including customs office tax), and check which raw resources each of the 8 planet types provides.'
+      'Sync Colonies & Timers: Pull PI colonies for one or all registered characters to spot expiring extractors, full launchpads, and production bottlenecks.',
+      'Quick Routing: Click Set Dest on any colony row to plot your EVE Autopilot directly to that planet system.',
+      'Profit & Planet Reference: Compare daily ISK profit across P1–P4 products (after customs office tax) and check raw resource yields for all 8 planet types.'
     ]
   },
   'route-planner': {
     title: 'Route Planner',
     summary:
-      'Plan safe or fast travel across New Eden with live danger warnings, zKillboard links, travel time estimates, and automatic GPS tracking.',
+      'Calculate Shortest, Highsec, Avoid Low/Null, or Most Dangerous routes with live zKillboard threat warnings, travel ETA, and GPS auto-tracking.',
     steps: [
-      'Calculate a Route: Enter Origin and Destination, choose Shortest, Highsec, Avoid Low/Null, or Most Dangerous, and click Calculate Route.',
-      'Waypoints & Managers: Drag waypoints to reorder them, add stops mid-route, or manage your Avoid List and Jump Gates.',
-      'ETA & GPS: Your align and warp speed settings are saved automatically. Turn GPS On to automatically clear visited systems as you travel, or Off to keep the full planned route.'
+      'Plan a Route: Enter Origin and Destination, choose your routing preference, and click Calculate Route.',
+      'Waypoints & Avoid Lists: Drag waypoints to reorder stops, add mid-route waypoints, and manage your Avoid List and Jump Gates.',
+      'ETA & Live GPS: Configure ship align time and warp speed once (saved automatically), and enable GPS to automatically clear visited systems as you jump.'
     ]
   },
   'thera-turnur': {
     title: 'Thera / Turnur Connections',
-    summary: 'Browse live EVE-Scout wormhole shortcuts through Thera and Turnur.',
+    summary: 'Browse live EVE-Scout wormhole shortcuts through Thera and Turnur with jump distance sorting and one-click routing.',
     steps: [
-      'Filter Connections: Filter by ship size (Frigate through Freighter), space security class, and remaining wormhole lifetime (TTL).',
-      'Check Distance: Set your origin system to sort shortcuts by fewest jumps and click Dest to route directly in EVE.'
+      'Filter Wormholes: Filter active connections by max ship size (Frigate through Freighter), security class, and remaining wormhole lifetime (TTL).',
+      'Sort & Route: Set your origin system to sort exits by fewest jumps and click Dest to set your in-game EVE Autopilot destination.'
     ]
   },
   'wormhole-mapper': {
     title: 'Wormhole Mapper',
-    summary: 'Automatically build and share a visual map of your J-space wormhole chain as you fly.',
+    summary: 'Automatically map your J-space wormhole chain as you jump between systems, with per-character tracking and signature parsing.',
     steps: [
-      'Auto-Tracking: Leave this open while jumping through wormholes and new connections appear automatically with K-space exits.',
-      'Paste Signatures: Copy Cosmic Signatures from your Probe Scanner window (Ctrl+C) and paste them onto a system to track exits and anomalies.'
+      'Select Tracked Pilot: Use the character dropdown in the Wormhole Mapper toolbar to choose which pilot is tracked as you jump through wormholes.',
+      'Auto-Mapping & Signatures: Leave the mapper running while jumping to build your visual chain with K-space exits, and paste Probe Scanner Cosmic Signatures (Ctrl+C) onto any node to record connections and anomalies.'
     ]
   },
   'killboard-lookup': {
     title: 'Killboard Lookup',
-    summary: 'Search any Pilot, Corporation, Alliance, Ship, or System on zKillboard.',
+    summary: 'Search any Pilot, Corporation, Alliance, Ship, or Solar System on zKillboard with fuzzy matching.',
     steps: [
-      'Type any partial name into the search box and select a match.',
-      'Filter between All, Kills, or Losses and click any entry to open the killmail in your browser.'
+      'Search Entities: Type any partial name into the search box and select a match to load recent combat activity.',
+      'Filter & Inspect: Switch between All, Kills, and Losses, and click any killmail row to open it on zKillboard.'
     ]
   },
   'item-evaluator': {
     title: 'Item Evaluator',
-    summary: 'Fast clipboard appraisal for EVE items across major trade hubs.',
+    summary: 'Instant clipboard appraisal for EVE items across major trade hubs.',
     steps: [
-      'Copy items from your EVE Hangar, Cargo, or Contract (Ctrl+C) and paste them here (Ctrl+V).',
-      'Switch between Jita, Amarr, Dodixie, Rens, and Hek to compare Buy, Sell, and Split totals.'
+      'Paste Items: Copy items from your EVE Hangar, Cargo, Contract, or Assets window (Ctrl+C) and paste here (Ctrl+V).',
+      'Compare Hubs: Switch between Jita, Amarr, Dodixie, Rens, and Hek to compare Buy, Sell, and Split totals plus total m³ volume.'
     ]
   },
   'lp-conversion': {
     title: 'LP Conversion',
-    summary: 'Find the best ISK-per-LP items in any NPC Loyalty Point store.',
+    summary: 'Calculate the highest ISK-per-LP offers in any NPC Loyalty Point store.',
     steps: [
-      'Search for an NPC corporation or pick one from the popular list.',
-      'Compare Instant Buy vs Sell Order ISK/LP after deducting ISK fees and required trade-in items.'
+      'Pick an NPC Corp: Search for any NPC corporation or select from popular LP stores.',
+      'Compare Payouts: Evaluate Instant Buy vs Sell Order ISK/LP after deducting ISK fees and required trade-in items.'
     ]
   },
   'skill-monitor': {
     title: 'Skill Monitor',
-    summary: 'Watch your active skill queue, training speed, and completion timers.',
+    summary: 'Track your active skill training queue, SP/hour rate, attributes, implants, and exact completion timers.',
     steps: [
-      'Select any registered pilot to check what skill is currently training and when the queue finishes.'
+      'Inspect Queue: Select any registered pilot to view their currently training skill, live countdown, attributes, implants, and full queue timeline.'
     ]
   }
 };

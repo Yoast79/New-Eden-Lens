@@ -1,4 +1,7 @@
-import { BrowserWindow, Notification, app, clipboard, desktopCapturer, dialog, ipcMain, shell } from 'electron';
+import fs from 'fs';
+import path from 'path';
+import { createRequire } from 'module';
+import { BrowserWindow, Notification, app, clipboard, desktopCapturer, dialog, ipcMain, screen, shell } from 'electron';
 import { errorLogger } from '../services/error-logger';
 import type { SdeImportProgress } from '@shared/types/esi';
 import type { AppSettings, EsiRequestOptions } from '@shared/types/ipc';
@@ -318,6 +321,17 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       throw err;
     }
   });
+  ipcMain.handle('sde:checkUpdate', async () => {
+    try {
+      const { FUZZWORK_DUMP_BASE } = await import('@shared/constants/eve');
+      const res = await fetch(`${FUZZWORK_DUMP_BASE}/invTypes.csv`, { method: 'HEAD' });
+      if (!res.ok) return { available: false, remoteTag: null };
+      const remoteTag = res.headers.get('last-modified') || res.headers.get('etag') || null;
+      return { available: Boolean(remoteTag), remoteTag };
+    } catch {
+      return { available: false, remoteTag: null };
+    }
+  });
   ipcMain.handle('sde:importLocalSqlite', async () => {
     const win = deps.getMainWindow();
     const picker = await dialog.showOpenDialog(win ?? undefined!, {
@@ -341,6 +355,12 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   });
   ipcMain.handle('sde:searchTypes', (_e, query: string, limit?: number) =>
     deps.sdeRepo.searchTypes(query, limit)
+  );
+  ipcMain.handle('sde:getStationsByCorps', (_e, corpIds: number[]) =>
+    deps.sdeRepo.getStationsByCorps(corpIds)
+  );
+  ipcMain.handle('sde:getJumpsFromSystem', (_e, originSystemId: number, targetSystemIds: number[]) =>
+    deps.sdeRepo.getJumpsFromSystem(originSystemId, targetSystemIds)
   );
   ipcMain.handle('sde:lookupTypesByNames', (_e, names: string[]) =>
     deps.sdeRepo.lookupTypesByNames(names)
@@ -381,6 +401,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   });
   ipcMain.handle('market:getLpOffers', (_e, corporationId: number, regionId: number) =>
     deps.marketService.getLpOffers(corporationId, regionId)
+  );
+  ipcMain.handle('market:buildLpIndex', () => deps.marketService.buildLpStoreIndex());
+  ipcMain.handle('market:findStoresForType', (_e, typeId: number, regionId: number) =>
+    deps.marketService.findStoresForType(typeId, regionId)
+  );
+  ipcMain.handle('market:searchLpItems', (_e, query: string, limit?: number) =>
+    deps.marketService.searchLpItems(query, limit)
   );
   ipcMain.handle('market:getCharacterLp', (_e, characterId: number) =>
     deps.marketService.getCharacterLp(characterId)
@@ -647,9 +674,117 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('hitDetector:start', (_e, dir?: string) => deps.hitDetectorService.start(dir));
   ipcMain.handle('hitDetector:stop', () => deps.hitDetectorService.stop());
   ipcMain.handle('hitDetector:getStatus', () => deps.hitDetectorService.getStatus());
-  ipcMain.handle('hitDetector:focusClient', (_e, characterName: string) =>
-    deps.hitDetectorService.focusEveClient(characterName)
+  ipcMain.handle('hitDetector:focusClient', (_e, characterName: string) => {
+    if (dwmAddon?.focusClient && dwmAddon.focusClient(characterName)) {
+      return true;
+    }
+    return deps.hitDetectorService.focusEveClient(characterName);
+  });
+  type DwmAddon = {
+    registerThumbnail: (hwnd: Buffer, characterName: string) => { id: number; width: number; height: number } | null;
+    updateThumbnail: (
+      id: number,
+      dest: { left: number; top: number; right: number; bottom: number },
+      src?: { left: number; top: number; right: number; bottom: number }
+    ) => boolean;
+    unregisterThumbnail: (id: number) => void;
+    focusClient?: (characterName: string) => boolean;
+  };
+  let dwmAddon: DwmAddon | null = null;
+  try {
+    const req = createRequire(import.meta.url);
+    const candidates = [
+      path.join(process.resourcesPath, 'native', 'dwm-thumbnail', 'build', 'Release', 'dwm_thumbnail.node'),
+      path.join(app.getAppPath(), 'native', 'dwm-thumbnail', 'build', 'Release', 'dwm_thumbnail.node'),
+      path.join(process.cwd(), 'native', 'dwm-thumbnail', 'build', 'Release', 'dwm_thumbnail.node')
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) {
+        dwmAddon = req(p) as DwmAddon;
+        break;
+      }
+    }
+  } catch {
+    dwmAddon = null;
+  }
+  const dwmThumbs = new Map<number, Map<string, { id: number; width: number; height: number; charName: string }>>();
+  const clearDwmForSender = (senderId: number) => {
+    const map = dwmThumbs.get(senderId);
+    if (!map || !dwmAddon) return;
+    for (const entry of map.values()) {
+      dwmAddon.unregisterThumbnail(entry.id);
+    }
+    map.clear();
+  };
+  ipcMain.handle(
+    'hitDetector:dwmSync',
+    (
+      e,
+      slots: Array<{
+        key: string;
+        characterName: string;
+        rect: { left: number; top: number; right: number; bottom: number };
+        crop?: { x: number; y: number; w: number; h: number };
+      }>
+    ) => {
+      if (!dwmAddon) return false;
+      const win = BrowserWindow.fromWebContents(e.sender);
+      if (!win || win.isDestroyed()) return false;
+      const senderId = e.sender.id;
+      let map = dwmThumbs.get(senderId);
+      if (!map) {
+        map = new Map();
+        dwmThumbs.set(senderId, map);
+        win.once('closed', () => {
+          clearDwmForSender(senderId);
+          dwmThumbs.delete(senderId);
+        });
+      }
+      const wanted = new Set(slots.map((s) => s.key));
+      for (const [k, entry] of map.entries()) {
+        if (!wanted.has(k)) {
+          dwmAddon.unregisterThumbnail(entry.id);
+          map.delete(k);
+        }
+      }
+      const hwnd = win.getNativeWindowHandle();
+      const dpr = screen.getDisplayMatching(win.getBounds()).scaleFactor || 1;
+      for (const s of slots) {
+        let entry = map.get(s.key);
+        if (entry && entry.charName !== s.characterName) {
+          dwmAddon.unregisterThumbnail(entry.id);
+          map.delete(s.key);
+          entry = undefined;
+        }
+        if (!entry) {
+          const reg = dwmAddon.registerThumbnail(hwnd, s.characterName);
+          if (!reg) continue;
+          entry = { ...reg, charName: s.characterName };
+          map.set(s.key, entry);
+        }
+        const dest = {
+          left: Math.round(s.rect.left * dpr),
+          top: Math.round(s.rect.top * dpr),
+          right: Math.round(s.rect.right * dpr),
+          bottom: Math.round(s.rect.bottom * dpr)
+        };
+        const src =
+          s.crop && entry.width > 0 && entry.height > 0
+            ? {
+                left: Math.max(0, Math.round((s.crop.x / 100) * entry.width)),
+                top: Math.max(0, Math.round((s.crop.y / 100) * entry.height)),
+                right: Math.min(entry.width, Math.round(((s.crop.x + s.crop.w) / 100) * entry.width)),
+                bottom: Math.min(entry.height, Math.round(((s.crop.y + s.crop.h) / 100) * entry.height))
+              }
+            : undefined;
+        dwmAddon.updateThumbnail(entry.id, dest, src);
+      }
+      return true;
+    }
   );
+  ipcMain.handle('hitDetector:dwmClear', (e) => {
+    clearDwmForSender(e.sender.id);
+  });
   let cachedSourceIds: { at: number; list: { id: string; name: string }[] } | null = null;
   ipcMain.handle('hitDetector:getSourceId', async (_e, characterName: string) => {
     try {

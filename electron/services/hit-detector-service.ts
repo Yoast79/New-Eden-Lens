@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { execFile } from 'child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { BrowserWindow } from 'electron';
 
 export interface HitDetectorEventDto {
@@ -161,12 +161,11 @@ export class HitDetectorService {
     }
   }
 
-  focusEveClient(characterName: string): Promise<boolean> {
-    if (process.platform !== 'win32' || !characterName.trim()) {
-      return Promise.resolve(false);
-    }
-    const safeName = characterName.replace(/'/g, "''");
-    const psScript = `
+  private focusProc: ChildProcessWithoutNullStreams | null = null;
+
+  private ensureFocusProc(): ChildProcessWithoutNullStreams {
+    if (this.focusProc && !this.focusProc.killed) return this.focusProc;
+    const initScript = `
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -181,37 +180,45 @@ public class WinFocus {
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
 }
 "@
-$target = 'EVE - ${safeName}'
-$found = [IntPtr]::Zero
-[WinFocus]::EnumWindows({
-  param($hWnd, $lParam)
-  if (-not [WinFocus]::IsWindowVisible($hWnd)) { return $true }
-  $sb = New-Object System.Text.StringBuilder 256
-  [void][WinFocus]::GetWindowText($hWnd, $sb, 256)
-  $t = $sb.ToString()
-  if ($t -eq $target -or $t -like "*${safeName}*") {
-    if ($t -like "EVE - *") {
+while ($true) {
+  $name = [Console]::In.ReadLine()
+  if ($null -eq $name) { break }
+  $target = "EVE - $name"
+  $script:found = [IntPtr]::Zero
+  [WinFocus]::EnumWindows({
+    param($hWnd, $lParam)
+    if (-not [WinFocus]::IsWindowVisible($hWnd)) { return $true }
+    $sb = New-Object System.Text.StringBuilder 256
+    [void][WinFocus]::GetWindowText($hWnd, $sb, 256)
+    $t = $sb.ToString()
+    if ($t -eq $target -or ($t -like "EVE - *" -and $t -like "*$name*")) {
       $script:found = $hWnd
       return $false
     }
+    return $true
+  }, [IntPtr]::Zero) | Out-Null
+  if ($script:found -ne [IntPtr]::Zero) {
+    if ([WinFocus]::IsIconic($script:found)) { [void][WinFocus]::ShowWindow($script:found, 9) }
+    [void][WinFocus]::SetForegroundWindow($script:found)
   }
-  return $true
-}, [IntPtr]::Zero) | Out-Null
-if ($found -ne [IntPtr]::Zero) {
-  if ([WinFocus]::IsIconic($found)) { [void][WinFocus]::ShowWindow($found, 9) }
-  [void][WinFocus]::SetForegroundWindow($found)
-  Write-Output "OK"
 }
 `;
-    return new Promise((resolve) => {
-      execFile(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
-        { timeout: 3000 },
-        (err, stdout) => {
-          resolve(!err && stdout.trim() === 'OK');
-        }
-      );
+    const proc = spawn('powershell.exe', ['-NoProfile', '-NoLogo', '-NonInteractive', '-Command', initScript], {
+      windowsHide: true
     });
+    proc.on('exit', () => {
+      if (this.focusProc === proc) this.focusProc = null;
+    });
+    this.focusProc = proc;
+    return proc;
+  }
+
+  focusEveClient(characterName: string): Promise<boolean> {
+    if (process.platform !== 'win32' || !characterName.trim()) {
+      return Promise.resolve(false);
+    }
+    const proc = this.ensureFocusProc();
+    proc.stdin.write(`${characterName.trim()}\n`);
+    return Promise.resolve(true);
   }
 }

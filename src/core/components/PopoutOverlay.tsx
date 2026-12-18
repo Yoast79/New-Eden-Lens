@@ -54,9 +54,12 @@ import {
   loadDisabledIds,
   loadPinnedIds,
   loadPreviewConfigs,
+  loadPreviewMutedIds,
   MAX_LIVE_PREVIEWS,
   PINNED_KEY,
   PREVIEW_CFG_KEY,
+  PREVIEW_MUTED_KEY,
+  useCharacterSystems,
   type PreviewCropConfig
 } from '@/modules/intel-hub/HitDetectorTab';
 import {
@@ -73,7 +76,7 @@ const NAV_ITEMS: Array<{ id: PopoutTab; label: string; icon: typeof Radar }> = [
   { id: 'local', label: 'Scan', icon: Radar },
   { id: 'killboard', label: 'Kills', icon: Crosshair },
   { id: 'chatlog', label: 'Alert', icon: Radio },
-  { id: 'hits', label: 'Hits', icon: ShieldAlert },
+  { id: 'hits', label: 'MBOX', icon: ShieldAlert },
   { id: 'wormhole', label: 'WH', icon: Orbit },
   { id: 'farming', label: 'Farm', icon: Swords },
   { id: 'mining', label: 'Mine', icon: Pickaxe },
@@ -96,6 +99,14 @@ export function PopoutOverlay() {
   const [pinnedIds, setPinnedIds] = useState<number[]>(() => loadPinnedIds());
   const [autoPromote, setAutoPromote] = useState<boolean>(() => loadAutoPromote());
   const [disabledIds, setDisabledIds] = useState<number[]>(() => loadDisabledIds());
+  const [previewMutedIds, setPreviewMutedIds] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:hitDetectorOverlayPreviewMuted');
+      return raw ? (JSON.parse(raw) as number[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [promotedIds, setPromotedIds] = useState<number[]>([]);
 
   useEffect(() => {
@@ -264,7 +275,7 @@ export function PopoutOverlay() {
           : activeTab === 'wormhole'
             ? 'Wormhole Mapper'
             : activeTab === 'hits'
-              ? 'Hit Detector'
+              ? 'Multibox Monitor'
               : activeTab === 'farming'
               ? 'Farming Session'
               : activeTab === 'mining'
@@ -1940,6 +1951,14 @@ function CompactHitDetector() {
   const [pinnedIds, setPinnedIds] = useState<number[]>(() => loadPinnedIds());
   const [autoPromote, setAutoPromote] = useState<boolean>(() => loadAutoPromote());
   const [disabledIds, setDisabledIds] = useState<number[]>(() => loadDisabledIds());
+  const [previewMutedIds, setPreviewMutedIds] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem('eveLens:hitDetectorOverlayPreviewMuted');
+      return raw ? (JSON.parse(raw) as number[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [promotedIds, setPromotedIds] = useState<number[]>([]);
 
   useEffect(() => {
@@ -2015,6 +2034,10 @@ function CompactHitDetector() {
     .filter((id) => !disabledIds.includes(id))
     .map((id) => characters.find((c) => c.characterId === id))
     .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  const systemByChar = useCharacterSystems(
+    selectedChars.map((c) => c.characterId),
+    selectedChars.length > 0
+  );
 
   const hasPreviewEnabled = (charId: number) =>
     (previewByChar[charId] ?? DEFAULT_PREVIEW_CONFIG).mode !== 'off';
@@ -2075,7 +2098,7 @@ function CompactHitDetector() {
 
       {selectedChars.length === 0 ? (
         <div className="flex flex-1 items-center justify-center p-4 text-center text-[11px] text-eve-muted">
-          Add characters in Intel → Hit Detector to monitor them here.
+          Add characters in Intel → Multibox Monitor to monitor them here.
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -2093,12 +2116,18 @@ function CompactHitDetector() {
                 const hit = hitsByChar[c.characterName.toLowerCase()];
                 const isFlashing = Boolean(hit && nowMs - hit.timestamp < 5000);
                 return (
-                  <button
+                  <div
                     key={c.characterId}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => void window.eveLens.hitDetector.focusClient(c.characterName)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        void window.eveLens.hitDetector.focusClient(c.characterName);
+                      }
+                    }}
                     title={`Click to switch to EVE - ${c.characterName}`}
-                    className={`flex min-h-0 flex-col border p-1.5 text-left transition-all ${
+                    className={`flex min-h-0 cursor-pointer flex-col border p-1.5 text-left transition-all ${
                       isFlashing
                         ? 'animate-pulse border-rose-500 bg-rose-500/30 shadow-[0_0_12px_rgba(244,63,94,0.7)]'
                         : 'border-eve-border bg-eve-panel hover:border-eve-accent'
@@ -2114,18 +2143,42 @@ function CompactHitDetector() {
                         <div className="truncate text-[11px] font-semibold text-eve-text">
                           {c.characterName}
                         </div>
+                        {systemByChar[c.characterId] && (
+                          <div className="truncate text-[9px] text-eve-accent">
+                            {systemByChar[c.characterId]}
+                          </div>
+                        )}
                         <div className="truncate text-[9px] text-rose-300">
                           {isFlashing && hit ? `-${hit.damage} (${hit.attacker})` : running ? 'Watching...' : 'Idle'}
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const next = previewMutedIds.includes(c.characterId)
+                            ? previewMutedIds.filter((id) => id !== c.characterId)
+                            : [...previewMutedIds, c.characterId];
+                          setPreviewMutedIds(next);
+                          localStorage.setItem('eveLens:hitDetectorOverlayPreviewMuted', JSON.stringify(next));
+                        }}
+                        title="Toggle this pilot's live preview ON/OFF"
+                        className={`shrink-0 border px-1 py-0.5 text-[9px] font-semibold ${
+                          !previewMutedIds.includes(c.characterId)
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                            : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                        }`}
+                      >
+                        {!previewMutedIds.includes(c.characterId) ? 'Prev: ON' : 'Prev: OFF'}
+                      </button>
                     </div>
                     <ClientPreviewCanvas
                       characterName={c.characterName}
                       config={previewByChar[c.characterId] ?? DEFAULT_PREVIEW_CONFIG}
-                      enabled={running}
+                      enabled={running && !previewMutedIds.includes(c.characterId)}
                       fillHeight
                     />
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -2157,9 +2210,13 @@ function CompactHitDetector() {
                       <div className="truncate text-[10px] font-semibold text-eve-text">
                         {c.characterName}
                       </div>
-                      {isFlashing && hit && (
+                      {isFlashing && hit ? (
                         <div className="truncate text-[8px] text-rose-300">-{hit.damage}</div>
-                      )}
+                      ) : systemByChar[c.characterId] ? (
+                        <div className="truncate text-[8px] text-eve-accent">
+                          {systemByChar[c.characterId]}
+                        </div>
+                      ) : null}
                     </div>
                   </button>
                 );

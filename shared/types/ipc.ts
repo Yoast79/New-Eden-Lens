@@ -163,8 +163,20 @@ export interface ElectronBridgeApi {
   sde: {
     getStatus: () => Promise<SdeStatusSnapshot>;
     importFuzzwork: () => Promise<SdeStatusSnapshot>;
+    checkUpdate: () => Promise<{ available: boolean; remoteTag: string | null }>;
     importLocalSqlite: () => Promise<SdeStatusSnapshot>;
     searchTypes: (query: string, limit?: number) => Promise<InvTypeRow[]>;
+    getStationsByCorps: (corpIds: number[]) => Promise<
+      Array<{
+        stationId: number;
+        stationName: string;
+        solarSystemId: number;
+        solarSystemName: string;
+        security: number;
+        corporationId: number;
+      }>
+    >;
+    getJumpsFromSystem: (originSystemId: number, targetSystemIds: number[]) => Promise<Record<number, number>>;
     lookupTypesByNames: (names: string[]) => Promise<Record<string, InvTypeRow>>;
     searchSystems: (query: string, limit?: number) => Promise<SolarSystemRow[]>;
     onImportProgress: (cb: (progress: SdeImportProgress) => void) => () => void;
@@ -195,6 +207,12 @@ export interface ElectronBridgeApi {
     markInvestmentSold: (id: number, soldPrice: number) => Promise<void>;
     deleteInvestment: (id: number) => Promise<void>;
     getLpOffers: (corporationId: number, regionId: number) => Promise<LpOfferDto[]>;
+    buildLpIndex: () => Promise<{ storeCount: number; typeCount: number }>;
+    findStoresForType: (
+      typeId: number,
+      regionId: number
+    ) => Promise<Array<LpOfferDto & { corporationName?: string }>>;
+    searchLpItems: (query: string, limit?: number) => Promise<Array<{ typeId: number; typeName: string }>>;
     getCharacterLp: (characterId: number) => Promise<{ balances: CharacterLpBalanceDto[]; scopeMissing?: boolean }>;
     listNpcCorporations: () => Promise<Array<{ id: number; name: string }>>;
     getCharacterOrders: (characterId: number | null, forceRefresh?: boolean) => Promise<CharacterMarketOrderDto[]>;
@@ -406,6 +424,15 @@ export interface ElectronBridgeApi {
     }>;
     focusClient: (characterName: string) => Promise<boolean>;
     getSourceId: (characterName: string) => Promise<string | null>;
+    dwmSync: (
+      slots: Array<{
+        key: string;
+        characterName: string;
+        rect: { left: number; top: number; right: number; bottom: number };
+        crop?: { x: number; y: number; w: number; h: number };
+      }>
+    ) => Promise<boolean>;
+    dwmClear: () => Promise<void>;
     captureClient: (
       characterName: string,
       crop?: { x: number; y: number; w: number; h: number }

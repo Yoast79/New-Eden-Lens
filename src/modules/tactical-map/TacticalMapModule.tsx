@@ -153,6 +153,46 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     }
   }, [mapCharId, characters, activeCharacterId]);
 
+  const [lpFilter, setLpFilter] = useState<{ corpIds: number[]; itemName: string } | null>(() => {
+    try {
+      const raw = window.localStorage.getItem('nel:structuresLpFilter');
+      return raw ? (JSON.parse(raw) as { corpIds: number[]; itemName: string }) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [lpStations, setLpStations] = useState<
+    Array<{
+      stationId: number;
+      stationName: string;
+      solarSystemId: number;
+      solarSystemName: string;
+      security: number;
+      corporationId: number;
+    }>
+  >([]);
+  const [lpSortByDist, setLpSortByDist] = useState(false);
+
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<{ corpIds: number[]; itemName: string }>).detail;
+      if (detail?.corpIds?.length) setLpFilter(detail);
+    };
+    window.addEventListener('eveLens:openStructuresForLp', onOpen);
+    return () => window.removeEventListener('eveLens:openStructuresForLp', onOpen);
+  }, []);
+
+  useEffect(() => {
+    if (!lpFilter?.corpIds?.length) {
+      setLpStations([]);
+      return;
+    }
+    void window.eveLens.sde
+      .getStationsByCorps(lpFilter.corpIds)
+      .then((rows) => setLpStations(rows))
+      .catch(() => setLpStations([]));
+  }, [lpFilter]);
+
   const { activeRoute, pendingMapTarget, clearPendingMapTarget, cynoRangeOverlay } = useNavigationState();
   const [showCynoRange, setShowCynoRange] = useState(true);
   const [focus3dTarget, setFocus3dTarget] = useState<{ id: number; nonce: number }>({ id: 0, nonce: 0 });
@@ -205,8 +245,20 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   );
   const [fleetPanelOpen, setFleetPanelOpen] = useState(false);
   const [myCharsPanelOpen, setMyCharsPanelOpen] = useState(false);
+  const [highlightedCharSystemId, setHighlightedCharSystemId] = useState<number | null>(null);
+  const [showMyCharLabels, setShowMyCharLabels] = useState<boolean>(() =>
+    readMapPref('showMyCharLabels', false)
+  );
+  useEffect(() => writeMapPref('showMyCharLabels', showMyCharLabels), [showMyCharLabels]);
   const [myCharLocations, setMyCharLocations] = useState<
-    Array<{ characterId: number; characterName: string; systemId: number | null; systemName: string }>
+    Array<{
+      characterId: number;
+      characterName: string;
+      systemId: number | null;
+      systemName: string;
+      shipName?: string;
+      docked?: boolean;
+    }>
   >([]);
   const [myCharsLoading, setMyCharsLoading] = useState(false);
 
@@ -222,11 +274,31 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
       const rows = await Promise.all(
         characters.map(async (c) => {
           try {
-            const loc = await window.eveLens.esi.request<{ solar_system_id: number }>(
-              `/characters/${c.characterId}/location`,
-              { characterId: c.characterId }
-            );
+            const [loc, ship] = await Promise.all([
+              window.eveLens.esi.request<{ solar_system_id: number; station_id?: number; structure_id?: number }>(
+                `/characters/${c.characterId}/location`,
+                { characterId: c.characterId }
+              ),
+              window.eveLens.esi
+                .request<{ ship_type_id?: number; ship_name?: string }>(
+                  `/characters/${c.characterId}/ship`,
+                  { characterId: c.characterId }
+                )
+                .catch(() => null)
+            ]);
             const sid = loc?.solar_system_id ?? null;
+            const docked = Boolean(loc?.station_id || loc?.structure_id);
+            let shipTypeName: string | undefined;
+            if (ship?.ship_type_id) {
+              try {
+                const info = await window.eveLens.esi.request<{ name?: string }>(
+                  `/universe/types/${ship.ship_type_id}/`
+                );
+                shipTypeName = info?.name;
+              } catch {
+                // ignore
+              }
+            }
             let sysName = sid ? sysMap.get(sid) : undefined;
             if (sid && !sysName) {
               try {
@@ -240,7 +312,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               characterId: c.characterId,
               characterName: c.characterName,
               systemId: sid,
-              systemName: sysName ?? 'Unknown'
+              systemName: sysName ?? 'Unknown',
+              shipName: shipTypeName ?? 'Unknown Ship',
+              docked
             };
           } catch {
             return {
@@ -259,8 +333,8 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   }, [characters]);
 
   useEffect(() => {
-    if (myCharsPanelOpen) void loadMyCharLocations();
-  }, [myCharsPanelOpen, loadMyCharLocations]);
+    if (myCharsPanelOpen || showMyCharLabels) void loadMyCharLocations();
+  }, [myCharsPanelOpen, showMyCharLabels, loadMyCharLocations]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchHits, setSearchHits] = useState<SolarSystemRow[]>([]);
@@ -294,6 +368,40 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   const [eve2dLabelZoom, setEve2dLabelZoom] = useState(4.0);
   const [eve2dFocusRequest, setEve2dFocusRequest] = useState<{ systemId: number; nonce: number } | null>(null);
   const [showIncursionsOverlay, setShowIncursionsOverlay] = useState(false);
+  const [showTrueSec, setShowTrueSec] = useState<boolean>(() => readMapPref('showTrueSec', false));
+  useEffect(() => writeMapPref('showTrueSec', showTrueSec), [showTrueSec]);
+  const [showThera, setShowThera] = useState<boolean>(() => readMapPref('showThera', false));
+  const [showTurnur, setShowTurnur] = useState<boolean>(() => readMapPref('showTurnur', false));
+  useEffect(() => writeMapPref('showThera', showThera), [showThera]);
+  useEffect(() => writeMapPref('showTurnur', showTurnur), [showTurnur]);
+  const [theraConnections, setTheraConnections] = useState<
+    Array<{
+      id: number;
+      inSystemId: number;
+      inSystemName: string;
+      inSystemSecurity?: number;
+      inSignature: string;
+      outSignature: string;
+      remainingHours?: number;
+      maxShipSize?: string;
+      outSystemId?: number;
+      outSystemName?: string;
+    }>
+  >([]);
+  const [turnurConnections, setTurnurConnections] = useState<
+    Array<{
+      id: number;
+      inSystemId: number;
+      inSystemName: string;
+      inSystemSecurity?: number;
+      inSignature: string;
+      outSignature: string;
+      remainingHours?: number;
+      maxShipSize?: string;
+      outSystemId?: number;
+      outSystemName?: string;
+    }>
+  >([]);
 
   const [incursionSystems, setIncursionSystems] = useState<Map<number, string>>(new Map());
   const [allSystemNames, setAllSystemNames] = useState<Map<number, string>>(new Map());
@@ -465,7 +573,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
         })
         .catch(() => {});
     }
-    if ((overlay === 'incursions' || mapStyle === 'eve2d') && incursionSystems.size === 0) {
+    if ((showIncursionsOverlay || overlay === 'incursions' || mapStyle === 'eve2d') && incursionSystems.size === 0) {
       void window.eveLens.esi
         .request<Array<{ infested_solar_systems: number[]; state?: string }>>('/incursions/')
         .then((rows) => {
@@ -479,7 +587,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
         })
         .catch(() => {});
     }
-  }, [overlay, mapStyle, fwSystems.size, incursionSystems.size]);
+  }, [showIncursionsOverlay, overlay, mapStyle, fwSystems.size, incursionSystems.size]);
 
   // Resolve system names & jump counts for Fleet List panel
   useEffect(() => {
@@ -525,6 +633,53 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     };
   }, [fleetPanelOpen, showFleetMembers, fleetMembers, currentSystemId, allSystemNames.size]);
 
+  useEffect(() => {
+    if (!showThera && selectedSystem?.solarSystemId !== 31000005) return;
+    let cancelled = false;
+    window.eveLens.wh
+      .fetchTheraTurnur(31000005)
+      .then((data) => {
+        if (!cancelled) {
+          setTheraConnections(
+            data.filter((c) => c.sourceSystem === 'Thera')
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showThera, selectedSystem?.solarSystemId]);
+
+  useEffect(() => {
+    if (!showTurnur && selectedSystem?.solarSystemId !== 30002086) return;
+    let cancelled = false;
+    window.eveLens.wh
+      .fetchTheraTurnur(30002086)
+      .then((data) => {
+        if (!cancelled) {
+          setTurnurConnections(
+            data.filter((c) => c.sourceSystem === 'Turnur')
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showTurnur, selectedSystem?.solarSystemId]);
+
+  const theraTurnurSystemIds = useMemo(() => {
+    const ids = new Set<number>();
+    if (showThera) {
+      for (const c of theraConnections) ids.add(c.inSystemId);
+    }
+    if (showTurnur) {
+      for (const c of turnurConnections) ids.add(c.inSystemId);
+    }
+    return ids;
+  }, [showThera, showTurnur, theraConnections, turnurConnections]);
+
   // Poll fleet members when toggled on
   const refreshFleet = useCallback(async () => {
     if (!mapCharId || !showFleetMembers) {
@@ -540,7 +695,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
 
   useEffect(() => {
     void refreshFleet();
-    if (!showFleetMembers || !mapCharId) return;
+    if (!mapCharId) return;
     const t = window.setInterval(() => void refreshFleet(), 30_000);
     return () => window.clearInterval(t);
   }, [showFleetMembers, mapCharId, refreshFleet]);
@@ -1064,8 +1219,12 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
         else if (fw.ownerFactionId === 500003) color = '#facc15'; // Amarr
         else if (fw.ownerFactionId === 500002) color = '#f87171'; // Minmatar
         else color = '#a78bfa';
+      } else if ((showThera || showTurnur) && theraTurnurSystemIds.has(sys.solarSystemId)) {
+        color = '#a855f7';
+      } else if ((showIncursionsOverlay || overlay === 'incursions') && incursionSystems.has(sys.solarSystemId)) {
+        color = '#f43f5e';
       } else if (overlay === 'incursions') {
-        color = incursionSystems.has(sys.solarSystemId) ? '#f43f5e' : '#334155';
+        color = '#334155';
       } else if (overlay === 'edencomTrig') {
         if (sys.regionId === 10000070) {
           color = '#ef4444'; // Triglavian / Pochven (Red)
@@ -1091,7 +1250,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
       if (useBoxNodes) {
         const isExt = Boolean(sys.isExternalGateway);
         const labelText = sys.solarSystemName;
-        const secText = sys.security.toFixed(1);
+        const secText = showTrueSec ? sys.security.toFixed(2) : sys.security.toFixed(1);
         const subText = isExt ? sys.regionName : (sys.constellationName ?? '');
         const topWidth = labelText.length * 5.9 + secText.length * 5.5 + 22;
         const boxW = Math.max(84, Math.max(topWidth, subText.length * 5.4 + 18));
@@ -1176,6 +1335,57 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           ctx.arc(sx, sy, nodeRadius + 6 + pulsePhase * 4, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
+        } else if (highlightedCharSystemId === sys.solarSystemId) {
+          ctx.save();
+          ctx.shadowColor = '#84cc16';
+          ctx.shadowBlur = 10 + pulsePhase * 12;
+          ctx.fillStyle = `rgba(132, 204, 22, ${0.28 + pulsePhase * 0.42})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, nodeRadius + 6 + pulsePhase * 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Pulsating purple glow for Thera / Turnur connections in 2.5D mode
+        if ((showThera || showTurnur) && theraTurnurSystemIds.has(sys.solarSystemId)) {
+          ctx.save();
+          ctx.shadowColor = '#a855f7';
+          ctx.shadowBlur = 12 + pulsePhase * 14;
+          ctx.fillStyle = `rgba(168, 85, 247, ${0.32 + pulsePhase * 0.45})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, nodeRadius + 6 + pulsePhase * 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        if (showMyCharLabels) {
+          const charsHere = myCharLocations.filter((c) => c.systemId === sys.solarSystemId);
+          if (charsHere.length > 0) {
+            const names =
+              charsHere.length <= 3
+                ? charsHere.map((c) => c.characterName)
+                : [...charsHere.slice(0, 2).map((c) => c.characterName), `+${charsHere.length - 2} more`];
+            ctx.save();
+            ctx.font = 'bold 9px "Segoe UI", sans-serif';
+            const lineH = 11;
+            const padX = 5;
+            const maxW = Math.max(...names.map((n) => ctx.measureText(n).width));
+            const boxW2 = maxW + padX * 2;
+            const boxH2 = names.length * lineH + 4;
+            const bx2 = sx - boxW2 / 2;
+            const by2 = sy - nodeRadius - boxH2 - 6;
+            ctx.fillStyle = 'rgba(6, 78, 59, 0.9)';
+            ctx.strokeStyle = 'rgba(52, 211, 153, 0.75)';
+            ctx.lineWidth = 1;
+            ctx.fillRect(bx2, by2, boxW2, boxH2);
+            ctx.strokeRect(bx2, by2, boxW2, boxH2);
+            ctx.fillStyle = '#a7f3d0';
+            ctx.textAlign = 'center';
+            names.forEach((n, idx) => {
+              ctx.fillText(n, sx, by2 + 10 + idx * lineH);
+            });
+            ctx.restore();
+          }
         }
 
         // Glowy ice-crystal border in 2.5D mode
@@ -1358,6 +1568,12 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
     showCynoRange,
     fwSystems,
     incursionSystems,
+    showThera,
+    showTurnur,
+    theraTurnurSystemIds,
+    highlightedCharSystemId,
+    showMyCharLabels,
+    myCharLocations,
     alertBySystem,
     fleetBySystem,
     toScreen
@@ -1452,6 +1668,8 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
       selectSystemObj(hit);
       if (mapStyle === 'eve2d') {
         setEve2dFocusRequest({ systemId: sysId, nonce: Date.now() });
+      } else if (mapStyle === '3d') {
+        setFocus3dTarget({ id: sysId, nonce: Date.now() });
       } else {
         centerOnSystem(hit, 3.2);
       }
@@ -1481,6 +1699,8 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
       selectSystemObj(hit);
       if (mapStyle === 'eve2d') {
         setEve2dFocusRequest({ systemId: hit.solarSystemId, nonce: Date.now() });
+      } else if (mapStyle === '3d') {
+        setFocus3dTarget({ id: hit.solarSystemId, nonce: Date.now() });
       } else {
         centerOnSystem(hit, 3.2);
       }
@@ -1537,13 +1757,14 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
 
   const handleAutopilot = async (sys: MapSystemDto, clearOthers: boolean) => {
     setContextMenu(null);
-    if (activeCharacterId === null) {
-      setStatusMsg('Select a single character in the top bar to set in-game autopilot.');
+    const targetCharId = mapCharId ?? activeCharacterId;
+    if (targetCharId === null) {
+      setStatusMsg('Select a character to set in-game autopilot.');
       return;
     }
     try {
       await window.eveLens.nav.setAutopilotWaypoint(
-        activeCharacterId,
+        targetCharId,
         sys.solarSystemId,
         clearOthers,
         false
@@ -1686,15 +1907,15 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             ))}
           </select>
 
-          {/* 3D Map | 2.5D Map | Flat Map toggle */}
+          {/* 3D Map | 2.5D Map | 2D Map toggle */}
           <div className="flex items-center divide-x divide-eve-border border border-eve-border bg-eve-bg">
             <button
               type="button"
               onClick={() => setMapStyle('3d')}
-              className={`px-2 py-1 text-[11px] ${
+              className={`px-2 py-1 text-[11px] text-white ${
                 mapStyle === '3d'
-                  ? 'bg-eve-accent-muted text-eve-accent font-semibold'
-                  : 'text-eve-muted hover:text-eve-text'
+                  ? 'bg-eve-accent-muted font-semibold'
+                  : 'opacity-80 hover:opacity-100'
               }`}
             >
               3D Map
@@ -1702,10 +1923,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <button
               type="button"
               onClick={() => setMapStyle('cluster')}
-              className={`px-2 py-1 text-[11px] ${
-                mapStyle === '3d' ? 'schematic' : mapStyle === 'eve2d' ? 'schematic' : mapStyle === 'cluster'
-                  ? 'bg-eve-accent-muted text-eve-accent font-semibold'
-                  : 'text-eve-muted hover:text-eve-text'
+              className={`px-2 py-1 text-[11px] text-white ${
+                mapStyle === 'cluster'
+                  ? 'bg-eve-accent-muted font-semibold'
+                  : 'opacity-80 hover:opacity-100'
               }`}
             >
               2.5D Map
@@ -1713,10 +1934,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <button
               type="button"
               onClick={() => setMapStyle('eve2d')}
-              className={`px-2 py-1 text-[11px] ${
+              className={`px-2 py-1 text-[11px] text-white ${
                 mapStyle === 'eve2d' || mapStyle === 'schematic'
-                  ? 'bg-eve-accent-muted text-eve-accent font-semibold'
-                  : 'text-eve-muted hover:text-eve-text'
+                  ? 'bg-eve-accent-muted font-semibold'
+                  : 'opacity-80 hover:opacity-100'
               }`}
             >
               2D Map
@@ -1772,7 +1993,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                   >
                     <span className="truncate text-eve-text">{s.solarSystemName}</span>
                     <span className={`num-mono ml-2 ${getSecurityColorClass(s.security)}`}>
-                      {s.security.toFixed(1)}
+                      {showTrueSec ? s.security.toFixed(2) : s.security.toFixed(1)}
                     </span>
                   </button>
                 ))}
@@ -1780,61 +2001,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             )}
           </div>
 
-          {/* Security Band Filter */}
-          <div className="flex items-center gap-0.5 border border-eve-border bg-eve-bg p-0.5 text-[10px]">
-            <button
-              type="button"
-              onClick={() => setShowHighsec((v) => !v)}
-              className={`px-1.5 py-0.5 font-semibold ${
-                showHighsec ? 'bg-emerald-500/20 text-emerald-300' : 'text-eve-muted opacity-50'
-              }`}
-            >
-              High
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowLowsec((v) => !v)}
-              className={`px-1.5 py-0.5 font-semibold ${
-                showLowsec ? 'bg-amber-500/20 text-amber-300' : 'text-eve-muted opacity-50'
-              }`}
-            >
-              Low
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowNullsec((v) => !v)}
-              className={`px-1.5 py-0.5 font-semibold ${
-                showNullsec ? 'bg-rose-500/20 text-rose-300' : 'text-eve-muted opacity-50'
-              }`}
-            >
-              Null
-            </button>
-          </div>
 
 
 
-            <button
-              type="button"
-              onClick={() => setFleetPanelOpen((v) => !v)}
-              className={`inline-flex cursor-pointer items-center gap-1 border px-2.5 py-1 text-[11px] font-semibold transition ${
-                fleetPanelOpen
-                  ? 'border-purple-400 bg-purple-500/30 text-purple-100 ring-1 ring-purple-400/60'
-                  : 'border-purple-400/60 bg-purple-500/15 text-purple-200 hover:bg-purple-500/25'
-              }`}
-            >
-              Show fleet list ({fleetMembers.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setMyCharsPanelOpen((v) => !v)}
-              className={`inline-flex cursor-pointer items-center gap-1 border px-2.5 py-1 text-[11px] font-semibold transition ${
-                myCharsPanelOpen
-                  ? 'border-emerald-400 bg-emerald-500/30 text-emerald-100 ring-1 ring-emerald-400/60'
-                  : 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-              }`}
-            >
-              Show my Characters ({characters.length})
-            </button>
+
+
         </div>
 
           <div className="flex items-center gap-1.5">
@@ -1920,52 +2091,145 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                 {label}
               </button>
             ))}
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+            Show/Hide:
+          </span>
+          {mapStyle !== '3d' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowIncursionsOverlay((v) => !v)}
+                className={`border px-2 py-1 text-[11px] font-semibold ${
+                  showIncursionsOverlay
+                    ? 'border-rose-400/70 bg-rose-500/20 text-rose-300'
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+              >
+                Incursions
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowIceBelts((v) => !v)}
+                className={`border px-2 py-1 text-[11px] font-semibold ${
+                  showIceBelts
+                    ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+              >
+                Ice Belts
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowChatlogAlerts((v) => !v)}
+                title="Blinks systems named in a tracked chatlog"
+                className={`border px-2 py-1 text-[11px] font-semibold ${
+                  showChatlogAlerts
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+              >
+                Chatlog Alerts
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFleetMembers((v) => !v)}
+                className={`border px-2 py-1 text-[11px] font-semibold ${
+                  showFleetMembers
+                    ? 'border-purple-400/60 bg-purple-500/15 text-purple-300'
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+              >
+                Fleet Members
+              </button>
+            </>
+          )}
+          {/* Security Band Filter */}
           <button
             type="button"
-            onClick={() => setShowIncursionsOverlay((v) => !v)}
+            onClick={() => setShowHighsec((v) => !v)}
             className={`border px-2 py-1 text-[11px] font-semibold ${
-              showIncursionsOverlay
-                ? 'border-rose-400/70 bg-rose-500/20 text-rose-300'
-                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              showHighsec
+                ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
+                : 'border-eve-border bg-eve-bg text-eve-muted opacity-60 hover:text-eve-text'
             }`}
           >
-            Incursions
+            High
           </button>
           <button
             type="button"
-            onClick={() => setShowIceBelts((v) => !v)}
+            onClick={() => setShowLowsec((v) => !v)}
             className={`border px-2 py-1 text-[11px] font-semibold ${
-              showIceBelts
-                ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
-                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              showLowsec
+                ? 'border-amber-400/60 bg-amber-500/20 text-amber-300'
+                : 'border-eve-border bg-eve-bg text-eve-muted opacity-60 hover:text-eve-text'
             }`}
           >
-            Ice Belts
+            Low
           </button>
           <button
             type="button"
-            onClick={() => setShowChatlogAlerts((v) => !v)}
-            title="Blinks systems named in a tracked chatlog"
+            onClick={() => setShowNullsec((v) => !v)}
             className={`border px-2 py-1 text-[11px] font-semibold ${
-              showChatlogAlerts
-                ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
-                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              showNullsec
+                ? 'border-rose-400/60 bg-rose-500/20 text-rose-300'
+                : 'border-eve-border bg-eve-bg text-eve-muted opacity-60 hover:text-eve-text'
             }`}
           >
-            Chatlog Alerts
+            NULL
           </button>
-          <button
-            type="button"
-            onClick={() => setShowFleetMembers((v) => !v)}
-            className={`border px-2 py-1 text-[11px] font-semibold ${
-              showFleetMembers
-                ? 'border-purple-400/60 bg-purple-500/15 text-purple-300'
-                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
-            }`}
-          >
-            Fleet Members
-          </button>
+          {mapStyle !== '3d' && (
+            <button
+              type="button"
+              onClick={() => setShowMyCharLabels((v) => !v)}
+              className={`inline-flex cursor-pointer items-center gap-1 border px-2 py-1 text-[11px] font-semibold transition ${
+                showMyCharLabels
+                  ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              }`}
+              title="Show or hide your characters' names on the map"
+            >
+              My Characters
+            </button>
+          )}
+          {mapStyle !== '3d' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowThera((v) => !v)}
+                className={`border px-2 py-1 text-[11px] font-semibold transition ${
+                  showThera
+                    ? 'animate-pulse border-purple-400 bg-purple-500/25 text-purple-200 shadow-[0_0_10px_rgba(168,85,247,0.6)]'
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+              >
+                Thera
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTurnur((v) => !v)}
+                className={`border px-2 py-1 text-[11px] font-semibold transition ${
+                  showTurnur
+                    ? 'animate-pulse border-purple-400 bg-purple-500/25 text-purple-200 shadow-[0_0_10px_rgba(168,85,247,0.6)]'
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+              >
+                Turnur
+              </button>
+            </>
+          )}
           <div className="ml-auto flex items-center gap-1.5 text-[10px] text-eve-muted">
+            <button
+              type="button"
+              onClick={() => setShowTrueSec((v) => !v)}
+              className={`border px-2 py-1 text-[11px] font-semibold ${
+                showTrueSec
+                  ? 'border-sky-400/70 bg-sky-500/20 text-sky-300'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+              }`}
+              title="Toggle between rounded (0.1) and true security (0.12)"
+            >
+              True Sec
+            </button>
             <span>Labels Zoom:</span>
             <input
               type="range"
@@ -2092,6 +2356,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               alertSystemIds={new Set(alertBySystem.keys())}
               showIncursions={showIncursionsOverlay}
               incursionSystemIds={new Set(incursionSystems.keys())}
+              showTheraTurnur={showThera || showTurnur}
+              theraTurnurSystemIds={theraTurnurSystemIds}
+              showTrueSec={showTrueSec}
+              showMyCharLabels={showMyCharLabels}
+              myCharLocations={myCharLocations}
               fwSystems={fwSystems}
               showFleetMembers={showFleetMembers}
               fleetMembers={fleetMembers}
@@ -2126,8 +2395,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                   if (fw.ownerFactionId === 500002) return '#f87171';
                   return '#a78bfa';
                 }
-                if (overlay === 'incursions') {
-                  return incursionSystems.has(sys.solarSystemId) ? '#f43f5e' : '#334155';
+                if ((showThera || showTurnur) && theraTurnurSystemIds.has(sys.solarSystemId)) {
+                  return '#a855f7';
+                }
+                if ((showIncursionsOverlay || overlay === 'incursions') && incursionSystems.has(sys.solarSystemId)) {
+                  return '#f43f5e';
                 }
                 if (overlay === 'edencomTrig') {
                   if (sys.regionId === 10000070) return '#ef4444';
@@ -2153,8 +2425,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <canvas ref={canvasRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
           )}
 
-          {myCharsPanelOpen && (
-            <div className="photon-panel absolute left-3 top-3 z-20 flex max-h-[calc(100%-24px)] w-80 flex-col shadow-xl">
+          <div className="pointer-events-none absolute left-3 top-3 z-20 flex max-h-[calc(100%-24px)] items-start gap-2">
+            {myCharsPanelOpen && (
+              <div className="photon-panel pointer-events-auto flex max-h-[calc(100vh-180px)] w-80 flex-col shadow-xl">
               <div className="photon-header flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider">
                 <span>My Characters ({characters.length})</span>
                 <div className="flex items-center gap-2">
@@ -2163,7 +2436,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                     onClick={() => void loadMyCharLocations()}
                     className="text-[10px] text-eve-accent hover:underline"
                   >
-                    {myCharsLoading ? '...' : 'Refresh'}
+                    {myCharsLoading ? <RefreshCw className="h-3 w-3 animate-spin" /> : 'Refresh'}
                   </button>
                   <button
                     type="button"
@@ -2184,6 +2457,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                         setStatusMsg(`${row.characterName} location is unavailable.`);
                         return;
                       }
+                      setHighlightedCharSystemId(row.systemId);
                       const hit = mapData.systems.find((s) => s.solarSystemId === row.systemId);
                       if (hit) {
                         selectSystemObj(hit);
@@ -2217,8 +2491,28 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             </div>
           )}
 
-          {fleetPanelOpen && (
-            <div className={`photon-panel absolute ${myCharsPanelOpen ? 'left-[340px]' : 'left-3'} top-3 z-20 flex max-h-[calc(100%-24px)] w-80 flex-col shadow-xl`}>
+            {!myCharsPanelOpen && (
+              <button
+                type="button"
+                onClick={() => setMyCharsPanelOpen(true)}
+                className="pointer-events-auto inline-flex cursor-pointer items-center gap-1 border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 shadow-lg backdrop-blur-sm transition hover:bg-emerald-500/35"
+              >
+                My Characters ({characters.length})
+              </button>
+            )}
+
+            {!fleetPanelOpen && fleetMembers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setFleetPanelOpen(true)}
+                className="pointer-events-auto inline-flex cursor-pointer items-center gap-1 border border-purple-400/60 bg-purple-500/20 px-2.5 py-1 text-[11px] font-semibold text-purple-100 shadow-lg backdrop-blur-sm transition hover:bg-purple-500/35"
+              >
+                Fleet List ({fleetMembers.length})
+              </button>
+            )}
+
+            {fleetPanelOpen && (
+              <div className="photon-panel pointer-events-auto flex max-h-[calc(100vh-180px)] w-80 flex-col shadow-xl">
               <div className="photon-header flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider">
                 <span>Fleet Members ({fleetMembers.length})</span>
                 <button
@@ -2278,6 +2572,8 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             </div>
           )}
 
+          </div>
+
           {mapData.systems.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-eve-muted">
               Import the local SDE first to render New Eden stargates and solar systems.
@@ -2295,7 +2591,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               <div className="flex items-center justify-between border-b border-eve-border pb-1">
                 <span className="font-bold text-eve-text">{hoveredSystem.sys.solarSystemName}</span>
                 <span className={`num-mono font-bold ${getSecurityColorClass(hoveredSystem.sys.security)}`}>
-                  {hoveredSystem.sys.security.toFixed(2)}
+                  {showTrueSec ? hoveredSystem.sys.security.toFixed(2) : hoveredSystem.sys.security.toFixed(1)}
                 </span>
               </div>
               <div className="mt-1 text-[10px] text-eve-muted">
@@ -2347,7 +2643,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           )}
 
           {statusMsg && (
-            <div className="absolute bottom-11 left-3 z-20 border border-eve-border bg-eve-panel/90 px-3 py-1.5 text-xs text-eve-accent">
+            <div className="absolute bottom-12 right-3 z-20 border border-eve-border bg-eve-panel/90 px-3 py-1.5 text-xs text-eve-accent">
               {statusMsg}
             </div>
           )}
@@ -2391,7 +2687,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                 <div className="text-[11px] text-eve-muted">{selectedSystem.regionName}</div>
               </div>
               <span className={`num-mono text-sm font-bold ${getSecurityColorClass(selectedSystem.security)}`}>
-                {selectedSystem.security.toFixed(2)}
+                {showTrueSec ? selectedSystem.security.toFixed(2) : selectedSystem.security.toFixed(1)}
               </span>
             </div>
 
@@ -2404,20 +2700,125 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               </div>
             )}
 
+            {(() => {
+              const myCharsHere = myCharLocations.filter((c) => c.systemId === selectedSystem.solarSystemId);
+              if (myCharsHere.length === 0) return null;
+              return (
+                <div className="mt-2 border border-emerald-500/50 bg-emerald-500/10 p-2 text-[11px]">
+                  <div className="font-semibold text-emerald-300">
+                    My Characters ({myCharsHere.length})
+                  </div>
+                  <ul className="mt-1 space-y-0.5 text-eve-text">
+                    {myCharsHere.map((c) => {
+                      const docked = Boolean(c.docked);
+                      return (
+                        <li key={c.characterId} className="flex items-center justify-between gap-2 truncate">
+                          <span className="truncate">
+                            {c.characterName} - <span className="text-eve-muted">{c.shipName || 'Unknown Ship'}</span>
+                          </span>
+                          <span className={`shrink-0 text-[10px] ${docked ? 'text-amber-300' : 'text-emerald-300'}`}>
+                            {docked ? 'Docked' : 'In Space'}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })()}
+
             {(fleetBySystem.get(selectedSystem.solarSystemId)?.length ?? 0) > 0 && (
               <div className="mt-2 border border-purple-500/50 bg-purple-500/10 p-2 text-[11px]">
                 <div className="font-semibold text-purple-300">
                   Fleet Members ({fleetBySystem.get(selectedSystem.solarSystemId)!.length})
                 </div>
                 <ul className="mt-1 space-y-0.5 text-eve-text">
-                  {fleetBySystem.get(selectedSystem.solarSystemId)!.map((m) => (
-                    <li key={m.characterId} className="truncate">
-                      {m.characterName} - <span className="text-eve-muted">{m.shipName}</span>
-                    </li>
-                  ))}
+                  {fleetBySystem.get(selectedSystem.solarSystemId)!.map((m) => {
+                    const fm = m as typeof m & { stationId?: number | null; structureId?: number | null };
+                    const docked = Boolean(fm.stationId || fm.structureId);
+                    return (
+                      <li key={m.characterId} className="flex items-center justify-between gap-2 truncate">
+                        <span className="truncate">
+                          {m.characterName} - <span className="text-eve-muted">{m.shipName || 'Unknown Ship'}</span>
+                        </span>
+                        <span className={`shrink-0 text-[10px] ${docked ? 'text-amber-300' : 'text-emerald-300'}`}>
+                          {docked ? 'Docked' : 'In Space'}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}
+
+            {(selectedSystem.solarSystemId === 31000005 || selectedSystem.solarSystemId === 30002086) && (() => {
+              const isThera = selectedSystem.solarSystemId === 31000005;
+              const links = isThera ? theraConnections : turnurConnections;
+              return (
+                <div className="my-3 border border-purple-500/40 bg-purple-500/10 p-2">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-purple-200">
+                    <span>{isThera ? 'Thera' : 'Turnur'} Wormhole Links ({links.length})</span>
+                  </div>
+                  {links.length === 0 ? (
+                    <div className="text-[11px] text-eve-muted">No active EVE-Scout connections found.</div>
+                  ) : (
+                    <div className="max-h-40 space-y-1 overflow-y-auto pr-1 text-[11px]">
+                      {links.map((c) => (
+                        <div key={c.id} className="flex items-center justify-between gap-2 border-b border-purple-500/20 pb-1 last:border-b-0">
+                          <span className="truncate font-medium text-eve-text">{c.inSystemName}</span>
+                          <span className="num-mono shrink-0 text-[10px] text-purple-300">
+                            {c.outSignature} ↔ {c.inSignature}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {(() => {
+              const theraMatches = theraConnections.filter((c) => c.inSystemId === selectedSystem.solarSystemId);
+              const turnurMatches = turnurConnections.filter((c) => c.inSystemId === selectedSystem.solarSystemId);
+              if (theraMatches.length === 0 && turnurMatches.length === 0) return null;
+              return (
+                <div className="my-3 border border-purple-500/40 bg-purple-500/10 p-2">
+                  <div className="mb-1.5 text-[11px] font-semibold text-purple-200">
+                    Thera / Turnur Connections ({theraMatches.length + turnurMatches.length})
+                  </div>
+                  <div className="space-y-1.5 text-[11px]">
+                    {theraMatches.map((c) => (
+                      <div key={`thera-${c.id}`} className="border-b border-purple-500/20 pb-1 last:border-b-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-purple-300">→ Thera</span>
+                          <span className="num-mono text-[10px] text-eve-text">
+                            IN {c.inSignature} / OUT {c.outSignature}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-between text-[10px] text-eve-muted">
+                          <span>TTL: {c.remainingHours !== undefined ? `${c.remainingHours}h` : 'Unknown'}</span>
+                          <span>Ship: {c.maxShipSize ?? 'Unknown'}</span>
+                        </div>
+                      </div>
+                    ))}
+                    {turnurMatches.map((c) => (
+                      <div key={`turnur-${c.id}`} className="border-b border-purple-500/20 pb-1 last:border-b-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-purple-300">→ Turnur</span>
+                          <span className="num-mono text-[10px] text-eve-text">
+                            IN {c.inSignature} / OUT {c.outSignature}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-between text-[10px] text-eve-muted">
+                          <span>TTL: {c.remainingHours !== undefined ? `${c.remainingHours}h` : 'Unknown'}</span>
+                          <span>Ship: {c.maxShipSize ?? 'Unknown'}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="my-3 grid grid-cols-2 gap-2">
               <Stat label="Ship Kills (1h)" value={selectedSystem.shipKills} />
@@ -2590,6 +2991,72 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           </aside>
         )}
       </div>
+
+      {lpFilter && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="photon-panel flex max-h-[80vh] w-full max-w-3xl flex-col gap-3 border border-eve-accent/50 bg-eve-panel p-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-eve-border pb-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
+                LP Store Stations for &ldquo;{lpFilter.itemName}&rdquo; ({lpStations.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  window.localStorage.removeItem('nel:structuresLpFilter');
+                  setLpFilter(null);
+                  setLpStations([]);
+                }}
+                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-muted hover:text-eve-text"
+              >
+                Close
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto">
+              {lpStations.length === 0 ? (
+                <div className="py-6 text-center text-xs text-eve-muted">
+                  No NPC stations found for these corporations in the local SDE.
+                </div>
+              ) : (
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="sticky top-0 border-b border-eve-border bg-eve-panel text-[10px] uppercase text-eve-muted">
+                    <tr>
+                      <th className="px-2.5 py-2">Station</th>
+                      <th className="px-2.5 py-2">System</th>
+                      <th className="px-2.5 py-2 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span>Jumps</span>
+                          <button
+                            type="button"
+                            onClick={() => setLpSortByDist((v) => !v)}
+                            className={`border px-1.5 py-0.5 text-[9px] font-semibold ${
+                              lpSortByDist
+                                ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                            }`}
+                          >
+                            Sort by Distance
+                          </button>
+                        </div>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-eve-border/50">
+                    {lpStations.map((st) => (
+                      <tr key={st.stationId} className="hover:bg-eve-bg/50">
+                        <td className="px-2.5 py-1.5 text-eve-text">{st.stationName}</td>
+                        <td className="px-2.5 py-1.5 text-eve-accent">
+                          {st.solarSystemName} ({showTrueSec ? st.security.toFixed(2) : st.security.toFixed(1)})
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right font-mono text-eve-muted">&mdash;</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

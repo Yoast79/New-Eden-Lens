@@ -18,6 +18,52 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
 
   const [esiMenuOpen, setEsiMenuOpen] = useState(false);
   const esiMenuRef = useRef<HTMLDivElement | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  const [timeZone, setTimeZone] = useState<string>(() => localStorage.getItem('eveLens:timeZone') || 'local');
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    const onTzChange = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      setTimeZone(detail || localStorage.getItem('eveLens:timeZone') || 'local');
+    };
+    window.addEventListener('eveLens:timeZoneChanged', onTzChange);
+    const formatDtCountdown = (date: Date) => {
+    const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 11, 0, 0));
+    if (date.getTime() >= target.getTime()) {
+      target.setUTCDate(target.getUTCDate() + 1);
+    }
+    const diffSec = Math.max(0, Math.floor((target.getTime() - date.getTime()) / 1000));
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    const s = diffSec % 60;
+    return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  };
+
+  return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('eveLens:timeZoneChanged', onTzChange);
+    };
+  }, []);
+
+  const formatClock = (date: Date, tz: string) => {
+    try {
+      return date.toLocaleTimeString('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+        ...(tz !== 'local' ? { timeZone: tz } : {})
+      });
+    } catch {
+      return date.toLocaleTimeString('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      });
+    }
+  };
 
   useEffect(() => {
     if (!esiMenuOpen) return;
@@ -27,7 +73,19 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
       }
     };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    const formatDtCountdown = (date: Date) => {
+    const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 11, 0, 0));
+    if (date.getTime() >= target.getTime()) {
+      target.setUTCDate(target.getUTCDate() + 1);
+    }
+    const diffSec = Math.max(0, Math.floor((target.getTime() - date.getTime()) / 1000));
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    const s = diffSec % 60;
+    return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  };
+
+  return () => document.removeEventListener('mousedown', onDocClick);
   }, [esiMenuOpen]);
 
   const hasEsiError =
@@ -35,6 +93,18 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
     (esiStatus?.rateLimitedUntil !== null &&
       esiStatus?.rateLimitedUntil !== undefined &&
       esiStatus.rateLimitedUntil > Date.now());
+
+  const formatDtCountdown = (date: Date) => {
+    const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 11, 0, 0));
+    if (date.getTime() >= target.getTime()) {
+      target.setUTCDate(target.getUTCDate() + 1);
+    }
+    const diffSec = Math.max(0, Math.floor((target.getTime() - date.getTime()) / 1000));
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    const s = diffSec % 60;
+    return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  };
 
   return (
     <header className="relative z-50 flex h-11 shrink-0 items-center justify-between border-b border-eve-border bg-eve-panel px-4 select-none">
@@ -70,8 +140,24 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
         )}
       </div>
 
-      {/* Right: ESI Warning/Status + Endpoint Health Popover */}
-      <div ref={esiMenuRef} className="relative flex items-center">
+      {/* Right: Clocks + ESI Warning/Status + Endpoint Health Popover */}
+      <div ref={esiMenuRef} className="relative flex items-center gap-2">
+        <div className="hidden items-center gap-2 border border-eve-border bg-eve-bg/60 px-2.5 py-1 text-[11px] sm:flex">
+          <div className="flex items-center gap-1">
+            <span className="text-eve-muted">My Time</span>
+            <span className="num-mono font-medium text-eve-text">{formatClock(now, timeZone)}</span>
+          </div>
+          <span className="h-3 w-[1px] bg-eve-border-strong" />
+          <div className="flex items-center gap-1">
+            <span className="text-eve-muted">Eve Time</span>
+            <span className="num-mono font-medium text-eve-accent">{formatClock(now, 'UTC')}</span>
+          </div>
+          <span className="h-3 w-[1px] bg-eve-border-strong" />
+          <div className="flex items-center gap-1" title="Time until daily EVE downtime (11:00 UTC)">
+            <span className="text-eve-muted">DT</span>
+            <span className="num-mono font-medium text-amber-300">{formatDtCountdown(now)}</span>
+          </div>
+        </div>
         <button
           type="button"
           onClick={() => setEsiMenuOpen((v) => !v)}

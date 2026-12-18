@@ -8,7 +8,11 @@ export const marketTrackerModule: ModuleDefinition = {
   description: 'Item appraisal, price/volume charts, investments, active orders, contracts, and LP conversion.',
   category: 'market',
   icon: LineChart,
-  requiredEsiScopes: ['esi-markets.read_character_orders.v1', 'esi-contracts.read_character_contracts.v1'],
+  requiredEsiScopes: [
+    'esi-markets.read_character_orders.v1',
+    'esi-contracts.read_character_contracts.v1',
+    'esi-wallet.read_character_wallet.v1'
+  ],
   acceptedClipboardFormats: ['hangar'],
   defaultEnabled: true,
   defaultOrder: 5,

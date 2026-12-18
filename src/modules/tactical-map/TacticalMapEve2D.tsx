@@ -96,6 +96,11 @@ export function TacticalMapEve2D({
   showChatlogAlerts,
   alertSystemIds,
   showIncursions,
+  showTheraTurnur,
+  theraTurnurSystemIds,
+  showTrueSec,
+  showMyCharLabels,
+  myCharLocations,
   incursionSystemIds,
   fwSystems,
   showFleetMembers,
@@ -114,6 +119,11 @@ export function TacticalMapEve2D({
   showChatlogAlerts: boolean;
   alertSystemIds: Set<number>;
   showIncursions: boolean;
+  showTheraTurnur?: boolean;
+  theraTurnurSystemIds?: Set<number>;
+  showTrueSec?: boolean;
+  showMyCharLabels?: boolean;
+  myCharLocations?: Array<{ characterId: number; characterName: string; systemId: number | null }>;
   incursionSystemIds: Set<number>;
   fwSystems: Map<number, { ownerFactionId: number; contested: string }>;
   showFleetMembers: boolean;
@@ -174,7 +184,8 @@ export function TacticalMapEve2D({
   const hasAnyHalo =
     currentSystemId !== null ||
     (showChatlogAlerts && alertSystemIds.size > 0) ||
-    (showIncursions && incursionSystemIds.size > 0);
+    (showIncursions && incursionSystemIds.size > 0) ||
+    (Boolean(showTheraTurnur) && (theraTurnurSystemIds?.size ?? 0) > 0);
 
   useEffect(() => {
     if (!hasAnyHalo) return;
@@ -384,6 +395,7 @@ export function TacticalMapEve2D({
       const isSelected = s.solarSystemId === selectedSystemId;
       const isIntel = showChatlogAlerts && alertSystemIds.has(s.solarSystemId);
       const isIncursion = showIncursions && incursionSystemIds.has(s.solarSystemId);
+      const isTheraTurnur = Boolean(showTheraTurnur) && Boolean(theraTurnurSystemIds?.has(s.solarSystemId));
       const hasIce = showIceBelts && (s.hasIceBelt || KNOWN_ICE_SYSTEMS.has(s.solarSystemName));
       const fleetInSys = fleetBySystem.get(s.solarSystemId);
 
@@ -399,9 +411,40 @@ export function TacticalMapEve2D({
         ctx.stroke();
       };
 
+      if (isTheraTurnur) drawHalo('168, 85, 247', 7);
       if (isIncursion) drawHalo('239, 68, 68', 7);
       if (isIntel) drawHalo('250, 204, 21', 6);
       if (isCurrent) drawHalo('34, 197, 94', 6);
+
+      if (showMyCharLabels && myCharLocations) {
+        const charsHere = myCharLocations.filter((c) => c.systemId === s.solarSystemId);
+        if (charsHere.length > 0) {
+          const names =
+            charsHere.length <= 3
+              ? charsHere.map((c) => c.characterName)
+              : [...charsHere.slice(0, 2).map((c) => c.characterName), `+${charsHere.length - 2} more`];
+          ctx.save();
+          ctx.font = 'bold 9px "Segoe UI", sans-serif';
+          const lineH = 11;
+          const padX = 5;
+          const maxW = Math.max(...names.map((n) => ctx.measureText(n).width));
+          const boxW = maxW + padX * 2;
+          const boxH = names.length * lineH + 4;
+          const bx = p.x - boxW / 2;
+          const by = p.y - nodeRadius - boxH - 6;
+          ctx.fillStyle = 'rgba(6, 78, 59, 0.9)';
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.75)';
+          ctx.lineWidth = 1;
+          ctx.fillRect(bx, by, boxW, boxH);
+          ctx.strokeRect(bx, by, boxW, boxH);
+          ctx.fillStyle = '#a7f3d0';
+          ctx.textAlign = 'center';
+          names.forEach((n, idx) => {
+            ctx.fillText(n, p.x, by + 10 + idx * lineH);
+          });
+          ctx.restore();
+        }
+      }
 
       // Styled 6-pointed crystalline snowflake arms sticking out from node
       if (hasIce && (showNodes || isCurrent || isSelected)) {
@@ -481,7 +524,7 @@ export function TacticalMapEve2D({
           ctx.fillText(s.solarSystemName, lx, ly);
           const nameW = ctx.measureText(s.solarSystemName).width;
           ctx.fillStyle = getEveSecColor(s.security);
-          ctx.fillText(` ${s.security.toFixed(1)}`, lx + nameW, ly);
+          ctx.fillText(` ${showTrueSec ? s.security.toFixed(2) : s.security.toFixed(1)}`, lx + nameW, ly);
 
           // Stat line: always show J:15 - S:123 - P:19 - N:1662
           const parts: Array<{ text: string; color: string }> = [
@@ -587,6 +630,11 @@ export function TacticalMapEve2D({
     showChatlogAlerts,
     alertSystemIds,
     showIncursions,
+    showTheraTurnur,
+    theraTurnurSystemIds,
+    showTrueSec,
+    showMyCharLabels,
+    myCharLocations,
     incursionSystemIds,
     fwSystems,
     fleetBySystem,

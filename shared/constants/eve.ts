@@ -108,11 +108,11 @@ export interface FactionThemeMeta {
 
 export const FACTION_THEMES: FactionThemeMeta[] = [
   { id: 'photon', name: 'Photon Dark', subtitle: 'Standard Capsuleer Slate & Cyan', swatch: '#00F0FF', secondarySwatch: '#131822' },
-  { id: 'caldari', name: 'Caldari State', subtitle: 'Corporate Steel & Ice Blue', swatch: '#4CC3FF', secondarySwatch: '#111A24' },
-  { id: 'amarr', name: 'Amarr Empire', subtitle: 'Imperial Gold & Obsidian', swatch: '#E5A93C', secondarySwatch: '#19150E' },
-  { id: 'gallente', name: 'Gallente Federation', subtitle: 'Federation Emerald & Teal', swatch: '#2EE59D', secondarySwatch: '#0F1E1A' },
-  { id: 'minmatar', name: 'Minmatar Republic', subtitle: 'Tribal Rust & Crimson Amber', swatch: '#E8683C', secondarySwatch: '#1D1210' },
-  { id: 'triglavian', name: 'Triglavian Collective', subtitle: 'Abyssal Crimson & Void', swatch: '#FF2A4B', secondarySwatch: '#180E12' },
+  { id: 'caldari', name: 'Caldari', subtitle: 'Corporate Steel & Ice Blue', swatch: '#4CC3FF', secondarySwatch: '#111A24' },
+  { id: 'amarr', name: 'Amarr', subtitle: 'Imperial Gold & Obsidian', swatch: '#E5A93C', secondarySwatch: '#19150E' },
+  { id: 'gallente', name: 'Gallente', subtitle: 'Federation Emerald & Teal', swatch: '#2EE59D', secondarySwatch: '#0F1E1A' },
+  { id: 'minmatar', name: 'Minmatar', subtitle: 'Tribal Rust & Crimson Amber', swatch: '#E8683C', secondarySwatch: '#1D1210' },
+  { id: 'triglavian', name: 'Triglavian', subtitle: 'Abyssal Crimson & Void', swatch: '#FF2A4B', secondarySwatch: '#180E12' },
   { id: 'soe', name: 'Sisters of EVE', subtitle: 'Sanctuary Arctic & Ivory', swatch: '#7AE0FF', secondarySwatch: '#141D24' }
 ];
 

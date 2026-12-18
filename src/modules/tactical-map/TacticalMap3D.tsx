@@ -473,24 +473,8 @@ export function TacticalMap3D({
         >
           Reset View
         </button>
-        <div className="flex items-center gap-2 border border-eve-border bg-eve-panel/85 px-2.5 py-1 text-[10px] text-eve-muted">
-          <span>Names:</span>
-          <input
-            type="range"
-            min={15}
-            max={160}
-            value={labelDist}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              setLabelDist(v);
-              localStorage.setItem('eveLens:3dLabelDist', String(v));
-              if (stateRef.current) stateRef.current.needsRender = true;
-            }}
-            className="h-1 w-24 accent-eve-accent"
-          />
-        </div>
       </div>
-      <div className="pointer-events-none absolute bottom-3 right-3 z-10 border border-eve-border bg-eve-panel/85 px-2.5 py-2 text-[10px] text-eve-muted">
+      <div className="pointer-events-none absolute top-3 right-3 z-10 border border-eve-border bg-eve-panel/85 px-2.5 py-2 text-[10px] text-eve-muted">
         <div className="mb-1 font-semibold uppercase tracking-wider text-eve-accent">3D Controls</div>
         <div>LMB Drag: Rotate</div>
         <div>RMB Drag: Pan</div>

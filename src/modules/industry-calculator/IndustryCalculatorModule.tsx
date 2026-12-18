@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calculator,
   Check,
@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { ALERT_SOUND_OPTIONS, playAlertSound } from '@/core/utils/alertSounds';
+import type { AlertSoundId } from '@shared/types/modules-data';
 import type { ModuleProps } from '@shared/types/module';
 import type {
   BlueprintSearchItemDto,
@@ -295,6 +297,14 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
 
   // Jobs state
   const [jobsCharScope, setJobsCharScope] = useState<number | null>(activeCharacterId);
+  const [jobStatusFilter, setJobStatusFilter] = useState<'all' | 'active' | 'ready' | 'delivered' | 'cancelled'>('all');
+  const [jobReadyAlert, setJobReadyAlert] = useState<boolean>(
+    () => localStorage.getItem('eveLens:industryReadyAlert') === 'true'
+  );
+  const [jobReadySound, setJobReadySound] = useState<AlertSoundId>(
+    () => (localStorage.getItem('eveLens:industryReadySound') as AlertSoundId) || 'chime'
+  );
+  const notifiedReadyJobsRef = useRef<Set<number>>(new Set());
   const [jobs, setJobs] = useState<CharacterIndustryJobDto[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
 
@@ -508,6 +518,26 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
       setJobsLoading(false);
     }
   }, [jobsCharScope]);
+
+  useEffect(() => {
+    if (!jobReadyAlert || jobs.length === 0) return;
+    const checkReady = () => {
+      const nowMs = Date.now();
+      for (const j of jobs) {
+        const isReady = j.status === 'ready' || (j.status === 'active' && new Date(j.endDate).getTime() <= nowMs);
+        if (isReady && !notifiedReadyJobsRef.current.has(j.jobId)) {
+          notifiedReadyJobsRef.current.add(j.jobId);
+          playAlertSound(jobReadySound, 75, `${j.blueprintName} job is ready`);
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            new Notification('Industry Job Ready', { body: `${j.blueprintName} job is ready.` });
+          }
+        }
+      }
+    };
+    checkReady();
+    const timer = window.setInterval(checkReady, 15_000);
+    return () => window.clearInterval(timer);
+  }, [jobReadyAlert, jobReadySound, jobs]);
 
   useEffect(() => {
     void loadBlueprints();
@@ -1480,10 +1510,65 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
       {activeTab === 'jobs' && (
         <div className="photon-panel flex min-h-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border bg-eve-panel/60 px-3 py-2 text-xs">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold uppercase tracking-wider">
                 Industry Jobs ({jobs.length})
               </span>
+              <div className="flex items-center gap-1">
+                {(['all', 'active', 'ready', 'delivered', 'cancelled'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setJobStatusFilter(st)}
+                    className={`border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                      jobStatusFilter === st
+                        ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                        : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !jobReadyAlert;
+                  setJobReadyAlert(next);
+                  localStorage.setItem('eveLens:industryReadyAlert', String(next));
+                  if (next && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+                    void Notification.requestPermission();
+                  }
+                }}
+                className={`border px-2 py-0.5 text-[10px] font-semibold ${
+                  jobReadyAlert
+                    ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300'
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
+                title="Alert with sound, TTS, and Windows notification when a job is Ready"
+              >
+                Ready Alert: {jobReadyAlert ? 'ON' : 'OFF'}
+              </button>
+              {jobReadyAlert && (
+                <select
+                  value={jobReadySound}
+                  onChange={(e) => {
+                    const next = e.target.value as AlertSoundId;
+                    setJobReadySound(next);
+                    localStorage.setItem('eveLens:industryReadySound', next);
+                  }}
+                  className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-text outline-none"
+                >
+                  {ALERT_SOUND_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {destMsg && <span className="text-[11px] text-eve-accent">{destMsg}</span>}
               <select
                 value={jobsCharScope === null ? 'all' : String(jobsCharScope)}
                 onChange={(e) =>
@@ -1498,9 +1583,6 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                   </option>
                 ))}
               </select>
-            </div>
-            <div className="flex items-center gap-2">
-              {destMsg && <span className="text-[11px] text-eve-accent">{destMsg}</span>}
               <button
                 type="button"
                 disabled={jobsLoading}
