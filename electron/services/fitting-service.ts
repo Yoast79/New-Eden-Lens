@@ -1288,37 +1288,26 @@ export class FittingService {
     if (ids.length === 0) return 0;
 
     const now = Date.now();
-    const ttlMs = 15 * 60 * 1000;
-    const missingForRegion = ids.filter((id) => {
-      const hit = this.livePriceCache.get(`${regionId}:${id}`);
-      return !hit || now - hit.fetchedAt > ttlMs;
-    });
-
-    if (missingForRegion.length > 0) {
-      await Promise.all(
-        missingForRegion.map(async (id) => {
-          try {
-            const res = await fetch(
-              `https://esi.evetech.net/latest/markets/${regionId}/orders/?datasource=tranquility&order_type=sell&type_id=${id}`,
-              { headers: { 'User-Agent': 'NewEdenLens/0.2' } }
-            );
-            if (!res.ok) return;
-            const orders = (await res.json()) as Array<{ price?: number }>;
-            let minPrice = 0;
-            for (const o of orders) {
-              if (typeof o.price === 'number' && o.price > 0 && (minPrice === 0 || o.price < minPrice)) {
-                minPrice = o.price;
-              }
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const orders = await this.esiClient.request<Array<{ price?: number }>>(
+            `/markets/${regionId}/orders`,
+            { query: { order_type: 'sell', type_id: id } }
+          );
+          if (!Array.isArray(orders)) return;
+          let minPrice = 0;
+          for (const o of orders) {
+            if (typeof o.price === 'number' && o.price > 0 && (minPrice === 0 || o.price < minPrice)) {
+              minPrice = o.price;
             }
-            if (minPrice > 0) {
-              this.livePriceCache.set(`${regionId}:${id}`, { price: minPrice, fetchedAt: now });
-            }
-          } catch {
-            // fallback to local cache / global price
           }
-        })
-      );
-    }
+          this.livePriceCache.set(`${regionId}:${id}`, { price: minPrice, fetchedAt: now });
+        } catch {
+          // fallback to local cache / global price
+        }
+      })
+    );
 
     const placeholders = ids.map(() => '?').join(',');
     const priceRows = this.db.all<{ type_id: number; price: number }>(
