@@ -1,7 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, User } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, ChevronDown } from 'lucide-react';
 import type { EsiStatusSnapshot } from '@shared/types/esi';
-import { useAccounts } from '@/core/contexts/AccountContext';
 import { useModules } from '@/core/contexts/ModuleContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { APP_VERSION } from './HelpModal';
@@ -13,9 +12,7 @@ interface TopBarProps {
   onOpenModuleHelp: () => void;
 }
 
-export function TopBar({ esiStatus, onOpenAccountManager, onOpenModuleHelp }: TopBarProps) {
-  const { characters, activeCharacterId, selectCharacter } = useAccounts();
-  const activePilotSelectId = useId();
+export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
   const { activeModule } = useModules();
   const { settings } = useTheme();
 
@@ -110,23 +107,23 @@ export function TopBar({ esiStatus, onOpenAccountManager, onOpenModuleHelp }: To
   };
 
   return (
-    <header className="relative z-50 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-eve-border bg-eve-panel px-3 select-none">
+    <header className="relative z-50 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-eve-border bg-eve-panel px-4 select-none">
       {/* Left: Brand Logo + Active Module Title */}
-      <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <img
             src={new URL('../../../resources/Logo Transparent.png', import.meta.url).href}
             alt="New Eden Lens"
             className="h-5 w-5 shrink-0 object-contain"
           />
-          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-eve-accent">
+          <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-eve-accent">
             NEW EDEN LENS
           </span>
           <span className="num-mono text-[10px] text-eve-muted">{APP_VERSION}</span>
         </div>
         <span className="h-3.5 w-[1px] shrink-0 bg-eve-border-strong" />
         {activeModule && (
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-2">
             <activeModule.definition.icon className="h-4 w-4 shrink-0 text-eve-accent" />
             <span className="truncate whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-eve-text">
               {activeModule.definition.name}
@@ -143,53 +140,9 @@ export function TopBar({ esiStatus, onOpenAccountManager, onOpenModuleHelp }: To
         )}
       </div>
 
-      {/* Right: Active Pilot + Clocks + ESI Warning/Status + Endpoint Health Popover */}
-      <div ref={esiMenuRef} className="relative flex shrink-0 items-center gap-1.5">
-        {characters.length > 0 ? (
-          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap border border-eve-border bg-eve-bg/60 px-2 py-0.5 text-[11px]">
-            <label
-              htmlFor={activePilotSelectId}
-              className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-eve-muted"
-            >
-              <User className="h-3 w-3 shrink-0 text-eve-accent" aria-hidden="true" />
-              <span className="sr-only xl:not-sr-only">Pilot</span>
-            </label>
-            <select
-              id={activePilotSelectId}
-              value={activeCharacterId ?? ''}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                if (Number.isFinite(next) && next > 0) {
-                  selectCharacter(next);
-                }
-              }}
-              title="Active pilot for autopilot and single-pilot actions"
-              className="max-w-[140px] truncate bg-eve-bg py-0.5 text-[11px] font-medium text-eve-text outline-none focus-visible:ring-1 focus-visible:ring-eve-accent"
-            >
-              {activeCharacterId === null && (
-                <option value="" className="bg-eve-bg text-eve-muted">
-                  All Pilots (Select...)
-                </option>
-              )}
-              {characters.map((c) => (
-                <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
-                  {c.characterName}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : onOpenAccountManager ? (
-          <button
-            type="button"
-            onClick={onOpenAccountManager}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border border-eve-border bg-eve-bg/60 px-2 py-1 text-[11px] text-eve-muted hover:border-eve-accent hover:text-eve-text focus-visible:ring-1 focus-visible:ring-eve-accent"
-            title="Link an EVE character"
-          >
-            <User className="h-3 w-3 shrink-0 text-eve-accent" aria-hidden="true" />
-            <span>Link Pilot</span>
-          </button>
-        ) : null}
-        <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap border border-eve-border bg-eve-bg/60 px-2 py-1 text-[11px] lg:flex">
+      {/* Right: Clocks + ESI Warning/Status + Endpoint Health Popover */}
+      <div ref={esiMenuRef} className="relative flex shrink-0 items-center gap-2">
+        <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap border border-eve-border bg-eve-bg/60 px-2.5 py-1 text-[11px] sm:flex">
           <div className="flex items-center gap-1 whitespace-nowrap">
             <span className="text-eve-muted">My Time</span>
             <span className="num-mono font-medium text-eve-text">{formatClock(now, timeZone)}</span>
@@ -208,7 +161,7 @@ export function TopBar({ esiStatus, onOpenAccountManager, onOpenModuleHelp }: To
         <button
           type="button"
           onClick={() => setEsiMenuOpen((v) => !v)}
-          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-2 py-1 text-[11px] transition-colors ${
+          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-2.5 py-1 text-[11px] transition-colors ${
             hasEsiError
               ? 'border-eve-danger/60 bg-eve-danger/15 font-medium text-eve-danger hover:bg-eve-danger/25'
               : 'border-eve-border bg-eve-bg/60 text-eve-muted hover:border-eve-accent hover:text-eve-text'

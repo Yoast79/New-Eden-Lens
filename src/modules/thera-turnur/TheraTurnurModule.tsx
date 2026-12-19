@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Copy, Loader2, Navigation, RefreshCw, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Compass, Copy, Loader2, Navigation, RefreshCw, Search, User, X } from 'lucide-react';
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type { TheraTurnurConnectionDto } from '@shared/types/modules-data';
@@ -45,7 +45,9 @@ function formatAge(iso: string): string {
 
 export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
+  const pilotSelectId = useId();
   const { settings } = useTheme();
+  const [targetCharId, setTargetCharId] = useState<number | null>(activeCharacterId);
   const destFeedbackTimerRef = useRef<number | null>(null);
   const [connections, setConnections] = useState<TheraTurnurConnectionDto[]>([]);
   const [loading, setLoading] = useState(false);
@@ -83,6 +85,10 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
   }, [fetchConnections, originId]);
 
   useEffect(() => {
+    setTargetCharId(activeCharacterId);
+  }, [activeCharacterId]);
+
+  useEffect(() => {
     return () => {
       if (destFeedbackTimerRef.current !== null) {
         window.clearTimeout(destFeedbackTimerRef.current);
@@ -90,7 +96,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
     };
   }, []);
 
-  const effectiveCharId = resolveTargetPilotId(null, activeCharacterId, characters);
+  const effectiveCharId = resolveTargetPilotId(targetCharId, activeCharacterId, characters);
   const effectivePilotName = getPilotName(effectiveCharId, characters);
 
   const handleOriginSearch = async (q: string) => {
@@ -195,15 +201,45 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void fetchConnections(originId)}
-          disabled={loading}
-          className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-medium text-white flex items-center gap-1.5"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh EVE-Scout
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {characters.length > 0 ? (
+            <div className="flex items-center gap-1.5 bg-slate-900/70 border border-slate-700 rounded px-2 py-1 text-xs">
+              <label
+                htmlFor={pilotSelectId}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300"
+              >
+                <User className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                <span>Autopilot Pilot</span>
+              </label>
+              <select
+                id={pilotSelectId}
+                value={effectiveCharId ?? ''}
+                onChange={(e) => setTargetCharId(e.target.value ? Number(e.target.value) : null)}
+                className="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-xs text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+              >
+                {characters.map((c) => (
+                  <option key={c.characterId} value={c.characterId} className="bg-slate-950 text-slate-100">
+                    {c.characterName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <span className="px-2 py-1 rounded border border-slate-700 bg-slate-900/70 text-[11px] text-slate-400">
+              No linked pilot
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void fetchConnections(originId)}
+            disabled={loading}
+            className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-medium text-white flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh EVE-Scout
+          </button>
+        </div>
       </div>
 
       {/* Origin & Filters */}
