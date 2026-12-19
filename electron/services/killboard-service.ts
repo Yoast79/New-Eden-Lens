@@ -12,6 +12,7 @@ import type {
   KillmailRow
 } from '@shared/types/modules-data';
 import type { LocalDatabase } from '../db/connection';
+import type { EsiClient } from './esi-client';
 
 interface RedisqPackage {
   killID: number;
@@ -53,8 +54,19 @@ const CAPITAL_SHIP_GROUPS = new Set([
   'Capital Industrial Ship'
 ]);
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 const AT_SHIP_NAMES = new Set([
@@ -97,21 +109,28 @@ const AT_SHIP_NAMES = new Set([
 
 export class KillboardService {
   private running = false;
+  private runId = 0;
   private abortController: AbortController | null = null;
   private getWindow: (() => BrowserWindow | null) | null = null;
   private jumpCache = new Map<string, Set<number>>();
 
-  constructor(private readonly db: LocalDatabase) {}
+  constructor(
+    private readonly db: LocalDatabase,
+    private readonly esiClient?: EsiClient
+  ) {}
 
   start(getMainWindow: () => BrowserWindow | null): void {
     this.getWindow = getMainWindow;
     if (this.running) return;
     this.running = true;
-    void this.pollLoop();
+    const myRunId = ++this.runId;
+    this.abortController = new AbortController();
+    void this.pollLoop(myRunId, this.abortController.signal);
   }
 
   stop(): void {
     this.running = false;
+    this.runId += 1;
     this.abortController?.abort();
     this.abortController = null;
   }
@@ -120,26 +139,24 @@ export class KillboardService {
     return this.running;
   }
 
-  private async pollLoop(): Promise<void> {
+  private async pollLoop(runId: number, signal: AbortSignal): Promise<void> {
     const baseUrl = 'https://r2z2.zkillboard.com/ephemeral';
     let currentSeq: number | null = null;
 
-    while (this.running) {
+    while (this.running && this.runId === runId && !signal.aborted) {
       try {
-        this.abortController = new AbortController();
-
         if (currentSeq === null) {
           const seqRes = await fetch(`${baseUrl}/sequence.json`, {
-            signal: this.abortController.signal,
+            signal,
             headers: { 'User-Agent': 'NewEdenLens/0.2.0' }
           });
           if (!seqRes.ok) {
-            await sleep(4000);
+            await sleep(4000, signal);
             continue;
           }
           const seqJson = (await seqRes.json()) as { sequence?: number };
           if (typeof seqJson.sequence !== 'number') {
-            await sleep(4000);
+            await sleep(4000, signal);
             continue;
           }
           // Backfill last 30 killmails on startup so active groups see recent kills immediately
@@ -147,21 +164,21 @@ export class KillboardService {
         }
 
         const res = await fetch(`${baseUrl}/${currentSeq}.json`, {
-          signal: this.abortController.signal,
+          signal,
           headers: { 'User-Agent': 'NewEdenLens/0.2.0' }
         });
 
         if (res.status === 404) {
           // Caught up to live edge
-          await sleep(3500);
+          await sleep(3500, signal);
           continue;
         }
         if (res.status === 429) {
-          await sleep(5000);
+          await sleep(5000, signal);
           continue;
         }
         if (!res.ok) {
-          await sleep(3000);
+          await sleep(3000, signal);
           continue;
         }
 
@@ -181,10 +198,10 @@ export class KillboardService {
         }
 
         // Stay well under R2Z2's 20 req/s limit while catching up
-        await sleep(90);
+        await sleep(90, signal);
       } catch {
-        if (!this.running) break;
-        await sleep(3000);
+        if (!this.running || this.runId !== runId || signal.aborted) break;
+        await sleep(3000, signal);
       }
     }
   }
@@ -780,17 +797,29 @@ export class KillboardService {
 
     if (results.length === 0) {
       try {
-        const res = await fetch('https://esi.evetech.net/latest/universe/ids/?datasource=tranquility', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'User-Agent': 'NewEdenLens/0.1.0' },
-          body: JSON.stringify([trimmed])
-        });
-        if (res.ok) {
-          const json = (await res.json()) as {
-            characters?: Array<{ id: number; name: string }>;
-            corporations?: Array<{ id: number; name: string }>;
-            alliances?: Array<{ id: number; name: string }>;
-          };
+        const json = this.esiClient
+          ? await this.esiClient.request<{
+              characters?: Array<{ id: number; name: string }>;
+              corporations?: Array<{ id: number; name: string }>;
+              alliances?: Array<{ id: number; name: string }>;
+            }>('/universe/ids', {
+              method: 'POST',
+              body: [trimmed]
+            })
+          : await (async () => {
+              const res = await fetch('https://esi.evetech.net/latest/universe/ids/?datasource=tranquility', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'User-Agent': 'NewEdenLens/0.1.0' },
+                body: JSON.stringify([trimmed])
+              });
+              if (!res.ok) return null;
+              return (await res.json()) as {
+                characters?: Array<{ id: number; name: string }>;
+                corporations?: Array<{ id: number; name: string }>;
+                alliances?: Array<{ id: number; name: string }>;
+              };
+            })();
+        if (json) {
           const list =
             kind === 'character'
               ? (json.characters ?? [])
@@ -1013,12 +1042,20 @@ export class KillboardService {
       const settled = await Promise.all(
         batch.map(async (item) => {
           try {
-            const res = await fetch(
-              `https://esi.evetech.net/latest/killmails/${item.killmail_id}/${item.zkb!.hash}/?datasource=tranquility`,
-              { headers: { 'User-Agent': 'NewEdenLens/0.1.0' } }
-            );
-            if (!res.ok) return null;
-            const esi = (await res.json()) as EsiKillmailJson;
+            const esi = this.esiClient
+              ? await this.esiClient.request<EsiKillmailJson>(
+                  `/latest/killmails/${item.killmail_id}/${item.zkb!.hash}/`,
+                  { query: { datasource: 'tranquility' } }
+                )
+              : await (async () => {
+                  const res = await fetch(
+                    `https://esi.evetech.net/latest/killmails/${item.killmail_id}/${item.zkb!.hash}/?datasource=tranquility`,
+                    { headers: { 'User-Agent': 'NewEdenLens/0.1.0' } }
+                  );
+                  if (!res.ok) return null;
+                  return (await res.json()) as EsiKillmailJson;
+                })();
+            if (!esi) return null;
             return { zkb: item, esi };
           } catch {
             return null;
@@ -1072,13 +1109,22 @@ export class KillboardService {
     const nameMap = new Map<number, string>();
     if (idsToResolve.size > 0) {
       try {
-        const res = await fetch('https://esi.evetech.net/latest/universe/names/?datasource=tranquility', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'User-Agent': 'NewEdenLens/0.1.0' },
-          body: JSON.stringify(Array.from(idsToResolve).slice(0, 500))
-        });
-        if (res.ok) {
-          const names = (await res.json()) as Array<{ id: number; name: string }>;
+        const idsSlice = Array.from(idsToResolve).slice(0, 500);
+        const names = this.esiClient
+          ? await this.esiClient.request<Array<{ id: number; name: string }>>('/universe/names', {
+              method: 'POST',
+              body: idsSlice
+            })
+          : await (async () => {
+              const res = await fetch('https://esi.evetech.net/latest/universe/names/?datasource=tranquility', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'User-Agent': 'NewEdenLens/0.1.0' },
+                body: JSON.stringify(idsSlice)
+              });
+              if (!res.ok) return null;
+              return (await res.json()) as Array<{ id: number; name: string }>;
+            })();
+        if (Array.isArray(names)) {
           for (const n of names) nameMap.set(n.id, n.name);
         }
       } catch {

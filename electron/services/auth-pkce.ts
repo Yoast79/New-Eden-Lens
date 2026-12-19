@@ -191,12 +191,15 @@ export class PkceAuthService {
 
       const cleanup = () => {
         clearTimeout(timeout);
-        void session.fromPartition(SSO_PARTITION).cookies.flushStore();
+        const ssoSession = session.fromPartition(SSO_PARTITION);
+        ssoSession.webRequest.onCompleted(null);
+        void ssoSession.cookies.flushStore();
         if (authWindow && !authWindow.isDestroyed()) {
           authWindow.close();
         }
         authWindow = null;
         server.close();
+        server.closeAllConnections?.();
       };
 
       const timeout = setTimeout(() => {
@@ -210,7 +213,7 @@ export class PkceAuthService {
         if (!req.url) return;
         const url = new URL(req.url, `http://127.0.0.1:${PKCE_CALLBACK_PORT}`);
         if (url.pathname !== '/callback') {
-          res.writeHead(404);
+          res.writeHead(404, { Connection: 'close' });
           res.end('Not found');
           return;
         }
@@ -220,7 +223,7 @@ export class PkceAuthService {
         const code = url.searchParams.get('code');
 
         if (err) {
-          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' });
           res.end(renderCallbackHtml(false, `Authorization denied: ${err}`));
           if (!settled) {
             settled = true;
@@ -231,7 +234,7 @@ export class PkceAuthService {
         }
 
         if (!code || state !== expectedState) {
-          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' });
           res.end(renderCallbackHtml(false, 'Invalid OAuth2 state or missing code.'));
           if (!settled) {
             settled = true;
@@ -241,7 +244,7 @@ export class PkceAuthService {
           return;
         }
 
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' });
         res.end(renderCallbackHtml(true, 'Capsuleer linked. Returning to New Eden Lens...'));
         if (!settled) {
           settled = true;

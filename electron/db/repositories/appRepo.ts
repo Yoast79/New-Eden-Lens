@@ -31,12 +31,24 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export class AppRepository {
+  private clipboardAutoWatchCache: boolean | null = null;
+
   constructor(private readonly db: LocalDatabase) {}
+
+  isClipboardAutoWatchEnabled(): boolean {
+    if (this.clipboardAutoWatchCache === null) {
+      const row = this.db.get<{ value: string }>(
+        "SELECT value FROM app_settings WHERE key = 'clipboardAutoWatch'"
+      );
+      this.clipboardAutoWatchCache = row?.value === 'true';
+    }
+    return this.clipboardAutoWatchCache;
+  }
 
   getSettings(): AppSettings {
     const rows = this.db.all<{ key: string; value: string }>('SELECT key, value FROM app_settings');
     const map = new Map(rows.map((r) => [r.key, r.value]));
-    return {
+    const settings: AppSettings = {
       theme: (map.get('theme') as AppSettings['theme']) ?? DEFAULT_SETTINGS.theme,
       esiClientId: (map.get('esiClientId') || '').trim() || DEFAULT_SETTINGS.esiClientId,
       esiCompatibilityDate: map.get('esiCompatibilityDate') ?? DEFAULT_SETTINGS.esiCompatibilityDate,
@@ -81,6 +93,8 @@ export class AppRepository {
       windowBounds: map.get('windowBounds') ?? '',
       popoutBounds: map.get('popoutBounds') ?? ''
     };
+    this.clipboardAutoWatchCache = settings.clipboardAutoWatch;
+    return settings;
   }
 
   updateSettings(patch: Partial<AppSettings>): AppSettings {
@@ -98,6 +112,9 @@ export class AppRepository {
         );
       }
     });
+    if (patch.clipboardAutoWatch !== undefined) {
+      this.clipboardAutoWatchCache = Boolean(patch.clipboardAutoWatch);
+    }
     return this.getSettings();
   }
 

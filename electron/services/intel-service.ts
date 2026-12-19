@@ -319,7 +319,8 @@ export class IntelService {
         character_name: string;
         corporation_id: number | null;
         alliance_id: number | null;
-      }>('SELECT character_id, character_name, corporation_id, alliance_id FROM characters');
+        scopes: string;
+      }>('SELECT character_id, character_name, corporation_id, alliance_id, scopes FROM characters');
 
       // Order so activeCharacterId is processed last (giving it highest priority on conflicts)
       const orderedChars = [...registeredChars].sort((a, b) => {
@@ -332,7 +333,8 @@ export class IntelService {
           character_id: activeCharacterId,
           character_name: `Pilot #${activeCharacterId}`,
           corporation_id: null,
-          alliance_id: null
+          alliance_id: null,
+          scopes: ''
         });
       }
 
@@ -347,7 +349,8 @@ export class IntelService {
             characterId: c.character_id,
             characterName: info?.name ?? c.character_name ?? `Pilot #${c.character_id}`,
             corporationId: info?.corporation_id ?? c.corporation_id ?? null,
-            allianceId: info?.alliance_id ?? c.alliance_id ?? null
+            allianceId: info?.alliance_id ?? c.alliance_id ?? null,
+            scopes: (c.scopes ?? '').split(' ').filter(Boolean)
           };
         })
       );
@@ -370,44 +373,91 @@ export class IntelService {
           : [];
       const setterNameMap = new Map(setterNamesRes.map((x) => [x.id, x.name]));
 
-      const fetchedCorps = new Map<number, Array<{ contact_id: number; standing: number }>>();
-      const fetchedAlliances = new Map<number, Array<{ contact_id: number; standing: number }>>();
+      const corpCandidates = new Map<number, number[]>();
+      const allianceCandidates = new Map<number, number[]>();
+      const addCandidate = (map: Map<number, number[]>, orgId: number, cid: number, hasScope: boolean) => {
+        const list = map.get(orgId) ?? [];
+        if (hasScope) {
+          list.unshift(cid);
+        } else {
+          list.push(cid);
+        }
+        map.set(orgId, list);
+      };
+      for (const ci of charInfos) {
+        if (ci.corporationId) {
+          const hasCorpScope = ci.scopes.includes('esi-corporations.read_contacts.v1');
+          if (hasCorpScope || ci.scopes.length === 0) {
+            addCandidate(corpCandidates, ci.corporationId, ci.characterId, hasCorpScope);
+          }
+        }
+        if (ci.allianceId) {
+          const hasAllyScope = ci.scopes.includes('esi-alliances.read_contacts.v1');
+          if (hasAllyScope || ci.scopes.length === 0) {
+            addCandidate(allianceCandidates, ci.allianceId, ci.characterId, hasAllyScope);
+          }
+        }
+      }
+
+      const fetchOrgContacts = async (
+        endpoint: string,
+        candidates: number[]
+      ): Promise<Array<{ contact_id: number; standing: number }>> => {
+        for (const cid of candidates) {
+          const res = await this.esiClient
+            .request<Array<{ contact_id: number; standing: number }>>(endpoint, {
+              characterId: cid
+            })
+            .catch(() => null);
+          if (Array.isArray(res)) return res;
+        }
+        return [];
+      };
+
+      const corpContactsPromises = new Map<number, Promise<Array<{ contact_id: number; standing: number }>>>();
+      const allianceContactsPromises = new Map<number, Promise<Array<{ contact_id: number; standing: number }>>>();
+
+      const getCorpContacts = (corpId: number | null): Promise<Array<{ contact_id: number; standing: number }>> => {
+        if (!corpId) return Promise.resolve([]);
+        const candidates = corpCandidates.get(corpId) ?? [];
+        if (candidates.length === 0) return Promise.resolve([]);
+        let pending = corpContactsPromises.get(corpId);
+        if (!pending) {
+          pending = fetchOrgContacts(`/corporations/${corpId}/contacts`, candidates);
+          corpContactsPromises.set(corpId, pending);
+        }
+        return pending;
+      };
+
+      const getAllianceContacts = (
+        allianceId: number | null
+      ): Promise<Array<{ contact_id: number; standing: number }>> => {
+        if (!allianceId) return Promise.resolve([]);
+        const candidates = allianceCandidates.get(allianceId) ?? [];
+        if (candidates.length === 0) return Promise.resolve([]);
+        let pending = allianceContactsPromises.get(allianceId);
+        if (!pending) {
+          pending = fetchOrgContacts(`/alliances/${allianceId}/contacts`, candidates);
+          allianceContactsPromises.set(allianceId, pending);
+        }
+        return pending;
+      };
 
       const charContactsList = await Promise.all(
         charInfos.map(async (ci) => {
+          const canReadCharContacts =
+            ci.scopes.length === 0 || ci.scopes.includes('esi-characters.read_contacts.v1');
           const [charContacts, corpContacts, allianceContacts] = await Promise.all([
-            this.esiClient
-              .request<Array<{ contact_id: number; standing: number }>>(
-                `/characters/${ci.characterId}/contacts`,
-                { characterId: ci.characterId }
-              )
-              .catch(() => []),
-            ci.corporationId && !fetchedCorps.has(ci.corporationId)
-              ? (fetchedCorps.set(ci.corporationId, []),
-                this.esiClient
+            canReadCharContacts
+              ? this.esiClient
                   .request<Array<{ contact_id: number; standing: number }>>(
-                    `/corporations/${ci.corporationId}/contacts`,
+                    `/characters/${ci.characterId}/contacts`,
                     { characterId: ci.characterId }
                   )
-                  .then((res) => {
-                    fetchedCorps.set(ci.corporationId!, res);
-                    return res;
-                  })
-                  .catch(() => []))
-              : Promise.resolve(ci.corporationId ? (fetchedCorps.get(ci.corporationId) ?? []) : []),
-            ci.allianceId && !fetchedAlliances.has(ci.allianceId)
-              ? (fetchedAlliances.set(ci.allianceId, []),
-                this.esiClient
-                  .request<Array<{ contact_id: number; standing: number }>>(
-                    `/alliances/${ci.allianceId}/contacts`,
-                    { characterId: ci.characterId }
-                  )
-                  .then((res) => {
-                    fetchedAlliances.set(ci.allianceId!, res);
-                    return res;
-                  })
-                  .catch(() => []))
-              : Promise.resolve(ci.allianceId ? (fetchedAlliances.get(ci.allianceId) ?? []) : [])
+                  .catch(() => [])
+              : Promise.resolve([]),
+            getCorpContacts(ci.corporationId),
+            getAllianceContacts(ci.allianceId)
           ]);
           return { ci, charContacts, corpContacts, allianceContacts };
         })
