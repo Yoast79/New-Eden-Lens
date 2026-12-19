@@ -139,6 +139,8 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
         forceRefresh
       );
       setOrders(data);
+    } catch {
+      // ignore transient ESI order errors
     } finally {
       setOrdersLoading(false);
     }
@@ -152,6 +154,8 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
         forceRefresh
       );
       setContracts(data);
+    } catch {
+      // ignore transient ESI contract errors
     } finally {
       setContractsLoading(false);
     }
@@ -164,6 +168,8 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
         selectedCharId
       );
       setJournal(data);
+    } catch {
+      // ignore transient journal errors
     } finally {
       setJournalLoading(false);
     }
@@ -191,8 +197,12 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
     }
     setExpandedContractId(c.contractId);
     if (!contractDetails[c.contractId]) {
-      const detail = await window.eveLens.market.getContractDetails(c.characterId, c.contractId, c.type);
-      setContractDetails((prev) => ({ ...prev, [c.contractId]: detail }));
+      try {
+        const detail = await window.eveLens.market.getContractDetails(c.characterId, c.contractId, c.type);
+        setContractDetails((prev) => ({ ...prev, [c.contractId]: detail }));
+      } catch {
+        // ignore transient contract detail errors
+      }
     }
   };
 
@@ -221,28 +231,29 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   );
   const historyContractCount = contracts.length - activeContractCount;
 
-  const selectType = async (item: InvTypeRow) => {
+  const selectType = (item: InvTypeRow) => {
     setSelectedItem(item);
     setSearchHits([]);
     suppressSearchRef.current = true;
     setSearchQuery(item.typeName);
-    const [hist, quotes] = await Promise.all([
-      window.eveLens.market.getHistory(regionId, item.typeId),
-      window.eveLens.market.getQuotesForTypes(regionId, [item.typeId])
-    ]);
-    setHistory(hist.slice(-60));
-    setQuote(quotes[item.typeId] ?? null);
   };
 
   useEffect(() => {
     if (!selectedItem) return;
+    let cancelled = false;
     void Promise.all([
       window.eveLens.market.getHistory(regionId, selectedItem.typeId),
       window.eveLens.market.getQuotesForTypes(regionId, [selectedItem.typeId])
-    ]).then(([h, q]) => {
-      setHistory(h.slice(-60));
-      setQuote(q[selectedItem.typeId] ?? null);
-    });
+    ])
+      .then(([h, q]) => {
+        if (cancelled) return;
+        setHistory(h.slice(-60));
+        setQuote(q[selectedItem.typeId] ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [regionId, selectedItem]);
 
   const handleTrackItem = () => {

@@ -226,6 +226,33 @@ export function TacticalMap3D({
       ro.disconnect();
       controls.removeEventListener('change', onControlsChange);
       controls.dispose();
+      const st = stateRef.current;
+      if (st) {
+        if (st.points) {
+          st.scene.remove(st.points);
+          st.points.geometry.dispose();
+          (st.points.material as THREE.Material).dispose();
+          st.points = null;
+        }
+        if (st.lines) {
+          st.scene.remove(st.lines);
+          st.lines.geometry.dispose();
+          (st.lines.material as THREE.Material).dispose();
+          st.lines = null;
+        }
+        if (st.routeLine) {
+          st.scene.remove(st.routeLine);
+          st.routeLine.geometry.dispose();
+          (st.routeLine.material as THREE.Material).dispose();
+          st.routeLine = null;
+        }
+        if (st.cynoSphere) {
+          st.scene.remove(st.cynoSphere);
+          st.cynoSphere.geometry.dispose();
+          (st.cynoSphere.material as THREE.Material).dispose();
+          st.cynoSphere = null;
+        }
+      }
       dotTex.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -234,18 +261,6 @@ export function TacticalMap3D({
       stateRef.current = null;
     };
   }, []);
-
-  // Center camera on focusSystemId when requested
-  useEffect(() => {
-    const st = stateRef.current;
-    if (!st || !focusSystemId) return;
-    const pos = st.worldCoords.get(focusSystemId);
-    if (!pos) return;
-    st.controls.target.copy(pos);
-    st.camera.position.set(pos.x, pos.y + 28, pos.z + 45);
-    st.controls.update();
-    st.needsRender = true;
-  }, [focusSystemId, focusNonce, systems]);
 
   // Sync reverse scroll zoom setting
   useEffect(() => {
@@ -412,6 +427,18 @@ export function TacticalMap3D({
 
     st.needsRender = true;
   }, [systems, edges, getSystemColor, activeRouteSystemIds, cynoRangeOverlay]);
+
+  // Center camera on focusSystemId after worldCoords are rebuilt
+  useEffect(() => {
+    const st = stateRef.current;
+    if (!st || !focusSystemId) return;
+    const pos = st.worldCoords.get(focusSystemId);
+    if (!pos) return;
+    st.controls.target.copy(pos);
+    st.camera.position.set(pos.x, pos.y + 28, pos.z + 45);
+    st.controls.update();
+    st.needsRender = true;
+  }, [focusSystemId, focusNonce, systems]);
 
   const findNearestSystem = (clientX: number, clientY: number): MapSystemDto | null => {
     const st = stateRef.current;

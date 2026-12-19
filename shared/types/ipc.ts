@@ -259,7 +259,6 @@ export interface ElectronBridgeApi {
     addWatchlist: (input: Omit<KillWatchlistRow, 'id'>) => Promise<KillWatchlistRow[]>;
     removeWatchlist: (id: number) => Promise<KillWatchlistRow[]>;
     onNewKill: (cb: (kill: KillmailRow) => void) => () => void;
-    onWatchlistHit: (cb: (payload: { watch: KillWatchlistRow; kill: KillmailRow }) => void) => () => void;
     onPopoutGroupChanged: (cb: (groupId: number | null) => void) => () => void;
   };
   fitting: {

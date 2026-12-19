@@ -118,16 +118,51 @@ const SOUND_PATTERNS: Record<Exclude<AlertSoundId, 'none' | 'tts-male' | 'tts-fe
   ]
 };
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  } else if (sharedAudioCtx.state === 'suspended') {
+    void sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+const ALERT_DEDUP_KEY = 'nel:lastAlertSoundKey';
+
+export function shouldPlayDeduplicatedAlert(eventKey: string, windowMs = 2000): boolean {
+  if (!eventKey) return true;
+  const now = Date.now();
+  try {
+    const raw = window.localStorage.getItem(ALERT_DEDUP_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { key?: string; at?: number };
+      if (parsed.key === eventKey && typeof parsed.at === 'number' && now - parsed.at < windowMs) {
+        return false;
+      }
+    }
+    window.localStorage.setItem(ALERT_DEDUP_KEY, JSON.stringify({ key: eventKey, at: now }));
+  } catch {
+    // ignore storage errors
+  }
+  return true;
+}
+
 export function playAlertSound(soundId: AlertSoundId | undefined, volumePct = 70, ttsText?: string): void {
   if (!soundId || soundId === 'none') return;
+  if (volumePct <= 0) return;
   if (soundId === 'tts-male' || soundId === 'tts-female') {
     speakTts(ttsText || 'Alert', soundId === 'tts-female' ? 'female' : 'male', volumePct / 100);
     return;
   }
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
     const masterGain = Math.max(0, Math.min(1, volumePct / 100)) * 0.24;
     const now = ctx.currentTime;
     const steps = SOUND_PATTERNS[soundId] ?? SOUND_PATTERNS.chime;
@@ -150,9 +185,6 @@ export function playAlertSound(soundId: AlertSoundId | undefined, volumePct = 70
       osc.start(startAt);
       osc.stop(stopAt + 0.02);
     }
-
-    const maxEnd = Math.max(...steps.map((s) => s.delay + s.duration));
-    window.setTimeout(() => void ctx.close(), Math.ceil((maxEnd + 0.15) * 1000));
   } catch {
     // ignore WebAudio errors
   }

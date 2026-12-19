@@ -201,7 +201,7 @@ export function WalletTab({
 
   useEffect(() => {
     if (subTab === 'wallet') void loadBalances();
-    else void loadJournal();
+    else if (subTab === 'history') void loadJournal();
   }, [subTab, loadBalances, loadJournal, refreshNonce]);
 
   const sortedAccounts = useMemo(() => {

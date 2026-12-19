@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   CheckCheck,
@@ -227,16 +227,21 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
     void syncMailbox(false);
   }, [syncMailbox, charScope, allCharsConfirmed]);
 
+  const openMailSeqRef = useRef(0);
+
   const handleOpenMail = async (hdr: MailHeaderDto) => {
+    const seq = ++openMailSeqRef.current;
     setSelectedComm(null);
     setSelectedHeader(hdr);
     setReadingLoading(true);
     try {
       const detail = await window.eveLens.mail.readMail(hdr.characterId, hdr.mailId);
+      if (seq !== openMailSeqRef.current) return;
       setSelectedDetail(detail);
-      if (!isMailRead(hdr)) {
+      const alreadyRead = hdr.isRead || localReadMails.has(mailItemKey(hdr));
+      if (!alreadyRead) {
         const nextLocal = new Set(localReadMails);
-        nextLocal.add(mailKey(hdr));
+        nextLocal.add(mailItemKey(hdr));
         setLocalReadMails(nextLocal);
         saveLocalReadMailKeys(nextLocal);
         setMailbox((prev) =>
@@ -255,32 +260,49 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
         notifyMailUpdated();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to open mail');
+      if (seq === openMailSeqRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to open mail');
+      }
     } finally {
-      setReadingLoading(false);
+      if (seq === openMailSeqRef.current) {
+        setReadingLoading(false);
+      }
     }
   };
 
   const handleToggleRead = async (hdr: MailHeaderDto) => {
-    const nextRead = !hdr.isRead;
-    await window.eveLens.mail.setReadStatus(hdr.characterId, hdr.mailId, nextRead);
-    setMailbox((prev) =>
-      prev
-        ? {
-            ...prev,
-            unreadCount: Math.max(0, prev.unreadCount + (nextRead ? -1 : 1)),
-            headers: prev.headers.map((h) =>
-              h.mailId === hdr.mailId && h.characterId === hdr.characterId
-                ? { ...h, isRead: nextRead }
-                : h
-            )
-          }
-        : prev
-    );
-    if (selectedHeader?.mailId === hdr.mailId) {
-      setSelectedHeader({ ...hdr, isRead: nextRead });
+    const currentlyRead = hdr.isRead || localReadMails.has(mailItemKey(hdr));
+    const nextRead = !currentlyRead;
+    try {
+      await window.eveLens.mail.setReadStatus(hdr.characterId, hdr.mailId, nextRead);
+      const key = mailItemKey(hdr);
+      setLocalReadMails((prev) => {
+        const next = new Set(prev);
+        if (nextRead) next.add(key);
+        else next.delete(key);
+        saveLocalReadMailKeys(next);
+        return next;
+      });
+      setMailbox((prev) =>
+        prev
+          ? {
+              ...prev,
+              unreadCount: Math.max(0, prev.unreadCount + (nextRead ? -1 : 1)),
+              headers: prev.headers.map((h) =>
+                h.mailId === hdr.mailId && h.characterId === hdr.characterId
+                  ? { ...h, isRead: nextRead }
+                  : h
+              )
+            }
+          : prev
+      );
+      if (selectedHeader?.mailId === hdr.mailId && selectedHeader?.characterId === hdr.characterId) {
+        setSelectedHeader({ ...hdr, isRead: nextRead });
+      }
+      notifyMailUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update read status');
     }
-    notifyMailUpdated();
   };
 
   const mailKey = (h: MailHeaderDto) => mailItemKey(h);
@@ -422,6 +444,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
       setLocalTrashMails(next);
       saveLocalTrashMailKeys(next);
       setSelectedKeys(new Set());
+      notifyMailUpdated();
       return;
     }
 
@@ -658,7 +681,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
       }
       return true;
     });
-  }, [directionHeaders, trashedHeaders, categoryTab, search, localTrashMails]);
+  }, [directionHeaders, trashedHeaders, categoryTab, search, localTrashMails, isMailRead]);
 
   const visibleNotifications = useMemo(
     () => (mailbox?.notifications ?? []).filter((n) => !localDeletedComms.has(commKey(n))),

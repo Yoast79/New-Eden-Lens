@@ -33,6 +33,7 @@ let cachedAccessibleCorps: Array<{
   characterId: number;
   balances: CorpWalletDivision[];
 }> | null = null;
+let cachedCorpsCharSig = '';
 
 export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'history' }) {
   const { characters } = useAccounts();
@@ -47,7 +48,12 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
   const [search, setSearch] = useState('');
 
   useEffect(() => {
-    if (cachedAccessibleCorps) {
+    if (characters.length === 0) return;
+    const charSig = characters
+      .map((c) => `${c.characterId}:${c.corporationId ?? ''}:${c.scopes.join(',')}`)
+      .sort()
+      .join('|');
+    if (cachedAccessibleCorps && cachedCorpsCharSig === charSig) {
       setCorps(cachedAccessibleCorps);
       if (cachedAccessibleCorps.length > 0 && selectedCorpId === null) {
         setSelectedCorpId(cachedAccessibleCorps[0].corporationId);
@@ -89,6 +95,7 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
         if (cancelled) return;
         const arr = Array.from(accessible.values());
         cachedAccessibleCorps = arr;
+        cachedCorpsCharSig = charSig;
         setCorps(arr);
         setSelectedCorpId((prev) =>
           prev !== null && arr.some((c) => c.corporationId === prev)

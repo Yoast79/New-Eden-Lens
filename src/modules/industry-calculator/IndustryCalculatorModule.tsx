@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calculator,
   Check,
@@ -73,8 +73,8 @@ function MaterialTreeRows({
         const isExpanded = expandedNodes.has(nodeKey);
         const hasChildren = isCraft && n.children.length > 0;
         return (
-          <>
-            <tr key={nodeKey} className="hover:bg-eve-elevated/40">
+          <Fragment key={nodeKey}>
+            <tr className="hover:bg-eve-elevated/40">
               <td className="px-3 py-1.5" style={{ paddingLeft: `${12 + depth * 18}px` }}>
                 <div className="flex items-center gap-1.5">
                   {hasChildren ? (
@@ -196,7 +196,7 @@ function MaterialTreeRows({
                 onToggleMine={onToggleMine}
               />
             )}
-          </>
+          </Fragment>
         );
       })}
     </>
@@ -443,7 +443,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
       rigBonuses,
       facilityTaxPct,
       marketRegionId,
-      activeCharacterId,
+      calcCharScope,
       optimizationMode,
       craftOverrides,
       mineOverrides,
@@ -457,7 +457,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     if (selectedBp) void runCalculation();
   }, [
     selectedBp,
-    activeCharacterId,
+    calcCharScope,
     optimizationMode,
     useOwnedMaterials,
     useAllCharactersAssets,

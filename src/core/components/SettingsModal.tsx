@@ -39,6 +39,13 @@ export function SettingsModal({
     downloadUrl: string;
   } | null>(null);
   const [closeToTray, setCloseToTray] = useState(settings?.closeToTray ?? true);
+  const [timeZone, setTimeZone] = useState<string>(() => {
+    try {
+      return localStorage.getItem('eveLens:timeZone') || 'local';
+    } catch {
+      return 'local';
+    }
+  });
   const [sdeInstalled, setSdeInstalled] = useState(false);
 
   useEffect(() => {
@@ -150,10 +157,15 @@ export function SettingsModal({
             <label className="flex items-center justify-between gap-2 border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-text sm:col-span-2">
               <span>My Time Zone</span>
               <select
-                value={localStorage.getItem('eveLens:timeZone') || 'local'}
+                value={timeZone}
                 onChange={(e) => {
                   const tz = e.target.value;
-                  localStorage.setItem('eveLens:timeZone', tz);
+                  setTimeZone(tz);
+                  try {
+                    localStorage.setItem('eveLens:timeZone', tz);
+                  } catch {
+                    // ignore
+                  }
                   window.dispatchEvent(new CustomEvent('eveLens:timeZoneChanged', { detail: tz }));
                 }}
                 className="max-w-[220px] border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text focus:border-eve-accent focus:outline-none"

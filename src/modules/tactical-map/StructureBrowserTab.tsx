@@ -65,19 +65,19 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
   const [originSystemId, setOriginSystemId] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!activeCharacterId) {
+    if (!effectiveCharId) {
       setOriginSystemId(null);
       return;
     }
     void window.eveLens.esi
-      .request<{ solar_system_id?: number }>(`/characters/${activeCharacterId}/location/`, {
-        characterId: activeCharacterId
+      .request<{ solar_system_id?: number }>(`/characters/${effectiveCharId}/location/`, {
+        characterId: effectiveCharId
       })
       .then((loc) => {
         if (loc?.solar_system_id) setOriginSystemId(loc.solar_system_id);
       })
       .catch(() => {});
-  }, [activeCharacterId]);
+  }, [effectiveCharId]);
 
   useEffect(() => {
     if (!originSystemId || stations.length === 0) {
@@ -117,7 +117,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
     setSysHits([]);
     setLoading(true);
     try {
-      const data = await window.eveLens.nav.getSystemStations(sys.solarSystemId, activeCharacterId);
+      const data = await window.eveLens.nav.getSystemStations(sys.solarSystemId, effectiveCharId);
       setStations(data);
     } finally {
       setLoading(false);
@@ -125,15 +125,15 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
   };
 
   const loadWithinJumps = async () => {
-    if (!activeCharacterId) {
+    if (!effectiveCharId) {
       setDestMsg('Select an active pilot first to scan from your current location.');
       return;
     }
     setLoading(true);
     try {
       const loc = await window.eveLens.esi.request<{ solar_system_id?: number }>(
-        `/characters/${activeCharacterId}/location/`,
-        { characterId: activeCharacterId }
+        `/characters/${effectiveCharId}/location/`,
+        { characterId: effectiveCharId }
       );
       const currentSysId = loc?.solar_system_id;
       if (!currentSysId) {
@@ -162,11 +162,11 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
   };
 
   const handleSetDest = async (systemId: number, name: string) => {
-    if (!activeCharacterId) {
+    if (!effectiveCharId) {
       setDestMsg('Select an active pilot first to set autopilot destination.');
       return;
     }
-    await window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, systemId, true);
+    await window.eveLens.nav.setAutopilotWaypoint(effectiveCharId, systemId, true);
     setDestMsg(`Autopilot destination set to ${name}`);
     setTimeout(() => setDestMsg(null), 3000);
   };

@@ -33,6 +33,8 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
   const [characters, setCharacters] = useState<Array<{ characterId: number; characterName: string }>>([]);
   const [trackedCharId, setTrackedCharId] = useState<number | null>(activeCharacterId);
   const [chain, setChain] = useState<WhChainState>(() => loadWhChain());
+  const chainRef = useRef(chain);
+  chainRef.current = chain;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [pan, setPan] = useState({ x: 80, y: 60 });
@@ -86,91 +88,84 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
       const currentIsWh = isWormholeName(sysInfo.name);
       const prevIsWh = prev ? isWormholeName(prev.name) : false;
 
-      setChain((curr) => {
-        const key = String(sysId);
-        // Case 1: Entered a J-space system from K-space -> start a fresh chain
-        if (currentIsWh && prev && !prevIsWh) {
-          const rootKey = String(prev.id);
-          const rootNode: WhNode = {
-            id: rootKey,
-            solarSystemId: prev.id,
-            solarSystemName: prev.name,
-            security: prev.security,
-            whClass: getWhClassLabel(prev.security, prev.name),
-            statics: [],
-            effect: null,
-            parentId: null,
-            children: [key],
-            shipKills24h: 0,
-            podKills24h: 0,
-            npcKills24h: 0
-          };
-          const whNode: WhNode = {
-            id: key,
-            solarSystemId: sysId,
-            solarSystemName: sysInfo.name,
-            security: sysInfo.security_status,
-            whClass: getWhClassLabel(sysInfo.security_status, sysInfo.name),
-            statics: [],
-            effect: 'No Phenomenon',
-            parentId: rootKey,
-            children: [],
-            shipKills24h: 0,
-            podKills24h: 0,
-            npcKills24h: 0
-          };
-          const next: WhChainState = {
-            rootId: rootKey,
-            currentSystemId: sysId,
-            nodes: { [rootKey]: rootNode, [key]: whNode }
-          };
-          saveWhChain(next);
-          return next;
-        }
+      const curr = chainRef.current;
+      const key = String(sysId);
+      let next: WhChainState | null = null;
 
+      // Case 1: Entered a J-space system from K-space -> start a fresh chain
+      if (currentIsWh && prev && !prevIsWh) {
+        const rootKey = String(prev.id);
+        const rootNode: WhNode = {
+          id: rootKey,
+          solarSystemId: prev.id,
+          solarSystemName: prev.name,
+          security: prev.security,
+          whClass: getWhClassLabel(prev.security, prev.name),
+          statics: [],
+          effect: null,
+          parentId: null,
+          children: [key],
+          shipKills24h: 0,
+          podKills24h: 0,
+          npcKills24h: 0
+        };
+        const whNode: WhNode = {
+          id: key,
+          solarSystemId: sysId,
+          solarSystemName: sysInfo.name,
+          security: sysInfo.security_status,
+          whClass: getWhClassLabel(sysInfo.security_status, sysInfo.name),
+          statics: [],
+          effect: 'No Phenomenon',
+          parentId: rootKey,
+          children: [],
+          shipKills24h: 0,
+          podKills24h: 0,
+          npcKills24h: 0
+        };
+        next = {
+          rootId: rootKey,
+          currentSystemId: sysId,
+          nodes: { [rootKey]: rootNode, [key]: whNode }
+        };
+      } else if (curr.nodes[key]) {
         // Case 2: Already in a chain and jumped to a system already in the chain
-        if (curr.nodes[key]) {
-          const next = { ...curr, currentSystemId: sysId };
-          saveWhChain(next);
-          return next;
-        }
-
+        next = { ...curr, currentSystemId: sysId };
+      } else if (curr.rootId && prev && curr.nodes[String(prev.id)] && (currentIsWh || prevIsWh)) {
         // Case 3: Jumped from WH -> new WH, or WH -> new K-space exit
-        if (curr.rootId && prev && curr.nodes[String(prev.id)] && (currentIsWh || prevIsWh)) {
-          const parentKey = String(prev.id);
-          const parent = curr.nodes[parentKey];
-          const newNode: WhNode = {
-            id: key,
-            solarSystemId: sysId,
-            solarSystemName: sysInfo.name,
-            security: sysInfo.security_status,
-            whClass: getWhClassLabel(sysInfo.security_status, sysInfo.name),
-            statics: [],
-            effect: currentIsWh ? 'No Phenomenon' : null,
-            parentId: parentKey,
-            children: [],
-            shipKills24h: 0,
-            podKills24h: 0,
-            npcKills24h: 0
-          };
-          const next: WhChainState = {
-            ...curr,
-            currentSystemId: sysId,
-            nodes: {
-              ...curr.nodes,
-              [parentKey]: { ...parent, children: [...parent.children, key] },
-              [key]: newNode
-            }
-          };
-          saveWhChain(next);
-          return next;
-        }
-
+        const parentKey = String(prev.id);
+        const parent = curr.nodes[parentKey];
+        const newNode: WhNode = {
+          id: key,
+          solarSystemId: sysId,
+          solarSystemName: sysInfo.name,
+          security: sysInfo.security_status,
+          whClass: getWhClassLabel(sysInfo.security_status, sysInfo.name),
+          statics: [],
+          effect: currentIsWh ? 'No Phenomenon' : null,
+          parentId: parentKey,
+          children: [],
+          shipKills24h: 0,
+          podKills24h: 0,
+          npcKills24h: 0
+        };
+        next = {
+          ...curr,
+          currentSystemId: sysId,
+          nodes: {
+            ...curr.nodes,
+            [parentKey]: { ...parent, children: [...parent.children, key] },
+            [key]: newNode
+          }
+        };
+      } else {
         // Case 4: K-space to K-space with no active chain (just update currentSystemId)
-        const next = { ...curr, currentSystemId: sysId };
-        saveWhChain(next);
-        return next;
-      });
+        next = { ...curr, currentSystemId: sysId };
+      }
+
+      chainRef.current = next;
+      setChain(next);
+      saveWhChain(next);
     } catch {
       // ignore transient ESI errors
     }
@@ -188,15 +183,19 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
     if (!chain.rootId || !chain.nodes[chain.rootId]) return positions;
 
     let nextRow = 0;
+    const visited = new Set<string>();
     const place = (id: string, depth: number): number => {
+      if (visited.has(id)) return nextRow;
+      visited.add(id);
       const node = chain.nodes[id];
       if (!node) return nextRow;
-      if (node.children.length === 0) {
+      const unvisitedKids = node.children.filter((cid) => !visited.has(cid));
+      if (unvisitedKids.length === 0) {
         const row = nextRow++;
         positions.set(id, { x: depth * 170, y: row * 120 });
         return row;
       }
-      const childRows = node.children.map((cid) => place(cid, depth + 1));
+      const childRows = unvisitedKids.map((cid) => place(cid, depth + 1));
       const avgRow = childRows.reduce((a, b) => a + b, 0) / childRows.length;
       positions.set(id, { x: depth * 170, y: avgRow * 120 });
       return avgRow;

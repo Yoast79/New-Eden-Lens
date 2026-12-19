@@ -373,14 +373,14 @@ export function playMailNotificationSound(soundId: MailSoundId, volume = 0.6, tt
     return;
   }
   try {
+    const clampedVol = Math.min(1, Math.max(0, volume));
+    if (clampedVol <= 0.001) return;
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
-    const clampedVol = Math.min(1, Math.max(0, volume));
-    if (clampedVol <= 0.001) return;
 
     const pattern = MAIL_SOUND_PATTERNS[soundId] ?? MAIL_SOUND_PATTERNS['aura-ping'];
     let maxEnd = 0;

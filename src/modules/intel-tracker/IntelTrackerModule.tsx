@@ -21,7 +21,7 @@ import type {
 } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
-import { ALERT_SOUND_OPTIONS, playAlertSound } from '@/core/utils/alertSounds';
+import { ALERT_SOUND_OPTIONS, playAlertSound, shouldPlayDeduplicatedAlert } from '@/core/utils/alertSounds';
 
 function createDefaultSetup(index = 1): IntelTrackerSetupDto {
   return {
@@ -133,7 +133,10 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
   useEffect(() => {
     const unsubEvent = window.eveLens.intelTracker.onEvent((ev) => {
       setEvents((prev) => [ev, ...prev].slice(0, 150));
-      playAlertSound(ev.soundId, volumePct, `${ev.sender} says ${ev.message}`);
+      const dedupKey = ev.id || `${ev.timestamp}:${ev.channel}:${ev.sender}:${ev.message}`;
+      if (shouldPlayDeduplicatedAlert(dedupKey)) {
+        playAlertSound(ev.soundId, volumePct, `${ev.sender} says ${ev.message}`);
+      }
     });
     const unsubSync = window.eveLens.intelTracker.onEventsSync((synced) => {
       setEvents(synced);

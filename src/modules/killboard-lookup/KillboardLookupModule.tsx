@@ -74,6 +74,9 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<HistoricalKillboardResultDto | null>(null);
 
+  const loadSeqRef = useRef(0);
+  const searchSeqRef = useRef(0);
+
   const loadEntity = useCallback(
     async (
       entityKind: HistoricalKillEntityKind,
@@ -82,6 +85,7 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
       targetPage = 1,
       targetPageSize = pageSize
     ) => {
+      const seq = ++loadSeqRef.current;
       setLoading(true);
       setError(null);
       try {
@@ -92,13 +96,18 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
           targetPage,
           targetPageSize
         );
+        if (seq !== loadSeqRef.current) return;
         setResult(data);
         setPage(data.page);
         setSelectedEntity({ kind: entityKind, id: entityId, name: data.entityName });
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load zKillboard history.');
+        if (seq === loadSeqRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to load zKillboard history.');
+        }
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [pageSize]
@@ -106,6 +115,7 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
 
   const runSearch = useCallback(
     async (q: string, targetKind: HistoricalKillEntityKind) => {
+      const seq = ++searchSeqRef.current;
       const trimmed = q.trim();
       if (trimmed.length < 2) {
         setCandidates([]);
@@ -115,14 +125,17 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
       try {
         if (targetKind === 'ship_type') {
           const hits = await window.eveLens.sde.searchTypes(trimmed, 12);
+          if (seq !== searchSeqRef.current) return;
           setCandidates(hits.map((h) => ({ id: h.typeId, name: h.typeName })));
           setDropdownOpen(hits.length > 0);
         } else if (targetKind === 'solar_system') {
           const hits = await window.eveLens.sde.searchSystems(trimmed, 12);
+          if (seq !== searchSeqRef.current) return;
           setCandidates(hits.map((h) => ({ id: h.solarSystemId, name: h.solarSystemName })));
           setDropdownOpen(hits.length > 0);
         } else {
           const hits = await window.eveLens.killboard.resolveEntityNames(targetKind, trimmed);
+          if (seq !== searchSeqRef.current) return;
           const sliced = hits.slice(0, 12);
           setCandidates(sliced);
           setDropdownOpen(sliced.length > 0);
@@ -130,7 +143,9 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
       } catch {
         // ignore transient autocomplete error
       } finally {
-        setSearching(false);
+        if (seq === searchSeqRef.current) {
+          setSearching(false);
+        }
       }
     },
     []
