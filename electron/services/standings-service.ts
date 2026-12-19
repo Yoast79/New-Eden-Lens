@@ -100,8 +100,10 @@ export class StandingsService {
     const contactIdsToResolve: number[] = [];
 
     const charList: StandingsOverviewDto['characters'] = [];
-    const seenCorps = new Map<number, number>(); // corpId -> characterId
-    const seenAlliances = new Map<number, number>(); // allianceId -> characterId
+    const seenCorpIds = new Set<number>();
+    const seenAllianceIds = new Set<number>();
+    const corpCandidates = new Map<number, number[]>(); // corpId -> characterIds with read_contacts scope
+    const allianceCandidates = new Map<number, number[]>(); // allianceId -> characterIds with read_contacts scope
 
     for (const c of chars) {
       let corpId = c.corporationId;
@@ -122,12 +124,22 @@ export class StandingsService {
         allianceId
       });
       if (corpId) {
+        seenCorpIds.add(corpId);
         orgIdsToResolve.push(corpId);
-        if (!seenCorps.has(corpId)) seenCorps.set(corpId, c.characterId);
+        if (c.scopes.includes('esi-corporations.read_contacts.v1')) {
+          const list = corpCandidates.get(corpId) ?? [];
+          list.push(c.characterId);
+          corpCandidates.set(corpId, list);
+        }
       }
       if (allianceId) {
+        seenAllianceIds.add(allianceId);
         orgIdsToResolve.push(allianceId);
-        if (!seenAlliances.has(allianceId)) seenAlliances.set(allianceId, c.characterId);
+        if (c.scopes.includes('esi-alliances.read_contacts.v1')) {
+          const list = allianceCandidates.get(allianceId) ?? [];
+          list.push(c.characterId);
+          allianceCandidates.set(allianceId, list);
+        }
       }
       this.nameCache.set(c.characterId, c.characterName);
     }
@@ -171,25 +183,30 @@ export class StandingsService {
     // Resolve org names first
     await this.ensureNames(orgIdsToResolve);
 
-    // Corporation contacts (deduplicated per corp)
-    for (const [corpId, charId] of seenCorps.entries()) {
-      const char = chars.find((x) => x.characterId === charId);
-      if (!char || !char.scopes.includes('esi-corporations.read_contacts.v1')) continue;
-      const [contacts, labels] = await Promise.all([
-        this.esiClient
+    // Corporation contacts (deduplicated per corp, trying scoped candidates)
+    for (const [corpId, candidateIds] of corpCandidates.entries()) {
+      let contacts: EsiContactRow[] = [];
+      let labels: EsiContactLabel[] = [];
+      for (const charId of candidateIds) {
+        const res = await this.esiClient
           .request<EsiContactRow[]>(`/corporations/${corpId}/contacts/`, {
             characterId: charId
           })
-          .catch(() => [] as EsiContactRow[]),
-        this.esiClient
-          .request<EsiContactLabel[]>(`/corporations/${corpId}/contacts/labels/`, {
-            characterId: charId
-          })
-          .catch(() => [] as EsiContactLabel[])
-      ]);
-      const lMap = new Map((Array.isArray(labels) ? labels : []).map((l) => [l.label_id, l.label_name]));
+          .catch(() => null);
+        if (Array.isArray(res)) {
+          contacts = res;
+          const lblRes = await this.esiClient
+            .request<EsiContactLabel[]>(`/corporations/${corpId}/contacts/labels/`, {
+              characterId: charId
+            })
+            .catch(() => [] as EsiContactLabel[]);
+          labels = Array.isArray(lblRes) ? lblRes : [];
+          break;
+        }
+      }
+      const lMap = new Map(labels.map((l) => [l.label_id, l.label_name]));
       const corpName = this.nameCache.get(corpId) ?? `Corp #${corpId}`;
-      for (const ct of Array.isArray(contacts) ? contacts : []) {
+      for (const ct of contacts) {
         contactIdsToResolve.push(ct.contact_id);
         rawContacts.push({
           ownerKind: 'corporation',
@@ -201,25 +218,30 @@ export class StandingsService {
       }
     }
 
-    // Alliance contacts (deduplicated per alliance)
-    for (const [allianceId, charId] of seenAlliances.entries()) {
-      const char = chars.find((x) => x.characterId === charId);
-      if (!char || !char.scopes.includes('esi-alliances.read_contacts.v1')) continue;
-      const [contacts, labels] = await Promise.all([
-        this.esiClient
+    // Alliance contacts (deduplicated per alliance, trying scoped candidates)
+    for (const [allianceId, candidateIds] of allianceCandidates.entries()) {
+      let contacts: EsiContactRow[] = [];
+      let labels: EsiContactLabel[] = [];
+      for (const charId of candidateIds) {
+        const res = await this.esiClient
           .request<EsiContactRow[]>(`/alliances/${allianceId}/contacts/`, {
             characterId: charId
           })
-          .catch(() => [] as EsiContactRow[]),
-        this.esiClient
-          .request<EsiContactLabel[]>(`/alliances/${allianceId}/contacts/labels/`, {
-            characterId: charId
-          })
-          .catch(() => [] as EsiContactLabel[])
-      ]);
-      const lMap = new Map((Array.isArray(labels) ? labels : []).map((l) => [l.label_id, l.label_name]));
+          .catch(() => null);
+        if (Array.isArray(res)) {
+          contacts = res;
+          const lblRes = await this.esiClient
+            .request<EsiContactLabel[]>(`/alliances/${allianceId}/contacts/labels/`, {
+              characterId: charId
+            })
+            .catch(() => [] as EsiContactLabel[]);
+          labels = Array.isArray(lblRes) ? lblRes : [];
+          break;
+        }
+      }
+      const lMap = new Map(labels.map((l) => [l.label_id, l.label_name]));
       const allyName = this.nameCache.get(allianceId) ?? `Alliance #${allianceId}`;
-      for (const ct of Array.isArray(contacts) ? contacts : []) {
+      for (const ct of contacts) {
         contactIdsToResolve.push(ct.contact_id);
         rawContacts.push({
           ownerKind: 'alliance',
@@ -278,11 +300,11 @@ export class StandingsService {
     return {
       entries: [...manualEntries, ...esiEntries],
       characters: charList,
-      corporations: Array.from(seenCorps.keys()).map((id) => ({
+      corporations: Array.from(seenCorpIds).map((id) => ({
         corporationId: id,
         corporationName: this.nameCache.get(id) ?? `Corp #${id}`
       })),
-      alliances: Array.from(seenAlliances.keys()).map((id) => ({
+      alliances: Array.from(seenAllianceIds).map((id) => ({
         allianceId: id,
         allianceName: this.nameCache.get(id) ?? `Alliance #${id}`
       }))

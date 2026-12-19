@@ -433,6 +433,43 @@ export class IndustryService {
     let subTreeTimeSeconds = 0;
     let ownedSavingsIsk = 0;
 
+    const rescaleChildren = (
+      parentBp: StaticBlueprintSpec,
+      children: IndustryMaterialNodeDto[],
+      targetRuns: number
+    ) => {
+      const meFactor = calcMeFactor(parentBp.activityId);
+      for (const child of children) {
+        const mat = parentBp.materials.find((m) => m.typeId === child.typeId);
+        if (!mat) continue;
+        child.baseQuantity = mat.quantity * targetRuns;
+        child.adjustedQuantity =
+          targetRuns > 0 ? Math.max(targetRuns, Math.ceil(child.baseQuantity * meFactor)) : 0;
+        child.buyQuantity = child.adjustedQuantity;
+        child.buyTotalPrice = child.unitPrice * child.adjustedQuantity;
+        if (child.children.length > 0) {
+          const childSubBp = BP_BY_PRODUCT.get(child.typeId);
+          if (childSubBp) {
+            const childRuns =
+              child.adjustedQuantity > 0
+                ? Math.ceil(child.adjustedQuantity / Math.max(1, childSubBp.productQuantity))
+                : 0;
+            child.runsNeeded = childRuns;
+            child.craftTimeSeconds =
+              childRuns > 0
+                ? Math.max(
+                    1,
+                    Math.round(
+                      childSubBp.time * childRuns * Math.max(0.1, calcTimeMult(childSubBp.activityId))
+                    )
+                  )
+                : 0;
+            rescaleChildren(childSubBp, child.children, childRuns);
+          }
+        }
+      }
+    };
+
     const collectActive = (nodes: IndustryMaterialNodeDto[], depth: number) => {
       for (const n of nodes) {
         // Deduct owned stock for this node first if useOwnedMaterials is enabled
@@ -462,6 +499,11 @@ export class IndustryService {
               1,
               Math.round(subBp.time * actualRuns * Math.max(0.1, calcTimeMult(subBp.activityId)))
             );
+            if (actualRuns !== n.runsNeeded) {
+              n.runsNeeded = actualRuns;
+              n.craftTimeSeconds = actualTime;
+              rescaleChildren(subBp, n.children, actualRuns);
+            }
             subTreeTimeSeconds += actualTime;
             const prevStep = stepMap.get(subBp.blueprintTypeId);
             if (prevStep) {

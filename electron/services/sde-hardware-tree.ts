@@ -272,11 +272,11 @@ function mapGroupFallback(
       const n = typeName.toLowerCase();
       const sizeTier = /garde|curator|warden|bouncer/i.test(n)
         ? 'Sentry'
-        : /ogre|hammerhead|vespa|valkyrie/i.test(n)
-          ? /ogre|praetor|berserker|wasp|gecko/i.test(n)
-            ? 'Heavy'
-            : 'Medium'
-          : 'Light';
+        : /ogre|praetor|berserker|wasp|gecko/i.test(n)
+          ? 'Heavy'
+          : /hammerhead|infiltrator|vespa|valkyrie/i.test(n)
+            ? 'Medium'
+            : 'Light';
       return { eveCategory: 'Drones', subCategory: 'Combat Drones', sizeTier, metaTier };
     }
     const sub = groupName.endsWith('s') ? groupName : `${groupName}s`;

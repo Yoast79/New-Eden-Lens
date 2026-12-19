@@ -36,8 +36,10 @@ function mapOwnerKind(
   return ownerId === characterId ? 'self' : 'character';
 }
 
+const DETAIL_CACHE_TTL_MS = 15 * 60 * 1000;
+
 export class CalendarService {
-  private detailCache = new Map<string, EsiCalendarDetail>();
+  private detailCache = new Map<string, { detail: EsiCalendarDetail; fetchedAt: number }>();
   private listCache = new Map<number, { items: EsiCalendarHeader[]; fetchedAt: number }>();
 
   constructor(
@@ -89,7 +91,12 @@ export class CalendarService {
 
       for (const h of toResolve) {
         const dKey = `${c.characterId}:${h.event_id}`;
-        let detail = this.detailCache.get(dKey);
+        const cachedDetail = this.detailCache.get(dKey);
+        const detailFresh =
+          !forceRefresh &&
+          cachedDetail &&
+          Date.now() - cachedDetail.fetchedAt < DETAIL_CACHE_TTL_MS;
+        let detail = detailFresh ? cachedDetail.detail : undefined;
         if (!detail) {
           const dRes = await this.esiClient
             .request<EsiCalendarDetail>(`/characters/${c.characterId}/calendar/${h.event_id}/`, {
@@ -98,7 +105,9 @@ export class CalendarService {
             .catch(() => null);
           if (dRes) {
             detail = dRes;
-            this.detailCache.set(dKey, dRes);
+            this.detailCache.set(dKey, { detail: dRes, fetchedAt: Date.now() });
+          } else if (cachedDetail) {
+            detail = cachedDetail.detail;
           }
         }
 

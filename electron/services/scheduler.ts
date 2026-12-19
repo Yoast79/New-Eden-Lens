@@ -15,6 +15,7 @@ export class BackgroundScheduler {
   ) {}
 
   start(getMainWindow: () => BrowserWindow | null): void {
+    this.stop();
     this.lastClipboard = clipboard.readText();
 
     // Sync character snapshots every 15 minutes
@@ -24,13 +25,19 @@ export class BackgroundScheduler {
 
     // Optional clipboard watcher polling every 750ms when enabled
     this.clipboardTimer = setInterval(() => {
-      const settings = this.appRepo.getSettings();
-      if (!settings.clipboardAutoWatch) return;
+      const enabled =
+        typeof this.appRepo.isClipboardAutoWatchEnabled === 'function'
+          ? this.appRepo.isClipboardAutoWatchEnabled()
+          : this.appRepo.getSettings().clipboardAutoWatch;
+      if (!enabled) return;
 
       const current = clipboard.readText();
       if (current && current !== this.lastClipboard) {
         this.lastClipboard = current;
-        getMainWindow()?.webContents.send('clipboard:changed', current);
+        const win = getMainWindow();
+        if (win && !win.isDestroyed()) {
+          win.webContents.send('clipboard:changed', current);
+        }
       }
     }, 750);
   }

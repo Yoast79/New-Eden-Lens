@@ -573,31 +573,42 @@ export class NavigationService {
     let decodedMeta: RouteResultDto['meta'] | undefined;
 
     if (codeOrNames.shareCode?.startsWith('NEL-R1:')) {
-      const b64 = codeOrNames.shareCode.slice('NEL-R1:'.length).trim();
-      const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as {
-        ids?: number[];
-        waypointIds?: number[];
-        mode?: RouteSecurityMode;
-        useTheraTurnur?: boolean;
-        useJumpGates?: boolean;
-        pushEveryJump?: boolean;
-      };
-      decodedMeta = {
-        securityMode: parsed.mode,
-        useTheraTurnur: parsed.useTheraTurnur,
-        useJumpGates: parsed.useJumpGates,
-        pushEveryJump: parsed.pushEveryJump
-      };
-      const wpQueue = Array.isArray(parsed.waypointIds) ? [...parsed.waypointIds] : [];
-      let wpIdx = 0;
-      for (const id of Array.isArray(parsed.ids) ? parsed.ids : []) {
-        const isWp = wpQueue.length > 0 && wpQueue[0] === id;
-        if (isWp) {
-          wpQueue.shift();
-          resolvedEntries.push({ id, isWaypoint: true, waypointIndex: wpIdx++ });
-        } else {
-          resolvedEntries.push({ id, isWaypoint: false });
+      try {
+        const b64 = codeOrNames.shareCode.slice('NEL-R1:'.length).trim();
+        const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as {
+          ids?: unknown;
+          waypointIds?: unknown;
+          mode?: RouteSecurityMode;
+          useTheraTurnur?: boolean;
+          useJumpGates?: boolean;
+          pushEveryJump?: boolean;
+        };
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          decodedMeta = {
+            securityMode: parsed.mode,
+            useTheraTurnur: parsed.useTheraTurnur,
+            useJumpGates: parsed.useJumpGates,
+            pushEveryJump: parsed.pushEveryJump
+          };
+          const wpQueue = Array.isArray(parsed.waypointIds)
+            ? parsed.waypointIds.filter((id): id is number => typeof id === 'number' && Number.isFinite(id))
+            : [];
+          let wpIdx = 0;
+          const rawIds = Array.isArray(parsed.ids)
+            ? parsed.ids.filter((id): id is number => typeof id === 'number' && Number.isFinite(id))
+            : [];
+          for (const id of rawIds) {
+            const isWp = wpQueue.length > 0 && wpQueue[0] === id;
+            if (isWp) {
+              wpQueue.shift();
+              resolvedEntries.push({ id, isWaypoint: true, waypointIndex: wpIdx++ });
+            } else {
+              resolvedEntries.push({ id, isWaypoint: false });
+            }
+          }
         }
+      } catch {
+        // ignore malformed share code
       }
     } else if (codeOrNames.entries?.length) {
       for (const entry of codeOrNames.entries) {
@@ -736,7 +747,7 @@ export class NavigationService {
         raw.run(
           `INSERT OR REPLACE INTO jump_gates (from_system_id, to_system_id, bidirectional, label, created_at)
            VALUES (?, ?, ?, ?, ?)`,
-          [fromRow.solar_system_id, toRow.solar_system_id, bi ? 1 : 1, `${parts[0]} > ${parts[1]}`, now]
+          [fromRow.solar_system_id, toRow.solar_system_id, bi ? 1 : 0, `${parts[0]} > ${parts[1]}`, now]
         );
       }
     });

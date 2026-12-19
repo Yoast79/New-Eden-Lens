@@ -527,16 +527,22 @@ export class MailService {
           // ignore malformed cache
         }
       } else {
-        let cachedLists: Array<{ mailing_list_id: number; name: string }> = [];
-        let cachedNotifs: EsiNotification[] = [];
-        if (dbRow && reuseHeavyEndpoints) {
+        let prevHdrs: EsiMailHeader[] = [];
+        let prevLblRes: EsiMailLabelsResponse | null = null;
+        let prevLists: Array<{ mailing_list_id: number; name: string }> = [];
+        let prevNotifs: EsiNotification[] = [];
+        if (dbRow) {
           try {
-            cachedLists = JSON.parse(dbRow.lists_json) as Array<{ mailing_list_id: number; name: string }>;
-            cachedNotifs = JSON.parse(dbRow.notifications_json) as EsiNotification[];
+            prevHdrs = JSON.parse(dbRow.headers_json) as EsiMailHeader[];
+            prevLblRes = JSON.parse(dbRow.labels_json) as EsiMailLabelsResponse | null;
+            prevLists = JSON.parse(dbRow.lists_json) as Array<{ mailing_list_id: number; name: string }>;
+            prevNotifs = JSON.parse(dbRow.notifications_json) as EsiNotification[];
           } catch {
             // ignore
           }
         }
+        const cachedLists = reuseHeavyEndpoints ? prevLists : [];
+        const cachedNotifs = reuseHeavyEndpoints ? prevNotifs : [];
 
         const [fHdrs, fLblRes, fLists, fNotifs] = await Promise.all([
           canReadMail
@@ -570,22 +576,25 @@ export class MailService {
             : Promise.resolve(cachedNotifs)
         ]);
 
-        // If ESI failed (e.g. 429) and we have an older SQLite cache, fall back cleanly
-        if (fHdrs === null && fNotifs === null && dbRow) {
-          try {
-            hdrs = JSON.parse(dbRow.headers_json) as EsiMailHeader[];
-            lblRes = JSON.parse(dbRow.labels_json) as EsiMailLabelsResponse | null;
-            lists = JSON.parse(dbRow.lists_json) as Array<{ mailing_list_id: number; name: string }>;
-            notifs = JSON.parse(dbRow.notifications_json) as EsiNotification[];
-          } catch {
-            // ignore
-          }
-        } else {
-          hdrs = Array.isArray(fHdrs) ? fHdrs : [];
-          lblRes = fLblRes;
-          lists = Array.isArray(fLists) ? fLists : [];
-          notifs = Array.isArray(fNotifs) ? fNotifs : [];
+        const hdrsFailed = canReadMail && fHdrs === null;
+        const lblsFailed = canReadMail && fLblRes === null;
+        const listsFailed = canReadMail && !reuseHeavyEndpoints && fLists === null;
+        const notifsFailed = canReadNotifs && !reuseHeavyEndpoints && fNotifs === null;
 
+        hdrs = Array.isArray(fHdrs) ? fHdrs : hdrsFailed && dbRow ? prevHdrs : [];
+        lblRes = fLblRes !== null ? fLblRes : lblsFailed && dbRow ? prevLblRes : null;
+        lists = Array.isArray(fLists) ? fLists : listsFailed && dbRow ? prevLists : [];
+        notifs = Array.isArray(fNotifs) ? fNotifs : notifsFailed && dbRow ? prevNotifs : [];
+
+        const anyLiveSuccess =
+          (canReadMail &&
+            (Array.isArray(fHdrs) ||
+              fLblRes !== null ||
+              (!reuseHeavyEndpoints && Array.isArray(fLists)))) ||
+          (canReadNotifs && !reuseHeavyEndpoints && Array.isArray(fNotifs));
+
+        if (anyLiveSuccess || !dbRow) {
+          const nextSyncedAt = hdrsFailed && dbRow ? dbRow.synced_at : Date.now();
           this.db.run(
             `INSERT INTO mail_sync_cache (
                character_id, headers_json, labels_json, lists_json, notifications_json, unread_count, synced_at
@@ -604,7 +613,7 @@ export class MailService {
               JSON.stringify(lists),
               JSON.stringify(notifs),
               lblRes?.total_unread_count ?? 0,
-              Date.now()
+              nextSyncedAt
             ]
           );
         }

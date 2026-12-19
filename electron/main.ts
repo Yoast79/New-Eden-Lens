@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { execFile } from 'child_process';
 import { BrowserWindow, Menu, Tray, app, nativeImage, protocol, screen, shell } from 'electron';
 import { electronApp, is, optimizer } from '@electron-toolkit/utils';
 import { isAllowedAppNavigationUrl, sanitizeExternalUrl } from '@shared/utils/urlValidation';
@@ -37,6 +36,7 @@ import { CalendarService } from './services/calendar-service';
 import { StandingsService } from './services/standings-service';
 import { WormholeService } from './services/wormhole-service';
 import { errorLogger } from './services/error-logger';
+import { WinForegroundMonitor, isEveOrSelfWindowTitle } from './utils/winForegroundMonitor';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -60,6 +60,7 @@ let popoutAlwaysOnTop = true;
 let popoutAttachToEve = true;
 let popoutMonitorTimer: NodeJS.Timeout | null = null;
 let lastPopoutOnTopApplied: boolean | null = null;
+const popoutForegroundMonitor = new WinForegroundMonitor();
 let tray: Tray | null = null;
 let isQuitting = false;
 let database: LocalDatabase | null = null;
@@ -254,11 +255,20 @@ function createWindow(appRepo: AppRepository): void {
     splashWindow.webContents.on('will-attach-webview', (event) => {
       event.preventDefault();
     });
-    const splashFileUrl = `file:///${splashPath.replace(/\\/g, '/')}`;
+    const splashFileUrl = pathToFileURL(splashPath).href;
     const html = `<!doctype html><html><body style="margin:0;padding:0;background:#0B0E14;overflow:hidden;"><img src="${splashFileUrl}" style="width:100vw;height:100vh;object-fit:cover;display:block;" /></body></html>`;
-    const tmpSplashHtml = path.join(app.getPath('temp'), 'nel-splash.html');
-    fs.writeFileSync(tmpSplashHtml, html, 'utf8');
-    void splashWindow.loadFile(tmpSplashHtml);
+    const userDataDir = app.getPath('userData');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    const splashHtmlPath = path.join(userDataDir, `nel-splash-${process.pid}.html`);
+    fs.writeFileSync(splashHtmlPath, html, 'utf8');
+    splashWindow.on('closed', () => {
+      try {
+        if (fs.existsSync(splashHtmlPath)) fs.unlinkSync(splashHtmlPath);
+      } catch {
+        // ignore cleanup errors
+      }
+    });
+    void splashWindow.loadFile(splashHtmlPath);
   }
 
   mainWindow = new BrowserWindow({
@@ -286,21 +296,40 @@ function createWindow(appRepo: AppRepository): void {
   if (splashWindow) {
     let minTimeElapsed = false;
     let mainReady = false;
+    let splashFinished = false;
+    let minTimer: NodeJS.Timeout | null = null;
+    let maxTimer: NodeJS.Timeout | null = null;
+    const clearSplashTimers = () => {
+      if (minTimer) {
+        clearTimeout(minTimer);
+        minTimer = null;
+      }
+      if (maxTimer) {
+        clearTimeout(maxTimer);
+        maxTimer = null;
+      }
+    };
     const finishSplash = () => {
-      if (!minTimeElapsed || !mainReady) return;
+      if (splashFinished || !minTimeElapsed || !mainReady) return;
+      splashFinished = true;
+      clearSplashTimers();
       if (splashWindow && !splashWindow.isDestroyed()) {
         splashWindow.close();
         splashWindow = null;
       }
       if (mainWindow && !mainWindow.isDestroyed()) {
-        if (bounds.maximized && !settings.fullScreen) {
+        const currentSettings = appRepo.getSettings();
+        if (bounds.maximized && !currentSettings.fullScreen) {
           mainWindow.maximize();
         }
         mainWindow.show();
         mainWindow.focus();
+        if (currentSettings.fullScreen) {
+          mainWindow.setFullScreen(true);
+        }
       }
     };
-    setTimeout(() => {
+    minTimer = setTimeout(() => {
       minTimeElapsed = true;
       finishSplash();
     }, 2000);
@@ -308,13 +337,21 @@ function createWindow(appRepo: AppRepository): void {
       mainReady = true;
       finishSplash();
     });
-    setTimeout(() => {
+    mainWindow.once('closed', clearSplashTimers);
+    maxTimer = setTimeout(() => {
       mainReady = true;
       minTimeElapsed = true;
       finishSplash();
     }, 12000);
-  } else if (bounds.maximized && !settings.fullScreen) {
-    mainWindow.maximize();
+  } else {
+    if (bounds.maximized && !settings.fullScreen) {
+      mainWindow.maximize();
+    }
+    mainWindow.once('ready-to-show', () => {
+      if (mainWindow && !mainWindow.isDestroyed() && appRepo.getSettings().fullScreen) {
+        mainWindow.setFullScreen(true);
+      }
+    });
   }
 
   let boundsTimer: NodeJS.Timeout | null = null;
@@ -361,13 +398,6 @@ function createWindow(appRepo: AppRepository): void {
     mainWindow = null;
   });
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow?.show();
-    if (appRepo.getSettings().fullScreen) {
-      mainWindow?.setFullScreen(true);
-    }
-  });
-
   attachWindowNavigationGuards(mainWindow);
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
@@ -380,6 +410,7 @@ function createWindow(appRepo: AppRepository): void {
 function checkForegroundForPopout(): void {
   if (!popoutWindow || popoutWindow.isDestroyed()) return;
   if (!popoutAlwaysOnTop) {
+    popoutForegroundMonitor.stop();
     if (lastPopoutOnTopApplied !== false) {
       popoutWindow.setAlwaysOnTop(false);
       lastPopoutOnTopApplied = false;
@@ -387,6 +418,7 @@ function checkForegroundForPopout(): void {
     return;
   }
   if (!popoutAttachToEve) {
+    popoutForegroundMonitor.stop();
     if (lastPopoutOnTopApplied !== true) {
       popoutWindow.setAlwaysOnTop(true, 'screen-saver');
       lastPopoutOnTopApplied = true;
@@ -395,19 +427,9 @@ function checkForegroundForPopout(): void {
   }
   if (process.platform !== 'win32') return;
 
-  const psScript =
-    "$sig = '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);'; " +
-    "$t = Add-Type -MemberDefinition $sig -Name WinApiFg -Namespace Nel -PassThru; " +
-    "$h = $t::GetForegroundWindow(); $sb = New-Object System.Text.StringBuilder 256; [void]$t::GetWindowText($h, $sb, 256); $sb.ToString()";
-
-  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], { timeout: 650 }, (err, stdout) => {
-    if (err || !popoutWindow || popoutWindow.isDestroyed() || !popoutAlwaysOnTop || !popoutAttachToEve) return;
-    const title = stdout.trim();
-    const isEveOrSelf =
-      /^EVE\s*-/i.test(title) ||
-      /^EVE Online/i.test(title) ||
-      /New Eden Lens/i.test(title);
-    if (isEveOrSelf) {
+  popoutForegroundMonitor.poll((title) => {
+    if (!popoutWindow || popoutWindow.isDestroyed() || !popoutAlwaysOnTop || !popoutAttachToEve) return;
+    if (isEveOrSelfWindowTitle(title)) {
       if (lastPopoutOnTopApplied !== true) {
         popoutWindow.setAlwaysOnTop(true, 'screen-saver');
         popoutWindow.moveTop();
@@ -506,6 +528,7 @@ export function openPopoutWindow(appRepo: AppRepository): void {
       clearInterval(popoutMonitorTimer);
       popoutMonitorTimer = null;
     }
+    popoutForegroundMonitor.stop();
     lastPopoutOnTopApplied = null;
     popoutWindow = null;
   });
@@ -549,7 +572,7 @@ app.whenReady().then(async () => {
   const skillPlannerService = new SkillPlannerService(database, characterRepo, esiClient);
   const navigationService = new NavigationService(database, esiClient);
   const intelService = new IntelService(database, esiClient);
-  killboardService = new KillboardService(database);
+  killboardService = new KillboardService(database, esiClient);
   const fittingService = new FittingService(database, characterRepo, esiClient);
   const analyticsService = new AnalyticsService(database, characterRepo, esiClient, skillPlannerService);
   const wormholeService = new WormholeService(database, characterRepo, esiClient);
@@ -624,6 +647,7 @@ app.on('before-quit', () => {
     clearInterval(popoutMonitorTimer);
     popoutMonitorTimer = null;
   }
+  popoutForegroundMonitor.stop();
   tray?.destroy();
   tray = null;
   killboardService?.stop();

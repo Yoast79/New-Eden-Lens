@@ -397,12 +397,29 @@ export class AnalyticsService {
 
     // Fallback to local killmails if zKillboard was unreachable
     if (zkbCount === 0 && targetIds.length > 0) {
+      const targetIdSet = new Set(targetIds);
       totalLosses =
         this.db.get<{ cnt: number }>(
           `SELECT COUNT(*) AS cnt FROM killmails WHERE victim_character_id IN (${targetIds.map(() => '?').join(',')})`,
           targetIds
         )?.cnt ?? 0;
-      totalKills = this.db.get<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM killmails')?.cnt ?? 0;
+      const localKms = this.db.all<{ raw_json: string }>('SELECT raw_json FROM killmails');
+      let matchedKills = 0;
+      for (const row of localKms) {
+        try {
+          const parsed = JSON.parse(row.raw_json) as {
+            killmail?: { attackers?: Array<{ character_id?: number }> };
+            attackers?: Array<{ character_id?: number }>;
+          };
+          const attackers = parsed.killmail?.attackers ?? parsed.attackers ?? [];
+          if (attackers.some((a) => typeof a.character_id === 'number' && targetIdSet.has(a.character_id))) {
+            matchedKills += 1;
+          }
+        } catch {
+          // ignore malformed raw_json
+        }
+      }
+      totalKills = matchedKills;
     }
 
     let topDangerousShipName: string | null = null;
@@ -890,7 +907,7 @@ export class AnalyticsService {
   }
 
   private async syncCharacterFinanceAndClones(characterId: number): Promise<void> {
-    const [wallet, journal, assets, clones] = await Promise.all([
+    const [wallet, journal, assets, clones, activeShip, activeLoc] = await Promise.all([
       this.esiClient.request<number>(`/characters/${characterId}/wallet`, { characterId }).catch(() => null),
       this.esiClient
         .request<
@@ -928,6 +945,18 @@ export class AnalyticsService {
             implants: number[];
           }>;
         }>(`/characters/${characterId}/clones`, { characterId })
+        .catch(() => null),
+      this.esiClient
+        .request<{ ship_item_id: number; ship_name: string; ship_type_id: number }>(
+          `/characters/${characterId}/ship`,
+          { characterId }
+        )
+        .catch(() => null),
+      this.esiClient
+        .request<{ solar_system_id: number; station_id?: number; structure_id?: number }>(
+          `/characters/${characterId}/location`,
+          { characterId }
+        )
         .catch(() => null)
     ]);
 
@@ -964,6 +993,31 @@ export class AnalyticsService {
     }
 
     if (assets) {
+      const mergedAssets = [...assets];
+      if (
+        activeShip?.ship_item_id &&
+        !mergedAssets.some((a) => a.item_id === activeShip.ship_item_id)
+      ) {
+        const locId =
+          activeLoc?.station_id ?? activeLoc?.structure_id ?? activeLoc?.solar_system_id ?? 0;
+        const locType = activeLoc?.station_id
+          ? 'station'
+          : activeLoc?.structure_id
+            ? 'other'
+            : 'solar_system';
+        if (locId > 0) {
+          mergedAssets.push({
+            item_id: activeShip.ship_item_id,
+            type_id: activeShip.ship_type_id,
+            location_id: locId,
+            location_type: locType,
+            location_flag: activeLoc?.station_id || activeLoc?.structure_id ? 'Hangar' : 'InSpace',
+            quantity: 1,
+            is_singleton: true
+          });
+        }
+      }
+
       this.db.transaction((raw) => {
         raw.run('DELETE FROM character_assets WHERE character_id = ?', [characterId]);
         const stmt = raw.prepare(
@@ -972,7 +1026,7 @@ export class AnalyticsService {
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
         try {
-          for (const a of assets) {
+          for (const a of mergedAssets) {
             stmt.run([
               characterId,
               a.item_id,
@@ -984,6 +1038,12 @@ export class AnalyticsService {
               a.is_singleton ? 1 : 0,
               now
             ]);
+          }
+          if (activeShip?.ship_item_id && activeShip.ship_name) {
+            raw.run(
+              'INSERT OR REPLACE INTO character_asset_names (character_id, item_id, name) VALUES (?, ?, ?)',
+              [characterId, activeShip.ship_item_id, activeShip.ship_name]
+            );
           }
         } finally {
           stmt.free();

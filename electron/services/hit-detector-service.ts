@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import { spawn, type ChildProcess } from 'child_process';
 import { BrowserWindow } from 'electron';
 import {
   isReadableDirectory,
@@ -38,9 +38,22 @@ export class HitDetectorService {
   }
 
   start(dir?: string): { running: boolean } {
+    const prevDir = this.resolveDir();
     this.customDir = dir?.trim() || null;
-    if (this.running) return { running: true };
+    const nextDir = this.resolveDir();
+
+    if (this.running) {
+      if (nextDir !== prevDir) {
+        this.fileOffsets.clear();
+        this.fileListeners.clear();
+        this.primeOffsets();
+      }
+      return { running: true };
+    }
+
     this.running = true;
+    this.fileOffsets.clear();
+    this.fileListeners.clear();
     this.primeOffsets();
     this.timer = setInterval(() => this.pollLogs(), 750);
     return { running: true };
@@ -52,6 +65,7 @@ export class HitDetectorService {
       clearInterval(this.timer);
       this.timer = null;
     }
+    this.stopFocusProc();
     return { running: false };
   }
 
@@ -77,7 +91,9 @@ export class HitDetectorService {
     if (!isReadableDirectory(dir)) return;
 
     const now = Date.now();
-    for (const file of listRegularTxtFiles(dir)) {
+    const files = listRegularTxtFiles(dir);
+    const presentFiles = new Set(files.map((f) => f.full));
+    for (const file of files) {
       const full = file.full;
       if (now - file.mtimeMs > 12 * 60 * 60 * 1000) continue;
 
@@ -133,12 +149,44 @@ export class HitDetectorService {
         }
       }
     }
+
+    for (const key of this.fileOffsets.keys()) {
+      if (!presentFiles.has(key)) this.fileOffsets.delete(key);
+    }
+    for (const key of this.fileListeners.keys()) {
+      if (!presentFiles.has(key)) this.fileListeners.delete(key);
+    }
   }
 
-  private focusProc: ChildProcessWithoutNullStreams | null = null;
+  private focusProc: ChildProcess | null = null;
 
-  private ensureFocusProc(): ChildProcessWithoutNullStreams {
-    if (this.focusProc && !this.focusProc.killed) return this.focusProc;
+  private stopFocusProc(): void {
+    const proc = this.focusProc;
+    this.focusProc = null;
+    if (!proc) return;
+    try {
+      proc.stdin?.end();
+    } catch {
+      // ignore
+    }
+    try {
+      if (!proc.killed) proc.kill();
+    } catch {
+      // ignore
+    }
+  }
+
+  private ensureFocusProc(): ChildProcess | null {
+    if (
+      this.focusProc &&
+      !this.focusProc.killed &&
+      this.focusProc.exitCode === null &&
+      this.focusProc.stdin &&
+      !this.focusProc.stdin.destroyed
+    ) {
+      return this.focusProc;
+    }
+    this.stopFocusProc();
     const initScript = `
 Add-Type @"
 using System;
@@ -178,7 +226,14 @@ while ($true) {
 }
 `;
     const proc = spawn('powershell.exe', ['-NoProfile', '-NoLogo', '-NonInteractive', '-Command', initScript], {
-      windowsHide: true
+      windowsHide: true,
+      stdio: ['pipe', 'ignore', 'ignore']
+    });
+    proc.on('error', () => {
+      if (this.focusProc === proc) this.focusProc = null;
+    });
+    proc.stdin?.on('error', () => {
+      if (this.focusProc === proc) this.stopFocusProc();
     });
     proc.on('exit', () => {
       if (this.focusProc === proc) this.focusProc = null;
@@ -188,11 +243,20 @@ while ($true) {
   }
 
   focusEveClient(characterName: string): Promise<boolean> {
-    if (process.platform !== 'win32' || !characterName.trim()) {
+    const cleanName = characterName.replace(/[\r\n]+/g, ' ').trim();
+    if (process.platform !== 'win32' || !cleanName) {
       return Promise.resolve(false);
     }
     const proc = this.ensureFocusProc();
-    proc.stdin.write(`${characterName.trim()}\n`);
-    return Promise.resolve(true);
+    if (!proc || !proc.stdin || proc.stdin.destroyed) {
+      return Promise.resolve(false);
+    }
+    try {
+      proc.stdin.write(`${cleanName}\n`);
+      return Promise.resolve(true);
+    } catch {
+      this.stopFocusProc();
+      return Promise.resolve(false);
+    }
   }
 }
