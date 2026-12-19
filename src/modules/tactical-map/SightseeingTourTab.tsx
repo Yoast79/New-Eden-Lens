@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import { Flag, Navigation, Search, User } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Flag, Navigation, Search } from 'lucide-react';
 import rawTourText from '../../../resources/New_Eden_Sightseeing_Tour.txt?raw';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import {
@@ -63,8 +63,6 @@ function getWarpHint(p: TourPoi): string {
 
 export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: number | null }) {
   const { characters } = useAccounts();
-  const pilotSelectId = useId();
-  const [targetCharId, setTargetCharId] = useState<number | null>(activeCharacterId);
   const allPois = useMemo(() => parseTour(rawTourText), []);
   const categories = useMemo(
     () => ['All', ...Array.from(new Set(allPois.map((p) => p.category)))],
@@ -76,11 +74,7 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [orderedPois, setOrderedPois] = useState<TourPoi[]>(allPois);
 
-  useEffect(() => {
-    setTargetCharId(activeCharacterId);
-  }, [activeCharacterId]);
-
-  const effectiveCharId = resolveTargetPilotId(targetCharId, activeCharacterId, characters);
+  const effectiveCharId = resolveTargetPilotId(null, activeCharacterId, characters);
   const effectivePilotName = getPilotName(effectiveCharId, characters);
 
   // Pre-sort POIs in shortest nearest-neighbor tour order starting from Jita
@@ -186,30 +180,7 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
           <span className="text-[11px] text-eve-muted">{filtered.length} spots</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {characters.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              <label
-                htmlFor={pilotSelectId}
-                className="inline-flex items-center gap-1 text-[11px] text-eve-muted"
-              >
-                <User className="h-3 w-3 text-eve-accent" aria-hidden="true" />
-                <span>Pilot</span>
-              </label>
-              <select
-                id={pilotSelectId}
-                value={effectiveCharId ?? ''}
-                onChange={(e) => setTargetCharId(e.target.value ? Number(e.target.value) : null)}
-                className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus-visible:ring-1 focus-visible:ring-eve-accent"
-              >
-                {characters.map((c) => (
-                  <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
-                    {c.characterName}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+        <div className="flex items-center gap-2">
           {statusMsg && (
             <span role="status" aria-live="polite" className="text-[11px] text-eve-accent">
               {statusMsg}
