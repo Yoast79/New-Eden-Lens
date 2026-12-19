@@ -5,6 +5,11 @@ import { BrowserWindow, Notification } from 'electron';
 import type { AlertSoundId, IntelTrackerAlertEvent, IntelTrackerSetupDto } from '@shared/types/modules-data';
 import type { LocalDatabase } from '../db/connection';
 import type { AppRepository } from '../db/repositories/appRepo';
+import {
+  isReadableDirectory,
+  listRegularTxtFiles,
+  readFileChunkCapped
+} from '../utils/safeLogFs';
 
 function extractChannelName(filename: string): string {
   return filename.replace(/_\d{8}_\d{6}(?:_\d+)?\.txt$/i, '').replace(/_\d+_\d+\.txt$/i, '').replace(/\.txt$/i, '');
@@ -40,9 +45,9 @@ export class IntelTrackerService {
 
   getDefaultLogDir(): string {
     const custom = this.appRepo.getSettings().intelTrackerLogDir;
-    if (custom && fs.existsSync(custom)) {
+    if (custom && isReadableDirectory(custom)) {
       const chatlogsSub = path.join(custom, 'Chatlogs');
-      if (fs.existsSync(chatlogsSub) && fs.statSync(chatlogsSub).isDirectory()) {
+      if (isReadableDirectory(chatlogsSub)) {
         return chatlogsSub;
       }
       return custom;
@@ -86,19 +91,12 @@ export class IntelTrackerService {
 
   listAvailableChannels(): string[] {
     const dir = this.getDefaultLogDir();
-    if (!fs.existsSync(dir)) return [];
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.txt'));
     const latestByChannel = new Map<string, number>();
-    for (const file of files) {
-      const ch = extractChannelName(file);
+    for (const file of listRegularTxtFiles(dir)) {
+      const ch = extractChannelName(file.name);
       if (!ch || ch.toLowerCase().startsWith('private chat')) continue;
-      try {
-        const stat = fs.statSync(path.join(dir, file));
-        const prev = latestByChannel.get(ch) ?? 0;
-        if (stat.mtimeMs > prev) latestByChannel.set(ch, stat.mtimeMs);
-      } catch {
-        // ignore
-      }
+      const prev = latestByChannel.get(ch) ?? 0;
+      if (file.mtimeMs > prev) latestByChannel.set(ch, file.mtimeMs);
     }
     return Array.from(latestByChannel.entries())
       .sort((a, b) => b[1] - a[1])
@@ -143,11 +141,11 @@ export class IntelTrackerService {
 
   getGamelogsDir(): string {
     const custom = this.appRepo.getSettings().intelTrackerLogDir;
-    if (custom && fs.existsSync(custom)) {
+    if (custom && isReadableDirectory(custom)) {
       const gameSub = path.join(custom, 'Gamelogs');
-      if (fs.existsSync(gameSub) && fs.statSync(gameSub).isDirectory()) return gameSub;
+      if (isReadableDirectory(gameSub)) return gameSub;
       const sibling = path.join(path.dirname(custom), 'Gamelogs');
-      if (fs.existsSync(sibling) && fs.statSync(sibling).isDirectory()) return sibling;
+      if (isReadableDirectory(sibling)) return sibling;
     }
     return path.join(os.homedir(), 'Documents', 'EVE', 'logs', 'Gamelogs');
   }
@@ -155,76 +153,48 @@ export class IntelTrackerService {
   private primeFileOffsets(): void {
     const dirs = [this.getDefaultLogDir(), this.getGamelogsDir()];
     for (const dir of dirs) {
-      if (!fs.existsSync(dir)) continue;
-      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.txt'));
-      for (const file of files) {
-        const full = path.join(dir, file);
-        try {
-          const stat = fs.statSync(full);
-          this.fileOffsets.set(full, stat.size);
-        } catch {
-          // ignore
-        }
+      for (const file of listRegularTxtFiles(dir)) {
+        this.fileOffsets.set(file.full, file.size);
       }
     }
   }
 
   private pollLogs(): void {
     const dir = this.getDefaultLogDir();
-    if (!fs.existsSync(dir)) return;
+    if (!isReadableDirectory(dir)) {
+      this.pollGamelogs();
+      return;
+    }
 
     const now = Date.now();
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.txt'));
-    for (const file of files) {
-      const full = path.join(dir, file);
-      let stat: fs.Stats;
-      try {
-        stat = fs.statSync(full);
-      } catch {
-        continue;
-      }
+    for (const file of listRegularTxtFiles(dir)) {
+      const full = file.full;
       // Only watch logs modified within the last 12 hours
-      if (now - stat.mtimeMs > 12 * 60 * 60 * 1000) continue;
+      if (now - file.mtimeMs > 12 * 60 * 60 * 1000) continue;
 
-      const channelName = extractChannelName(file);
+      const channelName = extractChannelName(file.name);
       const hasEnabledSetups = this.setups.some((s) => s.enabled);
       if (!hasEnabledSetups && this.selectedChannels.size > 0 && !this.selectedChannels.has(channelName)) {
-        this.fileOffsets.set(full, stat.size);
+        this.fileOffsets.set(full, file.size);
         continue;
       }
 
-      try {
-        const fd = fs.openSync(full, 'r');
-        try {
-          const liveSize = fs.fstatSync(fd).size;
-          const prevOffset = this.fileOffsets.get(full) ?? 0;
-          if (liveSize <= prevOffset) {
-            if (liveSize < prevOffset) this.fileOffsets.set(full, liveSize);
-            continue;
-          }
-          const len = liveSize - prevOffset;
-          const buf = Buffer.alloc(len);
-          fs.readSync(fd, buf, 0, len, prevOffset);
-          this.fileOffsets.set(full, liveSize);
+      const prevOffset = this.fileOffsets.get(full) ?? 0;
+      const chunkRes = readFileChunkCapped(full, prevOffset, 'utf16le');
+      if (!chunkRes) continue;
+      this.fileOffsets.set(full, chunkRes.nextOffset);
+      if (!chunkRes.text) continue;
 
-          // EVE chat logs are UTF-16LE
-          const chunk = buf.toString('utf16le');
-          for (const rawLine of chunk.split(/\r?\n/)) {
-            if (channelName === 'Local') {
-              const localMatch = /Channel changed to Local\s*:\s*(.+)$/i.exec(rawLine);
-              if (localMatch && localMatch[1]) {
-                this.fileLocalSystem.set(full, localMatch[1].trim());
-              }
-            }
-            const localSys = channelName === 'Local' ? this.fileLocalSystem.get(full) : undefined;
-            const effectiveChannel = localSys ? `${localSys} Local` : channelName;
-            this.processChatLine(effectiveChannel, rawLine);
+      for (const rawLine of chunkRes.text.split(/\r?\n/)) {
+        if (channelName === 'Local') {
+          const localMatch = /Channel changed to Local\s*:\s*(.+)$/i.exec(rawLine);
+          if (localMatch && localMatch[1]) {
+            this.fileLocalSystem.set(full, localMatch[1].trim());
           }
-        } finally {
-          fs.closeSync(fd);
         }
-      } catch {
-        // ignore locked files
+        const localSys = channelName === 'Local' ? this.fileLocalSystem.get(full) : undefined;
+        const effectiveChannel = localSys ? `${localSys} Local` : channelName;
+        this.processChatLine(effectiveChannel, rawLine);
       }
     }
     this.pollGamelogs();
@@ -232,100 +202,77 @@ export class IntelTrackerService {
 
   private pollGamelogs(): void {
     const dir = this.getGamelogsDir();
-    if (!fs.existsSync(dir)) return;
+    if (!isReadableDirectory(dir)) return;
 
     const now = Date.now();
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.txt'));
-    for (const file of files) {
-      const full = path.join(dir, file);
-      let stat: fs.Stats;
-      try {
-        stat = fs.statSync(full);
-      } catch {
-        continue;
-      }
-      if (now - stat.mtimeMs > 12 * 60 * 60 * 1000) continue;
+    for (const file of listRegularTxtFiles(dir)) {
+      const full = file.full;
+      if (now - file.mtimeMs > 12 * 60 * 60 * 1000) continue;
 
       if (!this.fileListener.has(full)) {
         try {
-          const headBuf = Buffer.alloc(Math.min(1024, stat.size));
+          const headBuf = Buffer.alloc(Math.min(1024, file.size));
           const fdHead = fs.openSync(full, 'r');
           try {
-            fs.readSync(fdHead, headBuf, 0, headBuf.length, 0);
+            const read = fs.readSync(fdHead, headBuf, 0, headBuf.length, 0);
+            const mListener = /Listener:\s*(.+)/i.exec(headBuf.subarray(0, read).toString('utf8'));
+            this.fileListener.set(full, mListener?.[1]?.trim() || 'Pilot');
           } finally {
             fs.closeSync(fdHead);
           }
-          const mListener = /Listener:\s*(.+)/i.exec(headBuf.toString('utf8'));
-          this.fileListener.set(full, mListener?.[1]?.trim() || 'Pilot');
         } catch {
           this.fileListener.set(full, 'Pilot');
         }
       }
 
       const prevOffset = this.fileOffsets.get(full) ?? 0;
-      const liveSize = stat.size;
-      if (liveSize <= prevOffset) {
-        if (liveSize < prevOffset) this.fileOffsets.set(full, liveSize);
-        continue;
-      }
+      const chunkRes = readFileChunkCapped(full, prevOffset, 'utf8');
+      if (!chunkRes) continue;
+      this.fileOffsets.set(full, chunkRes.nextOffset);
+      if (!chunkRes.text) continue;
 
-      try {
-        const fd = fs.openSync(full, 'r');
-        try {
-          const len = liveSize - prevOffset;
-          const buf = Buffer.alloc(len);
-          fs.readSync(fd, buf, 0, len, prevOffset);
-          this.fileOffsets.set(full, liveSize);
+      const listener = this.fileListener.get(full) ?? 'Pilot';
+      for (const rawLine of chunkRes.text.split(/\r?\n/)) {
+        const convoMatch =
+          /\[\s*[\d.\s:]+\s*\]\s*\([^)]*\)\s*(?:<a\s+href=[^>]+>)?([^<]+?)(?:<\/a>)?\s+is inviting you to a conversation\./i.exec(
+            rawLine.trim()
+          );
+        if (!convoMatch) continue;
+        const inviter = convoMatch[1].trim();
+        const dedupKey = `convo|${inviter.toLowerCase()}|${listener.toLowerCase()}`;
+        const prevSeen = this.recentLineDedup.get(dedupKey);
+        if (prevSeen && now - prevSeen < 5000) continue;
+        this.recentLineDedup.set(dedupKey, now);
 
-          const listener = this.fileListener.get(full) ?? 'Pilot';
-          const chunk = buf.toString('utf8');
-          for (const rawLine of chunk.split(/\r?\n/)) {
-            const convoMatch =
-              /\[\s*[\d.\s:]+\s*\]\s*\([^)]*\)\s*(?:<a\s+href=[^>]+>)?([^<]+?)(?:<\/a>)?\s+is inviting you to a conversation\./i.exec(
-                rawLine.trim()
-              );
-            if (!convoMatch) continue;
-            const inviter = convoMatch[1].trim();
-            const dedupKey = `convo|${inviter.toLowerCase()}|${listener.toLowerCase()}`;
-            const prevSeen = this.recentLineDedup.get(dedupKey);
-            if (prevSeen && now - prevSeen < 5000) continue;
-            this.recentLineDedup.set(dedupKey, now);
-
-            const msg = `${inviter} is inviting ${listener} to a conversation.`;
-            const event: IntelTrackerAlertEvent = {
-              id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
-              timestamp: now,
-              channel: 'Convo Invite',
-              sender: inviter,
-              message: msg,
-              systemName: null,
-              solarSystemId: null,
-              jumpsAway: null,
-              detectedSystems: [],
-              matchedWatches: ['Conversation Invite'],
-              matchedSetupIds: [],
-              matchedSetupNames: [],
-              soundId: 'chime',
-              nameCalled: true,
-              inRange: true,
-              showInOverlay: true
-            };
-            this.recentEvents = [event, ...this.recentEvents].slice(0, 150);
-            for (const win of BrowserWindow.getAllWindows()) {
-              if (!win.isDestroyed()) win.webContents.send('intelTracker:event', event);
-            }
-            if (this.notifyEnabled && Notification.isSupported()) {
-              new Notification({
-                title: `Conversation Invite (${listener})`,
-                body: msg
-              }).show();
-            }
-          }
-        } finally {
-          fs.closeSync(fd);
+        const msg = `${inviter} is inviting ${listener} to a conversation.`;
+        const event: IntelTrackerAlertEvent = {
+          id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+          timestamp: now,
+          channel: 'Convo Invite',
+          sender: inviter,
+          message: msg,
+          systemName: null,
+          solarSystemId: null,
+          jumpsAway: null,
+          detectedSystems: [],
+          matchedWatches: ['Conversation Invite'],
+          matchedSetupIds: [],
+          matchedSetupNames: [],
+          soundId: 'chime',
+          nameCalled: true,
+          inRange: true,
+          showInOverlay: true
+        };
+        this.recentEvents = [event, ...this.recentEvents].slice(0, 150);
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send('intelTracker:event', event);
         }
-      } catch {
-        // ignore locked files
+        if (this.notifyEnabled && Notification.isSupported()) {
+          new Notification({
+            title: `Conversation Invite (${listener})`,
+            body: msg
+          }).show();
+        }
       }
     }
   }
