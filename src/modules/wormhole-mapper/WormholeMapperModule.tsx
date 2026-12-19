@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LocateFixed, RefreshCw, Trash2 } from 'lucide-react';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import {
   clearWhChain,
   getWhClassLabel,
@@ -216,35 +217,10 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
     <div className="flex h-full min-h-0 flex-col gap-3 p-3">
       {/* Toolbar */}
       <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="font-semibold uppercase tracking-wider text-eve-accent">
             Wormhole Mapper
           </span>
-          <select
-            value={trackedCharId === null ? '' : String(trackedCharId)}
-            onChange={(e) => {
-              lastSysRef.current = null;
-              setTrackedCharId(e.target.value ? Number(e.target.value) : null);
-            }}
-            className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text outline-none focus:border-eve-accent"
-            title="Character to track in Wormhole Mapper"
-          >
-            {characters.length === 0 ? (
-              <option value="">No Characters</option>
-            ) : (
-              characters.map((c) => (
-                <option key={c.characterId} value={String(c.characterId)}>
-                  {c.characterName}
-                </option>
-              ))
-            )}
-          </select>
-          <span className="text-eve-muted">
-            {Object.keys(chain.nodes).length} systems in chain
-          </span>
-          {statusMsg && <span className="text-[11px] text-eve-accent">{statusMsg}</span>}
-        </div>
-        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => void pollLocation()}
@@ -276,6 +252,22 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
             <Trash2 className="h-3 w-3" />
             Clear Chain
           </button>
+        </div>
+        <div className="flex items-center gap-3 text-xs">
+          <span className="text-eve-muted">
+            {Object.keys(chain.nodes).length} systems in chain
+          </span>
+          {statusMsg && <span className="text-[11px] text-eve-accent">{statusMsg}</span>}
+          <PilotSelector
+            characters={characters}
+            value={trackedCharId}
+            onChange={(id) => {
+              lastSysRef.current = null;
+              setTrackedCharId(id);
+            }}
+            label="Pilot"
+            emptyText="No Characters"
+          />
         </div>
       </div>
 

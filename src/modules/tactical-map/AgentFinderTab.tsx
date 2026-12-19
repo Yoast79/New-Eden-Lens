@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpDown, Compass, Crosshair, MapPin, Navigation, RotateCcw, Search, UserCheck } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import {
   formatAutopilotStatus,
@@ -391,8 +392,9 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
     }
   };
 
+  const [targetCharId, setTargetCharId] = useState<number | null>(null);
   const destTargetCharId = resolveTargetPilotId(
-    jumpsCharId === 'NONE' ? null : jumpsCharId,
+    targetCharId,
     activeCharacterId,
     characters
   );
@@ -532,24 +534,6 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
           </select>
         )}
 
-        <label className="inline-flex items-center gap-1.5 text-[11px] text-eve-muted">
-          <span>Show jumps from:</span>
-          <select
-            value={jumpsCharId === 'NONE' ? 'NONE' : String(jumpsCharId)}
-            onChange={(e) => {
-              const val = e.target.value === 'NONE' ? 'NONE' : Number(e.target.value);
-              setJumpsCharId(val);
-              if (val === 'NONE') setSortByDistance(false);
-            }}
-            className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
-          >
-            <option value="NONE">None</option>
-            {characters.map((c) => (
-              <option key={c.characterId} value={c.characterId}>{c.characterName}</option>
-            ))}
-          </select>
-        </label>
-
         {jumpsCharId !== 'NONE' && (
           <button
             type="button"
@@ -665,11 +649,15 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
                   <h2 className="mt-1 text-base font-bold text-eve-text">{selected.name}</h2>
                 </div>
                 <div className="flex items-center gap-2">
-                  {destTargetPilotName && (
-                    <span className="text-[11px] text-eve-muted">
-                      Pilot: <span className="font-semibold text-eve-text">{destTargetPilotName}</span>
-                    </span>
-                  )}
+                  <PilotSelector
+                    characters={characters}
+                    value={destTargetCharId}
+                    onChange={(id) => {
+                      setTargetCharId(id);
+                      setJumpsCharId(id ?? 'NONE');
+                    }}
+                    label="Send destination to"
+                  />
                   <button
                     type="button"
                     onClick={() => void handleSetDestination(selected)}

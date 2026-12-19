@@ -4,9 +4,11 @@ import type { ModuleProps } from '@shared/types/module';
 import type { AssetItemDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { formatIsk } from '@/core/utils/format';
+import { formatAutopilotStatus, getPilotName, resolveTargetPilotId } from '@/core/utils/targetPilot';
 
 type AssetSortField = 'typeName' | 'characterName' | 'locationName' | 'quantity' | 'totalValue';
 
@@ -14,6 +16,8 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const [assets, setAssets] = useState<AssetItemDto[]>([]);
   const [selectedCharId, setSelectedCharId] = useState<number | null>(null);
+  const [selectedCorpId, setSelectedCorpId] = useState<number | null>(null);
+  const [destCharId, setDestCharId] = useState<number | null>(null);
   const [assetScope, setAssetScope] = useState<'player' | 'corp'>('player');
   const includeCorp = assetScope === 'corp';
   const [search, setSearch] = useState('');
@@ -24,20 +28,59 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const [expandedContainers, setExpandedContainers] = useState<Set<number>>(() => new Set());
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  const destTargetCharId = resolveTargetPilotId(destCharId, activeCharacterId, characters);
+  const destTargetPilotName = getPilotName(destTargetCharId, characters);
+
+  const [corpNames, setCorpNames] = useState<Record<number, string>>({});
+
+  const playerCorps = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const c of characters) {
+      if (c.corporationId && c.corporationId >= 2_000_000) {
+        map.set(c.corporationId, corpNames[c.corporationId] ?? `Loading...`);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([corporationId, corporationName]) => ({ corporationId, corporationName }))
+      .sort((a, b) => a.corporationName.localeCompare(b.corporationName));
+  }, [characters, corpNames]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void window.eveLens.analytics
+      .getAllCorporations()
+      .then((corps) => {
+        if (cancelled || !Array.isArray(corps)) return;
+        const next: Record<number, string> = {};
+        for (const corp of corps) {
+          if (corp.corporationId && corp.name) {
+            next[corp.corporationId] = corp.name;
+          }
+        }
+        setCorpNames(next);
+      })
+      .catch(() => {
+        // ignore if analytics service is unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleSetDestination = async (destId: number, label: string) => {
-    if (activeCharacterId === null) {
-      setStatusMsg('Select a single character in the top bar to set an in-game destination.');
+    if (!destTargetCharId) {
+      setStatusMsg('Select a pilot first to set an in-game destination.');
       return;
     }
     try {
-      await window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, destId, true, false);
-      setStatusMsg(`Autopilot destination set to ${label}.`);
+      await window.eveLens.nav.setAutopilotWaypoint(destTargetCharId, destId, true, false);
+      setStatusMsg(formatAutopilotStatus('destination', label, destTargetPilotName));
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Failed to set destination');
     }
   };
 
-  const targetCharId = selectedCharId;
+  const targetCharId = assetScope === 'corp' ? null : selectedCharId;
 
   const loadAssets = useCallback(async () => {
     const list = await window.eveLens.assets.list(targetCharId, includeCorp);
@@ -66,9 +109,32 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
     }
   };
 
+  const getOwnerLabel = useCallback(
+    (a: AssetItemDto) => {
+      if (!a.isCorp) return a.characterName;
+      const char = characters.find((c) => c.characterId === a.characterId);
+      const fullCorp = char?.corporationId ? corpNames[char.corporationId] : undefined;
+      if (!fullCorp) return a.characterName;
+      const tickerMatch = /\[[^\]]+\]/.exec(a.characterName);
+      return tickerMatch ? `${fullCorp} ${tickerMatch[0]}` : fullCorp;
+    },
+    [characters, corpNames]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const scoped = assets.filter((a) => (assetScope === 'corp' ? Boolean(a.isCorp) : !a.isCorp));
+    const corpCharIds =
+      assetScope === 'corp' && selectedCorpId !== null
+        ? new Set(characters.filter((c) => c.corporationId === selectedCorpId).map((c) => c.characterId))
+        : null;
+    const scoped = assets.filter((a) => {
+      if (assetScope === 'corp') {
+        if (!a.isCorp) return false;
+        if (corpCharIds && !corpCharIds.has(a.characterId)) return false;
+        return true;
+      }
+      return !a.isCorp;
+    });
     const list = q
       ? scoped.filter(
           (a) =>
@@ -192,32 +258,69 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <select
-            value={selectedCharId === null ? 'all' : String(selectedCharId)}
-            onChange={(e) => {
-              const v = e.target.value;
-              setSelectedCharId(v === 'all' ? null : Number(v));
-            }}
-            aria-label="Select character"
-            className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text outline-none focus:border-eve-accent"
-          >
-            <option value="all">All Registered Characters</option>
-            {characters.map((c) => (
-              <option key={c.characterId} value={String(c.characterId)}>
-                {c.characterName}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void handleSync()}
-            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Sync Assets
-          </button>
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="flex items-center gap-2">
+            {assetScope === 'corp' ? (
+              <select
+                value={selectedCorpId === null ? 'all' : String(selectedCorpId)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  const nextCorpId = v === 'all' ? null : Number(v);
+                  setSelectedCorpId(nextCorpId);
+                  const charIdForCorp =
+                    nextCorpId === null
+                      ? null
+                      : characters.find((c) => c.corporationId === nextCorpId)?.characterId ?? null;
+                  setLoading(true);
+                  void window.eveLens.assets
+                    .sync(charIdForCorp, true)
+                    .then((list) => setAssets(list))
+                    .finally(() => setLoading(false));
+                }}
+                aria-label="Select corporation"
+                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text outline-none focus:border-eve-accent"
+              >
+                <option value="all">All Player Corporations</option>
+                {playerCorps.map((corp) => (
+                  <option key={corp.corporationId} value={String(corp.corporationId)}>
+                    {corp.corporationName}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={selectedCharId === null ? 'all' : String(selectedCharId)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setSelectedCharId(v === 'all' ? null : Number(v));
+                }}
+                aria-label="Select character"
+                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text outline-none focus:border-eve-accent"
+              >
+                <option value="all">All Registered Characters</option>
+                {characters.map((c) => (
+                  <option key={c.characterId} value={String(c.characterId)}>
+                    {c.characterName}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void handleSync()}
+              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Sync Assets
+            </button>
+          </div>
+          <PilotSelector
+            characters={characters}
+            value={destTargetCharId}
+            onChange={setDestCharId}
+            label="Send destination to"
+          />
         </div>
       </div>
 
@@ -296,7 +399,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-eve-text">{a.characterName}</td>
+                      <td className="px-3 py-2 text-eve-text">{getOwnerLabel(a)}</td>
                       <td className="px-3 py-2 text-eve-muted">
                         {a.locationName} <span className="text-[10px] text-eve-text/70">[{a.locationFlag}]</span>
                       </td>

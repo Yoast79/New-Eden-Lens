@@ -388,21 +388,23 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
 
         {activeTab !== 'market' && (
           <div className="flex items-center gap-2">
-            <select
-              value={selectedCharId === null ? 'all' : String(selectedCharId)}
-              onChange={(e) => {
-                const v = e.target.value;
-                setSelectedCharId(v === 'all' ? null : Number(v));
-              }}
-              className="border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] font-medium text-eve-text outline-none focus:border-eve-accent"
-            >
-              <option value="all">All Registered Characters</option>
-              {characters.map((c) => (
-                <option key={c.characterId} value={String(c.characterId)}>
-                  {c.characterName}
-                </option>
-              ))}
-            </select>
+            {activeTab !== 'corpWallet' && (
+              <select
+                value={selectedCharId === null ? 'all' : String(selectedCharId)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setSelectedCharId(v === 'all' ? null : Number(v));
+                }}
+                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] font-medium text-eve-text outline-none focus:border-eve-accent"
+              >
+                <option value="all">All Registered Characters</option>
+                {characters.map((c) => (
+                  <option key={c.characterId} value={String(c.characterId)}>
+                    {c.characterName}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               onClick={() => {

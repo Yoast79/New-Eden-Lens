@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Flag, Navigation, Search, User } from 'lucide-react';
 import rawTourText from '../../../resources/New_Eden_Sightseeing_Tour.txt?raw';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import {
   formatAutopilotStatus,
@@ -187,29 +188,12 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {characters.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              <label
-                htmlFor={pilotSelectId}
-                className="inline-flex items-center gap-1 text-[11px] text-eve-muted"
-              >
-                <User className="h-3 w-3 text-eve-accent" aria-hidden="true" />
-                <span>Pilot</span>
-              </label>
-              <select
-                id={pilotSelectId}
-                value={effectiveCharId ?? ''}
-                onChange={(e) => setTargetCharId(e.target.value ? Number(e.target.value) : null)}
-                className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus-visible:ring-1 focus-visible:ring-eve-accent"
-              >
-                {characters.map((c) => (
-                  <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
-                    {c.characterName}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setTargetCharId}
+            label="Send destination to"
+          />
           {statusMsg && (
             <span role="status" aria-live="polite" className="text-[11px] text-eve-accent">
               {statusMsg}

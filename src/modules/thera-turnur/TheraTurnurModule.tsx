@@ -3,6 +3,7 @@ import { Compass, Copy, Loader2, Navigation, RefreshCw, Search, User, X } from '
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type { TheraTurnurConnectionDto } from '@shared/types/modules-data';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
@@ -202,33 +203,13 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {characters.length > 0 ? (
-            <div className="flex items-center gap-1.5 bg-slate-900/70 border border-slate-700 rounded px-2 py-1 text-xs">
-              <label
-                htmlFor={pilotSelectId}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300"
-              >
-                <User className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
-                <span>Autopilot Pilot</span>
-              </label>
-              <select
-                id={pilotSelectId}
-                value={effectiveCharId ?? ''}
-                onChange={(e) => setTargetCharId(e.target.value ? Number(e.target.value) : null)}
-                className="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-xs text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
-              >
-                {characters.map((c) => (
-                  <option key={c.characterId} value={c.characterId} className="bg-slate-950 text-slate-100">
-                    {c.characterName}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            <span className="px-2 py-1 rounded border border-slate-700 bg-slate-900/70 text-[11px] text-slate-400">
-              No linked pilot
-            </span>
-          )}
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setTargetCharId}
+            label="Send destination to"
+            emptyText="No linked pilot"
+          />
 
           <button
             type="button"
