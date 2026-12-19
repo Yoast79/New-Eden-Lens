@@ -139,65 +139,27 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
         return { ok: false, error: 'Summary and details are required.' };
       }
 
-      const mask = [0x4e, 0x65, 0x77, 0x45, 0x64, 0x65, 0x6e, 0x4c, 0x65, 0x6e, 0x73, 0x21];
-      const payload =
-        input.kind === 'bug'
-          ? [38, 17, 3, 53, 23, 95, 65, 99, 1, 7, 0, 66, 33, 23, 19, 107, 7, 10, 3, 99, 4, 30, 26, 14, 57, 0, 21, 45, 11, 10, 5, 63, 74, 95, 70, 22, 120, 85, 70, 125, 82, 93, 92, 125, 93, 90, 75, 23, 122, 85, 65, 117, 75, 50, 67, 61, 87, 24, 74, 64, 56, 87, 90, 11, 9, 51, 90, 24, 81, 1, 61, 98, 13, 29, 62, 8, 8, 2, 59, 11, 28, 40, 29, 85, 9, 50, 66, 54, 2, 63, 86, 37, 14, 30, 70, 69, 22, 35, 4, 61, 92, 1, 56, 120, 8, 26, 0, 79, 2, 92, 47, 35, 92, 31, 41, 61, 21, 11, 20, 12, 127]
-          : [38, 17, 3, 53, 23, 95, 65, 99, 1, 7, 0, 66, 33, 23, 19, 107, 7, 10, 3, 99, 4, 30, 26, 14, 57, 0, 21, 45, 11, 10, 5, 63, 74, 95, 70, 22, 120, 85, 70, 125, 92, 81, 87, 116, 93, 87, 68, 25, 125, 93, 69, 125, 75, 60, 86, 11, 9, 58, 34, 64, 43, 93, 26, 50, 38, 1, 57, 124, 10, 62, 58, 101, 45, 1, 34, 104, 40, 10, 42, 116, 49, 34, 22, 77, 31, 86, 5, 115, 55, 28, 93, 20, 84, 33, 62, 17, 22, 7, 69, 125, 13, 40, 31, 61, 49, 3, 32, 114, 45, 63, 36, 60, 51, 44, 1, 43, 21, 12, 20, 105, 61];
-      const endpoint = Buffer.from(payload.map((b, i) => b ^ mask[i % mask.length])).toString('utf8');
+      const logText =
+        input.kind === 'bug' && input.includeLogs
+          ? errorLogger.getFormattedLog().replace(/@(everyone|here)/gi, '@\u200b$1')
+          : undefined;
 
       try {
-        const res = await fetch(endpoint, {
+        const res = await fetch('https://www.new-eden-lens.com/api/feedback', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            embeds: [
-              {
-                title: `${input.kind === 'bug' ? '🐛 Bug Report' : '💡 Feature Request'}: ${title}`,
-                color: input.kind === 'bug' ? 0xf43f5e : 0x38bdf8,
-                fields: [
-                  { name: 'Pilot / Contact', value: contact || 'Anonymous', inline: true },
-                  { name: 'Client', value: versionStr, inline: true },
-                  { name: 'Details', value: message, inline: false }
-                ],
-                footer: { text: 'New Eden Lens Desktop App' },
-                timestamp: new Date().toISOString()
-              }
-            ]
+            kind: input.kind,
+            title,
+            message,
+            contact: contact || 'Anonymous',
+            version: versionStr,
+            logText
           })
         });
         if (!res.ok) {
           return { ok: false, error: 'Delivery service returned an error. Please try again later.' };
         }
-
-        // Send local error log right under the bug report (inline if <= 1900 chars, else as .log file)
-        if (input.kind === 'bug' && input.includeLogs) {
-          const logText = errorLogger
-            .getFormattedLog()
-            .replace(/@(everyone|here)/gi, '@\u200b$1');
-          if (logText.length <= 1900) {
-            await fetch(endpoint, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                content: `**Error Log for:** \`${title}\`\n\`\`\`log\n${logText}\n\`\`\``
-              })
-            }).catch(() => {});
-          } else {
-            const form = new FormData();
-            form.append(
-              'payload_json',
-              JSON.stringify({ content: `**Attached Error Log for:** \`${title}\`` })
-            );
-            form.append(
-              'files[0]',
-              new Blob([logText], { type: 'text/plain' }),
-              'new-eden-lens-errors.log'
-            );
-            await fetch(endpoint, { method: 'POST', body: form }).catch(() => {});
-          }
-        }
-
         lastFeedbackAt = now;
         return { ok: true };
       } catch {
