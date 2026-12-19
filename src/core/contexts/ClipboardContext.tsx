@@ -19,6 +19,10 @@ export function ClipboardProvider({ children }: { children: React.ReactNode }) {
   const parseAndRoute = useCallback(
     (text: string, autoNavigate = true): ParsedClipboard => {
       const parsed = parseEveClipboard(text);
+      // Avoid routing single-line arbitrary text (e.g. usernames or short strings) as Local intel
+      if (parsed.format === 'local' && parsed.pilotNames.length < 2) {
+        return { format: 'unknown', raw: parsed.raw };
+      }
       setLastParsed(parsed);
 
       if (autoNavigate && parsed.format !== 'unknown') {

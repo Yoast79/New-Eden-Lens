@@ -14,16 +14,38 @@ interface SdeMarketIndex {
 
 let cachedIndex: SdeMarketIndex | null = null;
 
-function readFlatBufferIndex(sdeDatPath: string): SdeMarketIndex {
-  const buf = fs.readFileSync(sdeDatPath);
+const MAX_SDE_BUFFER_BYTES = 64 * 1024 * 1024;
+const MAX_MARKET_GROUPS = 100_000;
+const MAX_SDE_TYPES = 1_000_000;
+const MAX_STRING_BYTES = 4096;
+
+export function parseFlatBufferIndexBuffer(buf: Buffer): SdeMarketIndex {
+  if (buf.length < 8 || buf.length > MAX_SDE_BUFFER_BYTES) {
+    throw new Error(`Invalid SDE buffer size: ${buf.length}`);
+  }
+
+  const checkRange = (offset: number, size: number) => {
+    if (!Number.isInteger(offset) || offset < 0 || offset + size > buf.length) {
+      throw new Error(`FlatBuffer out-of-bounds read at offset ${offset} (+${size})`);
+    }
+  };
+
   const readTable = (pos: number) => {
+    checkRange(pos, 4);
     const vtable = pos - buf.readInt32LE(pos);
+    checkRange(vtable, 4);
     const vtableLen = buf.readUInt16LE(vtable);
+    if (vtableLen < 4 || vtable + vtableLen > buf.length) {
+      throw new Error(`Invalid FlatBuffer vtable length: ${vtableLen}`);
+    }
     const fieldOff = (idx: number): number => {
       const slot = 4 + idx * 2;
-      if (slot >= vtableLen) return 0;
+      if (slot + 2 > vtableLen) return 0;
       const rel = buf.readUInt16LE(vtable + slot);
-      return rel === 0 ? 0 : pos + rel;
+      if (rel === 0) return 0;
+      const abs = pos + rel;
+      checkRange(abs, 4);
+      return abs;
     };
     return {
       int32(idx: number, def = 0): number {
@@ -34,16 +56,32 @@ function readFlatBufferIndex(sdeDatPath: string): SdeMarketIndex {
         const p = fieldOff(idx);
         if (!p) return '';
         const sp = p + buf.readInt32LE(p);
-        return buf.toString('utf8', sp + 4, sp + 4 + buf.readInt32LE(sp));
+        checkRange(sp, 4);
+        const len = buf.readInt32LE(sp);
+        if (len < 0 || len > MAX_STRING_BYTES) {
+          throw new Error(`Invalid FlatBuffer string length: ${len}`);
+        }
+        checkRange(sp + 4, len);
+        return buf.toString('utf8', sp + 4, sp + 4 + len);
       },
-      vecLen(idx: number): { vp: number; len: number } | null {
+      vecLen(idx: number, maxLen: number): { vp: number; len: number } | null {
         const p = fieldOff(idx);
         if (!p) return null;
         const vp = p + buf.readInt32LE(p);
-        return { vp, len: buf.readInt32LE(vp) };
+        checkRange(vp, 4);
+        const len = buf.readInt32LE(vp);
+        if (len < 0 || len > maxLen) {
+          throw new Error(`Invalid FlatBuffer vector length: ${len} (max ${maxLen})`);
+        }
+        checkRange(vp + 4, len * 4);
+        return { vp, len };
       },
       tableAt(vec: { vp: number; len: number }, i: number) {
+        if (i < 0 || i >= vec.len) {
+          throw new Error(`FlatBuffer vector index out of range: ${i}`);
+        }
         const elem = vec.vp + 4 + i * 4;
+        checkRange(elem, 4);
         return readTable(elem + buf.readInt32LE(elem));
       }
     };
@@ -51,7 +89,7 @@ function readFlatBufferIndex(sdeDatPath: string): SdeMarketIndex {
 
   const root = readTable(buf.readInt32LE(0));
   const marketGroups = new Map<number, { name: string; parentId: number }>();
-  const mgVec = root.vecLen(8);
+  const mgVec = root.vecLen(8, MAX_MARKET_GROUPS);
   if (mgVec) {
     for (let i = 0; i < mgVec.len; i++) {
       const t = root.tableAt(mgVec, i);
@@ -60,7 +98,7 @@ function readFlatBufferIndex(sdeDatPath: string): SdeMarketIndex {
   }
 
   const types = new Map<number, { marketGroupId: number; metaGroupId: number }>();
-  const tVec = root.vecLen(1);
+  const tVec = root.vecLen(1, MAX_SDE_TYPES);
   if (tVec) {
     for (let i = 0; i < tVec.len; i++) {
       const t = root.tableAt(tVec, i);
@@ -72,6 +110,14 @@ function readFlatBufferIndex(sdeDatPath: string): SdeMarketIndex {
   }
 
   return { marketGroups, types };
+}
+
+function readFlatBufferIndex(sdeDatPath: string): SdeMarketIndex {
+  const stat = fs.statSync(sdeDatPath);
+  if (!stat.isFile() || stat.size > MAX_SDE_BUFFER_BYTES) {
+    throw new Error(`Invalid SDE file size: ${stat.size}`);
+  }
+  return parseFlatBufferIndexBuffer(fs.readFileSync(sdeDatPath));
 }
 
 export function getSdeMarketIndex(sdeDatPath: string | null): SdeMarketIndex | null {

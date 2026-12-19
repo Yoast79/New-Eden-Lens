@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Bug, Download, Globe, Lightbulb, MessageSquare, ShieldCheck, X } from 'lucide-react';
 import { MODULE_REGISTRY } from '@/modules/registry';
+import { sanitizeDownloadUrl } from '@shared/utils/urlValidation';
 import { MODULE_HELP } from './ModuleHelpModal';
 import { checkLatestVersion } from '../utils/versionCheck';
 
@@ -116,7 +117,11 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
             {updateInfo?.hasUpdate && (
               <button
                 type="button"
-                onClick={() => void window.eveLens.app.openExternal(updateInfo.downloadUrl)}
+                onClick={() =>
+                  void window.eveLens.app.openExternal(
+                    sanitizeDownloadUrl(updateInfo.downloadUrl, 'https://new-eden-lens.com')
+                  )
+                }
                 className="inline-flex items-center gap-1 border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/30"
               >
                 <Download className="h-3 w-3" />

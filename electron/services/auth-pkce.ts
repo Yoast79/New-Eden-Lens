@@ -9,6 +9,7 @@ import {
   EVE_SSO_TOKEN_URL
 } from '@shared/constants/eve';
 import type { CharacterRecord } from '@shared/types/esi';
+import { isAllowedAuthNavigationUrl, sanitizeExternalUrl } from '@shared/utils/urlValidation';
 import type { AppRepository } from '../db/repositories/appRepo';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
 
@@ -305,6 +306,7 @@ export class PkceAuthService {
           icon: ssoIcon && !ssoIcon.isEmpty() ? ssoIcon : undefined,
           webPreferences: {
             partition: SSO_PARTITION,
+            sandbox: true,
             nodeIntegration: false,
             contextIsolation: true
           }
@@ -314,8 +316,27 @@ export class PkceAuthService {
           if (url.startsWith('https://login.eveonline.com/')) {
             return { action: 'allow' };
           }
-          void shell.openExternal(url);
+          const safeUrl = sanitizeExternalUrl(url);
+          if (safeUrl) {
+            void shell.openExternal(safeUrl);
+          }
           return { action: 'deny' };
+        });
+
+        authWindow.webContents.on('will-navigate', (event, url) => {
+          if (!isAllowedAuthNavigationUrl(url, PKCE_REDIRECT_URI)) {
+            event.preventDefault();
+          }
+        });
+
+        authWindow.webContents.on('will-redirect', (event, url) => {
+          if (!isAllowedAuthNavigationUrl(url, PKCE_REDIRECT_URI)) {
+            event.preventDefault();
+          }
+        });
+
+        authWindow.webContents.on('will-attach-webview', (event) => {
+          event.preventDefault();
         });
 
         authWindow.on('closed', () => {
@@ -333,8 +354,18 @@ export class PkceAuthService {
   }
 }
 
+function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderCallbackHtml(ok: boolean, message: string): string {
   const accent = ok ? '#00F0FF' : '#EF4444';
+  const safeMessage = escapeHtml(message);
   return `<!doctype html>
 <html>
 <head><meta charset="utf-8"><title>New Eden Lens - EVE SSO</title></head>
@@ -342,7 +373,7 @@ function renderCallbackHtml(ok: boolean, message: string): string {
   <div style="border:1px solid #232D3F;background:#131822;padding:28px 36px;max-width:460px;text-align:center;">
     <div style="color:${accent};font-size:12px;letter-spacing:0.18em;text-transform:uppercase;margin-bottom:10px;">New Eden Lens // ESI Auth</div>
     <div style="font-size:16px;font-weight:600;margin-bottom:8px;">${ok ? 'Authentication Successful' : 'Authentication Failed'}</div>
-    <div style="font-size:13px;color:#94A3B8;">${message}</div>
+    <div style="font-size:13px;color:#94A3B8;">${safeMessage}</div>
   </div>
 </body>
 </html>`;

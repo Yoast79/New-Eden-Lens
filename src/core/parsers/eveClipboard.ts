@@ -161,11 +161,17 @@ export function parseEveClipboard(rawInput: string): ParsedClipboard {
     return { format: 'route', waypoints: routeLines, raw };
   }
 
-  // 6. Local Chat pilot list (newline-separated pilot names, no tabs, <= 38 chars each)
+  // 6. Local Chat pilot list (newline-separated valid EVE pilot names, 3-38 chars, no symbols/URLs/emails)
   const pilotLines = lines.map((l) => l.trim());
+  const VALID_EVE_PILOT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 '.-]{1,36}[A-Za-z0-9.]$/;
   const looksLikeLocal =
     pilotLines.length >= 1 &&
-    pilotLines.every((p) => !p.includes('\t') && p.length >= 3 && p.length <= 38 && !/[{}[\]<>]/.test(p));
+    pilotLines.every(
+      (p) =>
+        VALID_EVE_PILOT_NAME_RE.test(p) &&
+        !/^\d+$/.test(p) &&
+        !p.includes('..')
+    );
 
   if (looksLikeLocal) {
     return { format: 'local', pilotNames: Array.from(new Set(pilotLines)), raw };

@@ -452,7 +452,7 @@ export function PopoutOverlay() {
 
         <main className="min-w-0 flex-1 overflow-hidden">
           <div className={activeTab === 'local' ? 'h-full' : 'hidden'}>
-            <CompactLocalDScan activeCharacterId={activeCharacterId} />
+            <CompactLocalDScan activeCharacterId={activeCharacterId} isActive={activeTab === 'local'} />
           </div>
           <div className={activeTab === 'killboard' ? 'h-full' : 'hidden'}>
             <CompactKillboard />
@@ -480,7 +480,13 @@ export function PopoutOverlay() {
     </div>
   );
 }
-function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | null }) {
+function CompactLocalDScan({
+  activeCharacterId,
+  isActive
+}: {
+  activeCharacterId: number | null;
+  isActive: boolean;
+}) {
   const [mode, setMode] = useState<'dscan' | 'local'>('dscan');
   const [dscanGroups, setDscanGroups] = useState<DScanGroupSummary[]>([]);
   const [localPilots, setLocalPilots] = useState<LocalPilotIntelDto[]>([]);
@@ -530,13 +536,24 @@ function CompactLocalDScan({ activeCharacterId }: { activeCharacterId: number | 
   };
 
   useEffect(() => {
+    if (!isActive) return;
     const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const text = e.clipboardData?.getData('text/plain');
       if (text) void runScanFromText(text);
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [activeCharacterId]);
+  }, [activeCharacterId, isActive]);
 
   const pasteAndScan = async () => {
     const text = await window.eveLens.clipboard.readText();

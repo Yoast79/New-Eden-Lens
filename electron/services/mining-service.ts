@@ -6,6 +6,11 @@ import type { MiningLedgerEntryDto, MiningLedgerSummaryDto } from '@shared/types
 import type { LocalDatabase } from '../db/connection';
 import type { EsiClient } from './esi-client';
 import type { MarketService } from './market-service';
+import {
+  isReadableDirectory,
+  listRegularTxtFiles,
+  readRegularFileCapped
+} from '../utils/safeLogFs';
 import oreReprocessingJson from '../data/ore-reprocessing.json';
 
 interface OreReprocessingSpec {
@@ -106,9 +111,9 @@ export class MiningService {
   }
 
   startLogWatcher(customDir?: string, regionId?: number): LiveMiningStatusDto {
-    if (customDir && fs.existsSync(customDir)) {
+    if (customDir && isReadableDirectory(customDir)) {
       const sub = path.join(customDir, 'Gamelogs');
-      this.logDir = fs.existsSync(sub) && fs.statSync(sub).isDirectory() ? sub : customDir;
+      this.logDir = isReadableDirectory(sub) ? sub : customDir;
     }
     if (regionId && regionId !== this.liveRegionId) {
       this.liveRegionId = regionId;
@@ -154,27 +159,13 @@ export class MiningService {
   }
 
   private seedFileOffsets(): void {
-    if (!fs.existsSync(this.logDir)) return;
-    try {
-      for (const file of fs.readdirSync(this.logDir)) {
-        if (!file.toLowerCase().endsWith('.txt')) continue;
-        const full = path.join(this.logDir, file);
-        try {
-          const stat = fs.statSync(full);
-          if (stat.isFile()) {
-            this.fileOffsets.set(full, stat.size);
-          }
-        } catch {
-          // ignore
-        }
-      }
-    } catch {
-      // ignore
+    for (const file of listRegularTxtFiles(this.logDir)) {
+      this.fileOffsets.set(file.full, file.size);
     }
   }
 
   private async pollLogs(): Promise<void> {
-    if (!this.startedAt || !fs.existsSync(this.logDir)) return;
+    if (!this.startedAt || !isReadableDirectory(this.logDir)) return;
     const sinceMs = this.startedAt;
     const prevKey = Array.from(this.liveOres.entries())
       .map(([k, v]) => `${k}:${v.quantity}:${v.rawValueIsk}`)
@@ -182,24 +173,15 @@ export class MiningService {
     this.liveOres.clear();
     this.liveOresByChar.clear();
     try {
-      const files = fs
-        .readdirSync(this.logDir)
-        .filter((f) => f.toLowerCase().endsWith('.txt'))
-        .map((f) => {
-          const full = path.join(this.logDir, f);
-          try {
-            return { full, mtime: fs.statSync(full).mtimeMs };
-          } catch {
-            return { full, mtime: 0 };
-          }
-        })
-        .filter((f) => f.mtime >= sinceMs - 60_000)
-        .sort((a, b) => b.mtime - a.mtime)
+      const files = listRegularTxtFiles(this.logDir)
+        .filter((f) => f.mtimeMs >= sinceMs - 60_000)
+        .sort((a, b) => b.mtimeMs - a.mtimeMs)
         .slice(0, 5);
 
       for (const file of files) {
         try {
-          const content = fs.readFileSync(file.full, 'utf8');
+          const content = readRegularFileCapped(file.full);
+          if (!content) continue;
           let listener = this.fileListeners.get(file.full);
           if (!listener) {
             const lm = /^\s*Listener:\s*(.+)$/im.exec(content.slice(0, 1200));

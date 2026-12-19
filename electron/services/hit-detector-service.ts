@@ -3,6 +3,11 @@ import os from 'os';
 import path from 'path';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { BrowserWindow } from 'electron';
+import {
+  isReadableDirectory,
+  listRegularTxtFiles,
+  readFileChunkCapped
+} from '../utils/safeLogFs';
 
 export interface HitDetectorEventDto {
   characterName: string;
@@ -51,9 +56,9 @@ export class HitDetectorService {
   }
 
   private resolveDir(): string {
-    if (this.customDir && fs.existsSync(this.customDir)) {
+    if (this.customDir && isReadableDirectory(this.customDir)) {
       const sub = path.join(this.customDir, 'Gamelogs');
-      if (fs.existsSync(sub) && fs.statSync(sub).isDirectory()) return sub;
+      if (isReadableDirectory(sub)) return sub;
       return this.customDir;
     }
     return this.getDefaultGamelogsDir();
@@ -61,47 +66,32 @@ export class HitDetectorService {
 
   private primeOffsets(): void {
     const dir = this.resolveDir();
-    if (!fs.existsSync(dir)) return;
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.txt'));
-    for (const file of files) {
-      const full = path.join(dir, file);
-      try {
-        const stat = fs.statSync(full);
-        this.fileOffsets.set(full, stat.size);
-      } catch {
-        // ignore
-      }
+    for (const file of listRegularTxtFiles(dir)) {
+      this.fileOffsets.set(file.full, file.size);
     }
   }
 
   private pollLogs(): void {
     if (!this.running) return;
     const dir = this.resolveDir();
-    if (!fs.existsSync(dir)) return;
+    if (!isReadableDirectory(dir)) return;
 
     const now = Date.now();
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.txt'));
-    for (const file of files) {
-      const full = path.join(dir, file);
-      let stat: fs.Stats;
-      try {
-        stat = fs.statSync(full);
-      } catch {
-        continue;
-      }
-      if (now - stat.mtimeMs > 12 * 60 * 60 * 1000) continue;
+    for (const file of listRegularTxtFiles(dir)) {
+      const full = file.full;
+      if (now - file.mtimeMs > 12 * 60 * 60 * 1000) continue;
 
       if (!this.fileListeners.has(full)) {
         try {
-          const headBuf = Buffer.alloc(Math.min(1024, stat.size));
+          const headBuf = Buffer.alloc(Math.min(1024, file.size));
           const fdHead = fs.openSync(full, 'r');
           try {
-            fs.readSync(fdHead, headBuf, 0, headBuf.length, 0);
+            const read = fs.readSync(fdHead, headBuf, 0, headBuf.length, 0);
+            const mListener = /Listener:\s*(.+)/i.exec(headBuf.subarray(0, read).toString('utf8'));
+            this.fileListeners.set(full, mListener?.[1]?.trim() || '');
           } finally {
             fs.closeSync(fdHead);
           }
-          const mListener = /Listener:\s*(.+)/i.exec(headBuf.toString('utf8'));
-          this.fileListeners.set(full, mListener?.[1]?.trim() || '');
         } catch {
           this.fileListeners.set(full, '');
         }
@@ -111,52 +101,36 @@ export class HitDetectorService {
       if (!listener) continue;
 
       const prevOffset = this.fileOffsets.get(full) ?? 0;
-      const liveSize = stat.size;
-      if (liveSize <= prevOffset) {
-        if (liveSize < prevOffset) this.fileOffsets.set(full, liveSize);
-        continue;
-      }
+      const chunkRes = readFileChunkCapped(full, prevOffset, 'utf8');
+      if (!chunkRes) continue;
+      this.fileOffsets.set(full, chunkRes.nextOffset);
+      if (!chunkRes.text) continue;
 
-      try {
-        const fd = fs.openSync(full, 'r');
-        try {
-          const len = liveSize - prevOffset;
-          const buf = Buffer.alloc(len);
-          fs.readSync(fd, buf, 0, len, prevOffset);
-          this.fileOffsets.set(full, liveSize);
+      for (const rawLine of chunkRes.text.split(/\r?\n/)) {
+        if (!rawLine.includes('(combat)')) continue;
+        const plain = rawLine.replace(/<[^>]*>/g, '').trim();
+        // Incoming hit: "[ 2026... ] (combat) 142 from Enemy Name - Weapon - Hits"
+        const hitMatch = /\(combat\)\s+(\d+)\s+from\s+(.+?)\s+-\s+[^-]+-\s+(Hits|Wrecks|Smashes|Penetrates|Glances Off|Grazes)/i.exec(
+          plain
+        ) ?? /\(combat\)\s+(\d+)\s+from\s+(.+?)(?:\s+-\s+|$)/i.exec(plain);
+        if (!hitMatch) continue;
 
-          const chunk = buf.toString('utf8');
-          for (const rawLine of chunk.split(/\r?\n/)) {
-            if (!rawLine.includes('(combat)')) continue;
-            const plain = rawLine.replace(/<[^>]*>/g, '').trim();
-            // Incoming hit: "[ 2026... ] (combat) 142 from Enemy Name - Weapon - Hits"
-            const hitMatch = /\(combat\)\s+(\d+)\s+from\s+(.+?)\s+-\s+[^-]+-\s+(Hits|Wrecks|Smashes|Penetrates|Glances Off|Grazes)/i.exec(
-              plain
-            ) ?? /\(combat\)\s+(\d+)\s+from\s+(.+?)(?:\s+-\s+|$)/i.exec(plain);
-            if (!hitMatch) continue;
+        const damage = Number(hitMatch[1]) || 0;
+        if (damage <= 0) continue;
+        const attacker = hitMatch[2].trim();
+        const quality = hitMatch[3]?.trim() || 'Hit';
 
-            const damage = Number(hitMatch[1]) || 0;
-            if (damage <= 0) continue;
-            const attacker = hitMatch[2].trim();
-            const quality = hitMatch[3]?.trim() || 'Hit';
-
-            const evt: HitDetectorEventDto = {
-              characterName: listener,
-              damage,
-              attacker,
-              quality,
-              timestamp: now
-            };
-            this.recentHits.set(listener.toLowerCase(), evt);
-            for (const win of BrowserWindow.getAllWindows()) {
-              if (!win.isDestroyed()) win.webContents.send('hitDetector:hit', evt);
-            }
-          }
-        } finally {
-          fs.closeSync(fd);
+        const evt: HitDetectorEventDto = {
+          characterName: listener,
+          damage,
+          attacker,
+          quality,
+          timestamp: now
+        };
+        this.recentHits.set(listener.toLowerCase(), evt);
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send('hitDetector:hit', evt);
         }
-      } catch {
-        // ignore locked files
       }
     }
   }
