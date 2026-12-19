@@ -25,6 +25,7 @@ export interface SavedPreviewArea {
   y: number;
   w: number;
   h: number;
+  sourceAspect?: number;
 }
 
 export interface PreviewCropConfig {
@@ -33,6 +34,7 @@ export interface PreviewCropConfig {
   y: number;
   w: number;
   h: number;
+  sourceAspect?: number;
 }
 
 export const DEFAULT_PREVIEW_CONFIG: PreviewCropConfig = {
@@ -204,7 +206,7 @@ export function ClientPreviewCanvas({
       activeDwmSlots.delete(keyRef.current);
       scheduleDwmFlush();
     };
-  }, [characterName, config.mode, config.x, config.y, config.w, config.h, enabled]);
+  }, [characterName, config.mode, config.x, config.y, config.w, config.h, config.sourceAspect, enabled]);
 
   if (!enabled || config.mode === 'off') return null;
 
@@ -214,7 +216,7 @@ export function ClientPreviewCanvas({
       className={
         fillHeight
           ? 'mt-1.5 min-h-0 w-full flex-1 border border-eve-border bg-black/40'
-          : 'mt-2 aspect-video w-full border border-eve-border bg-black/40'
+          : 'mt-2 h-64 w-full border border-eve-border bg-black/40'
       }
     />
   );
@@ -278,6 +280,9 @@ export function HitDetectorTab() {
     });
   };
   const cropImgRef = useRef<HTMLImageElement | null>(null);
+  const cropScrollRef = useRef<HTMLDivElement | null>(null);
+  const dragBoxElRef = useRef<HTMLDivElement | null>(null);
+  const dragCoordsRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const lastTtsAtRef = useRef<number>(0);
 
   useEffect(() => {
@@ -572,7 +577,8 @@ export function HitDetectorTab() {
                                   x: area.x,
                                   y: area.y,
                                   w: area.w,
-                                  h: area.h
+                                  h: area.h,
+                                  sourceAspect: area.sourceAspect
                                 });
                               }
                             }}
@@ -591,6 +597,7 @@ export function HitDetectorTab() {
                         )}
                       </>
                     )}
+                    <div className="basis-full" />
                     {charCfg.mode !== 'off' && (
                       <button
                         type="button"
@@ -723,14 +730,32 @@ export function HitDetectorTab() {
               </div>
             </div>
             <div
+              ref={cropScrollRef}
               className="max-h-[70vh] overflow-auto border border-eve-border bg-black"
               onWheel={(e) => {
                 e.preventDefault();
-                setCropZoom((z) =>
+                const scroller = cropScrollRef.current;
+                const prevZoom = cropZoom;
+                const nextZoom =
                   e.deltaY < 0
-                    ? Math.min(4, Number((z + 0.25).toFixed(2)))
-                    : Math.max(1, Number((z - 0.25).toFixed(2)))
-                );
+                    ? Math.min(4, Number((prevZoom + 0.25).toFixed(2)))
+                    : Math.max(1, Number((prevZoom - 0.25).toFixed(2)));
+                if (nextZoom === prevZoom) return;
+                if (scroller) {
+                  const rect = scroller.getBoundingClientRect();
+                  const mx = e.clientX - rect.left;
+                  const my = e.clientY - rect.top;
+                  const ratio = nextZoom / prevZoom;
+                  const nextLeft = (scroller.scrollLeft + mx) * ratio - mx;
+                  const nextTop = (scroller.scrollTop + my) * ratio - my;
+                  setCropZoom(nextZoom);
+                  requestAnimationFrame(() => {
+                    scroller.scrollLeft = nextLeft;
+                    scroller.scrollTop = nextTop;
+                  });
+                } else {
+                  setCropZoom(nextZoom);
+                }
               }}
             >
               <div
@@ -741,23 +766,40 @@ export function HitDetectorTab() {
                   const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
                   const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
                   setPendingBox(null);
-                  setDragBox({ x1: x, y1: y, x2: x, y2: y });
+                  dragCoordsRef.current = { x1: x, y1: y, x2: x, y2: y };
+                  if (dragBoxElRef.current) {
+                    dragBoxElRef.current.style.display = 'block';
+                    dragBoxElRef.current.style.left = `${x}%`;
+                    dragBoxElRef.current.style.top = `${y}%`;
+                    dragBoxElRef.current.style.width = '0%';
+                    dragBoxElRef.current.style.height = '0%';
+                  }
                 }}
                 onMouseMove={(e) => {
-                  if (!dragBox) return;
+                  const dc = dragCoordsRef.current;
+                  if (!dc) return;
                   const rect = (cropImgRef.current ?? e.currentTarget).getBoundingClientRect();
                   const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
                   const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
-                  setDragBox((prev) => (prev ? { ...prev, x2: x, y2: y } : null));
+                  dc.x2 = x;
+                  dc.y2 = y;
+                  if (dragBoxElRef.current) {
+                    dragBoxElRef.current.style.left = `${Math.min(dc.x1, dc.x2)}%`;
+                    dragBoxElRef.current.style.top = `${Math.min(dc.y1, dc.y2)}%`;
+                    dragBoxElRef.current.style.width = `${Math.abs(dc.x2 - dc.x1)}%`;
+                    dragBoxElRef.current.style.height = `${Math.abs(dc.y2 - dc.y1)}%`;
+                  }
                 }}
                 onMouseUp={() => {
-                  if (!dragBox) return;
-                  const x = Number(Math.min(dragBox.x1, dragBox.x2).toFixed(2));
-                  const y = Number(Math.min(dragBox.y1, dragBox.y2).toFixed(2));
-                  const w = Math.max(1, Number(Math.abs(dragBox.x2 - dragBox.x1).toFixed(2)));
-                  const h = Math.max(1, Number(Math.abs(dragBox.y2 - dragBox.y1).toFixed(2)));
+                  const dc = dragCoordsRef.current;
+                  if (!dc) return;
+                  dragCoordsRef.current = null;
+                  if (dragBoxElRef.current) dragBoxElRef.current.style.display = 'none';
+                  const x = Number(Math.min(dc.x1, dc.x2).toFixed(2));
+                  const y = Number(Math.min(dc.y1, dc.y2).toFixed(2));
+                  const w = Math.max(1, Number(Math.abs(dc.x2 - dc.x1).toFixed(2)));
+                  const h = Math.max(1, Number(Math.abs(dc.y2 - dc.y1).toFixed(2)));
                   setPendingBox({ x, y, w, h });
-                  setDragBox(null);
                 }}
               >
                 <img
@@ -767,24 +809,19 @@ export function HitDetectorTab() {
                   draggable={false}
                   className="block w-full h-auto"
                 />
-                {(dragBox || pendingBox) && (
+                <div
+                  ref={dragBoxElRef}
+                  className="pointer-events-none absolute hidden border-2 border-emerald-400 bg-emerald-400/20"
+                />
+                {pendingBox && (
                   <div
                     className="pointer-events-none absolute border-2 border-emerald-400 bg-emerald-400/20"
-                    style={
-                      dragBox
-                        ? {
-                            left: `${Math.min(dragBox.x1, dragBox.x2)}%`,
-                            top: `${Math.min(dragBox.y1, dragBox.y2)}%`,
-                            width: `${Math.abs(dragBox.x2 - dragBox.x1)}%`,
-                            height: `${Math.abs(dragBox.y2 - dragBox.y1)}%`
-                          }
-                        : {
-                            left: `${pendingBox!.x}%`,
-                            top: `${pendingBox!.y}%`,
-                            width: `${pendingBox!.w}%`,
-                            height: `${pendingBox!.h}%`
-                          }
-                    }
+                    style={{
+                      left: `${pendingBox.x}%`,
+                      top: `${pendingBox.y}%`,
+                      width: `${pendingBox.w}%`,
+                      height: `${pendingBox.h}%`
+                    }}
                   />
                 )}
               </div>
@@ -822,15 +859,19 @@ export function HitDetectorTab() {
                   type="button"
                   disabled={!areaName.trim()}
                   onClick={() => {
+                    const imgEl = cropImgRef.current;
+                    const srcAspect =
+                      imgEl && imgEl.naturalHeight > 0 ? imgEl.naturalWidth / imgEl.naturalHeight : 16 / 9;
                     const newArea: SavedPreviewArea = {
                       id: `${Date.now()}`,
                       name: areaName.trim(),
                       description: areaDesc.trim(),
-                      ...pendingBox
+                      ...pendingBox,
+                      sourceAspect: srcAspect
                     };
                     const existing = savedAreasByChar[cropPicker.charId] ?? [];
                     saveAreasForChar(cropPicker.charId, [...existing, newArea]);
-                    updateCharPreview(cropPicker.charId, { mode: 'custom', ...pendingBox });
+                    updateCharPreview(cropPicker.charId, { mode: 'custom', ...pendingBox, sourceAspect: srcAspect });
                     setCropPicker(null);
                     setPendingBox(null);
                   }}
@@ -841,7 +882,10 @@ export function HitDetectorTab() {
                 <button
                   type="button"
                   onClick={() => {
-                    updateCharPreview(cropPicker.charId, { mode: 'custom', ...pendingBox });
+                    const imgEl = cropImgRef.current;
+                    const srcAspect =
+                      imgEl && imgEl.naturalHeight > 0 ? imgEl.naturalWidth / imgEl.naturalHeight : 16 / 9;
+                    updateCharPreview(cropPicker.charId, { mode: 'custom', ...pendingBox, sourceAspect: srcAspect });
                     setCropPicker(null);
                     setPendingBox(null);
                   }}
@@ -871,7 +915,8 @@ export function HitDetectorTab() {
                             x: a.x,
                             y: a.y,
                             w: a.w,
-                            h: a.h
+                            h: a.h,
+                            sourceAspect: a.sourceAspect
                           });
                           setCropPicker(null);
                           setPendingBox(null);

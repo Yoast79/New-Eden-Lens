@@ -407,8 +407,10 @@ function createWindow(appRepo: AppRepository): void {
   }
 }
 
+let popoutIsMoving = false;
+
 function checkForegroundForPopout(): void {
-  if (!popoutWindow || popoutWindow.isDestroyed()) return;
+  if (!popoutWindow || popoutWindow.isDestroyed() || popoutIsMoving) return;
   if (!popoutAlwaysOnTop) {
     popoutForegroundMonitor.stop();
     if (lastPopoutOnTopApplied !== false) {
@@ -520,6 +522,12 @@ export function openPopoutWindow(appRepo: AppRepository): void {
     popTimer = setTimeout(savePopBounds, 300);
   };
 
+  popoutWindow.on('will-move', () => {
+    popoutIsMoving = true;
+  });
+  popoutWindow.on('moved', () => {
+    popoutIsMoving = false;
+  });
   popoutWindow.on('move', scheduleSavePopBounds);
   popoutWindow.on('resize', scheduleSavePopBounds);
   popoutWindow.on('close', savePopBounds);
@@ -528,6 +536,7 @@ export function openPopoutWindow(appRepo: AppRepository): void {
       clearInterval(popoutMonitorTimer);
       popoutMonitorTimer = null;
     }
+    popoutIsMoving = false;
     popoutForegroundMonitor.stop();
     lastPopoutOnTopApplied = null;
     popoutWindow = null;

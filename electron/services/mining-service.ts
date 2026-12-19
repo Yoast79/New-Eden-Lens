@@ -9,6 +9,7 @@ import type { MarketService } from './market-service';
 import {
   isReadableDirectory,
   listRegularTxtFiles,
+  listRegularTxtFilesAsync,
   readRegularFileCapped
 } from '../utils/safeLogFs';
 import oreReprocessingJson from '../data/ore-reprocessing.json';
@@ -173,7 +174,7 @@ export class MiningService {
     this.liveOres.clear();
     this.liveOresByChar.clear();
     try {
-      const files = listRegularTxtFiles(this.logDir)
+      const files = (await listRegularTxtFilesAsync(this.logDir))
         .filter((f) => f.mtimeMs >= sinceMs - 60_000)
         .sort((a, b) => b.mtimeMs - a.mtimeMs)
         .slice(0, 5);
