@@ -38,7 +38,7 @@ import type {
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 import { formatIsk, getSecurityColorClass } from '@/core/utils/format';
-import { playAlertSound } from '@/core/utils/alertSounds';
+import { playAlertSound, shouldPlayDeduplicatedAlert } from '@/core/utils/alertSounds';
 import { EveIcon } from './EveIcon';
 import { ConfirmModal } from './ConfirmModal';
 import { NewEdenLensLogo } from './NewEdenLensLogo';
@@ -93,46 +93,6 @@ export function PopoutOverlay() {
     () => localStorage.getItem('eveLens:overlayShowReset') === 'true'
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [previewByChar, setPreviewByChar] = useState<Record<number, PreviewCropConfig>>(() =>
-    loadPreviewConfigs()
-  );
-  const [pinnedIds, setPinnedIds] = useState<number[]>(() => loadPinnedIds());
-  const [autoPromote, setAutoPromote] = useState<boolean>(() => loadAutoPromote());
-  const [disabledIds, setDisabledIds] = useState<number[]>(() => loadDisabledIds());
-  const [previewMutedIds, setPreviewMutedIds] = useState<number[]>(() => {
-    try {
-      const raw = localStorage.getItem('eveLens:hitDetectorOverlayPreviewMuted');
-      return raw ? (JSON.parse(raw) as number[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [promotedIds, setPromotedIds] = useState<number[]>([]);
-
-  useEffect(() => {
-    const syncPreview = () => setPreviewByChar(loadPreviewConfigs());
-    const syncPinned = () => setPinnedIds(loadPinnedIds());
-    const syncAutoPromote = () => setAutoPromote(loadAutoPromote());
-    const syncDisabled = () => setDisabledIds(loadDisabledIds());
-    const onStoragePreview = (e: StorageEvent) => {
-      if (e.key === PREVIEW_CFG_KEY) syncPreview();
-      if (e.key === PINNED_KEY) syncPinned();
-      if (e.key === AUTO_PROMOTE_KEY) syncAutoPromote();
-      if (e.key === DISABLED_KEY) syncDisabled();
-    };
-    window.addEventListener('nel:hit-detector-preview', syncPreview);
-    window.addEventListener('nel:hit-detector-pinned', syncPinned);
-    window.addEventListener('nel:hit-detector-autopromote', syncAutoPromote);
-    window.addEventListener('nel:hit-detector-disabled', syncDisabled);
-    window.addEventListener('storage', onStoragePreview);
-    return () => {
-      window.removeEventListener('nel:hit-detector-preview', syncPreview);
-      window.removeEventListener('nel:hit-detector-pinned', syncPinned);
-      window.removeEventListener('nel:hit-detector-autopromote', syncAutoPromote);
-      window.removeEventListener('nel:hit-detector-disabled', syncDisabled);
-      window.removeEventListener('storage', onStoragePreview);
-    };
-  }, []);
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -991,7 +951,10 @@ function CompactChatlog() {
     const unsubEvent = window.eveLens.intelTracker.onEvent((ev) => {
       setEvents((prev) => [ev, ...prev].slice(0, 60));
       if (ev.showInOverlay !== false) {
-        playAlertSound(ev.soundId, volumePct);
+        const dedupKey = ev.id || `${ev.timestamp}:${ev.channel}:${ev.sender}:${ev.message}`;
+        if (shouldPlayDeduplicatedAlert(dedupKey)) {
+          playAlertSound(ev.soundId, volumePct);
+        }
       }
     });
     const unsubSync = window.eveLens.intelTracker.onEventsSync((synced) => {
@@ -1197,21 +1160,6 @@ function CompactWormhole({ activeCharacterId: _activeCharacterId }: { activeChar
 
 function CompactMining() {
   const { characters } = useAccounts();
-  const [multiboxCharId, setMultiboxCharId] = useState<number | ''>('');
-  const [multiboxSlots, setMultiboxSlots] = useState<number[]>(() => {
-    try {
-      const raw = localStorage.getItem('eveLens:miningMultibox');
-      if (raw) {
-        const parsed = JSON.parse(raw) as { enabled?: boolean; slots?: Array<number | null> };
-        if (parsed.enabled && Array.isArray(parsed.slots)) {
-          return parsed.slots.filter((id): id is number => typeof id === 'number');
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
   const [liveMining, setLiveMining] = useState<{
     running: boolean;
     logDir: string;
@@ -1274,23 +1222,6 @@ function CompactMining() {
     <div className="flex h-full flex-col gap-2 overflow-y-auto p-2.5 text-xs">
       <div className="flex shrink-0 items-center justify-between gap-1.5 border border-eve-border bg-eve-panel px-2.5 py-1.5">
         <span className="text-[10px] font-semibold uppercase text-eve-accent">Live Mining</span>
-        {liveMining?.running && multiboxSlots.length > 0 && (
-          <select
-            value={multiboxCharId ? String(multiboxCharId) : ''}
-            onChange={(e) => setMultiboxCharId(e.target.value ? Number(e.target.value) : '')}
-            className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-text outline-none focus:border-eve-accent"
-          >
-            <option value="">All Characters</option>
-            {multiboxSlots.map((id) => {
-              const c = characters.find((ch) => ch.characterId === id);
-              return (
-                <option key={id} value={id}>
-                  {c?.characterName ?? `Pilot #${id}`}
-                </option>
-              );
-            })}
-          </select>
-        )}
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -1417,22 +1348,6 @@ function CompactMining() {
   );
 }
 function CompactFarming() {
-  const { characters } = useAccounts();
-  const [multiboxCharId, setMultiboxCharId] = useState<number | ''>('');
-  const [multiboxSlots, setMultiboxSlots] = useState<number[]>(() => {
-    try {
-      const raw = localStorage.getItem('eveLens:farmingMultibox');
-      if (raw) {
-        const parsed = JSON.parse(raw) as { enabled?: boolean; slots?: Array<number | null> };
-        if (parsed.enabled && Array.isArray(parsed.slots)) {
-          return parsed.slots.filter((id): id is number => typeof id === 'number');
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
   const [live, setLive] = useState<{
     running: boolean;
     activityType?: FarmingActivityType;
@@ -1495,14 +1410,6 @@ function CompactFarming() {
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'eveLens:farmingLive') sync();
       if (e.key === 'eveLens:farmingPasteResult') onPasteResult();
-      if (e.key === 'eveLens:farmingMultibox') {
-        try {
-          const parsed = e.newValue ? (JSON.parse(e.newValue) as { enabled?: boolean; slots?: Array<number | null> }) : null;
-          setMultiboxSlots(parsed?.enabled && Array.isArray(parsed.slots) ? parsed.slots.filter((id): id is number => typeof id === 'number') : []);
-        } catch {
-          setMultiboxSlots([]);
-        }
-      }
       if (e.key === 'eveLens:farmingPasteResultNonce') onPasteResult();
     };
     window.addEventListener('nel:farming-live', sync);
@@ -1568,23 +1475,6 @@ function CompactFarming() {
             </option>
           ))}
         </select>
-        {live.running && multiboxSlots.length > 0 && (
-          <select
-            value={multiboxCharId ? String(multiboxCharId) : ''}
-            onChange={(e) => setMultiboxCharId(e.target.value ? Number(e.target.value) : '')}
-            className="border border-eve-border bg-eve-panel px-1.5 py-1 text-[10px] text-eve-text outline-none focus:border-eve-accent"
-          >
-            <option value="">All Pilots</option>
-            {multiboxSlots.map((id) => {
-              const c = characters.find((ch) => ch.characterId === id);
-              return (
-                <option key={id} value={id}>
-                  {c?.characterName ?? `Pilot #${id}`}
-                </option>
-              );
-            })}
-          </select>
-        )}
         <div className="flex items-center gap-1.5">
           {!live.running ? (
             <button
@@ -1950,6 +1840,8 @@ function CompactTimer() {
 
 function CompactHitDetector() {
   const { characters } = useAccounts();
+  const charactersRef = useRef(characters);
+  charactersRef.current = characters;
   const [selectedIds, setSelectedIds] = useState<number[]>(() => {
     try {
       const raw = localStorage.getItem('eveLens:hitDetectorSlots');
@@ -2031,7 +1923,7 @@ function CompactHitDetector() {
     });
     const unsub = window.eveLens.hitDetector.onHit((evt) => {
       setHitsByChar((prev) => ({ ...prev, [evt.characterName.toLowerCase()]: evt }));
-      const hitChar = characters.find(
+      const hitChar = charactersRef.current.find(
         (c) => c.characterName.toLowerCase() === evt.characterName.toLowerCase()
       );
       if (hitChar) {

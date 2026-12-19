@@ -190,6 +190,7 @@ export function TacticalMapEve2D({
   useEffect(() => {
     if (!hasAnyHalo) return;
     const t = window.setInterval(() => {
+      if (document.hidden || !canvasRef.current || canvasRef.current.offsetParent === null) return;
       setPulsePhase((p) => (p + 1) % 60);
     }, 60);
     return () => window.clearInterval(t);
@@ -324,7 +325,7 @@ export function TacticalMapEve2D({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || size.width <= 0 || size.height <= 0) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -526,13 +527,11 @@ export function TacticalMapEve2D({
           ctx.fillStyle = getEveSecColor(s.security);
           ctx.fillText(` ${showTrueSec ? s.security.toFixed(2) : s.security.toFixed(1)}`, lx + nameW, ly);
 
-          // Stat line: always show J:15 - S:123 - P:19 - N:1662
-          const parts: Array<{ text: string; color: string }> = [
-            { text: `J:${s.shipJumps}`, color: '#38bdf8' },
-            { text: `S:${s.shipKills}`, color: '#ef4444' },
-            { text: `P:${s.podKills}`, color: '#f97316' },
-            { text: `N:${s.npcKills}`, color: '#eab308' }
-          ];
+          const parts: Array<{ text: string; color: string }> = [];
+          if (stats.jumps) parts.push({ text: `J:${s.shipJumps}`, color: '#38bdf8' });
+          if (stats.shipKills) parts.push({ text: `S:${s.shipKills}`, color: '#ef4444' });
+          if (stats.podKills) parts.push({ text: `P:${s.podKills}`, color: '#f97316' });
+          if (stats.npcKills) parts.push({ text: `N:${s.npcKills}`, color: '#eab308' });
 
           if (parts.length > 0) {
             let sxCursor = lx;

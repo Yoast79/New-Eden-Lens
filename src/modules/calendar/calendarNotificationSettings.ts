@@ -96,20 +96,22 @@ export function snoozeWeeklyFreeSp(hours = 2): void {
   }
 }
 
-export function isWeeklyFreeSpDue(settings: CalendarNotificationSettings): boolean {
+export function isWeeklyFreeSpDue(settings: CalendarNotificationSettings, now = new Date()): boolean {
   if (!settings.weeklyFreeSpEnabled) return false;
   if (isWeeklyFreeSpClaimedThisWeek()) return false;
   try {
     const snoozeUntil = Number(window.localStorage.getItem(SNOOZE_SP_UNTIL_KEY) ?? '0');
-    if (Date.now() < snoozeUntil) return false;
+    if (now.getTime() < snoozeUntil) return false;
   } catch {
     // ignore
   }
-  const now = new Date();
-  const day = now.getDay();
-  // Trigger on or after the configured day/hour in the current week
-  if (day > settings.weeklyFreeSpDay) return true;
-  if (day === settings.weeklyFreeSpDay && now.getHours() >= settings.weeklyFreeSpHour) return true;
+  // Convert JS getDay() (0 = Sun .. 6 = Sat) to ISO day-of-week (1 = Mon .. 7 = Sun)
+  // so Sunday properly evaluates as after Tuesday in the same ISO week.
+  const toIsoDay = (d: number) => (d === 0 ? 7 : d);
+  const currentIsoDay = toIsoDay(now.getDay());
+  const targetIsoDay = toIsoDay(settings.weeklyFreeSpDay);
+  if (currentIsoDay > targetIsoDay) return true;
+  if (currentIsoDay === targetIsoDay && now.getHours() >= settings.weeklyFreeSpHour) return true;
   return false;
 }
 

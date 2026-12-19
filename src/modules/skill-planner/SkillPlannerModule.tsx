@@ -153,7 +153,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
     try {
       const resolved = await window.eveLens.skills.resolveRequirements(
         [{ typeId: item.typeId, targetLevel }],
-        activeCharacterId
+        targetCharId
       );
       setNodes(resolved);
     } finally {

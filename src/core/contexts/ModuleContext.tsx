@@ -54,34 +54,40 @@ export function ModuleProvider({ children }: { children: React.ReactNode }) {
   charsRef.current = characters;
   activeCharRef.current = activeCharacterId;
 
-  const mergeWithRegistry = useCallback((stored: ModuleConfigRecord[]): ModuleConfigRecord[] => {
-    const byId = new Map(stored.map((c) => [c.moduleId, c]));
-    let forceRegistryOrder = false;
-    try {
-      if (!localStorage.getItem('eveLens:sidebarOrderMigrated_065')) {
-        forceRegistryOrder = true;
-        localStorage.setItem('eveLens:sidebarOrderMigrated_065', '1');
-      }
-    } catch {
-      // ignore
-    }
-    return MODULE_REGISTRY.map((mod, idx) => {
-      const existing = byId.get(mod.id);
-      if (existing) {
-        return forceRegistryOrder ? { ...existing, sortOrder: idx } : existing;
-      }
-      return {
-        moduleId: mod.id,
-        enabled: mod.defaultEnabled ?? true,
-        sortOrder: idx,
-        settings: {}
-      };
-    }).sort((a, b) => a.sortOrder - b.sortOrder);
-  }, []);
+  const mergeWithRegistry = useCallback(
+    (stored: ModuleConfigRecord[], forceRegistryOrder = false): ModuleConfigRecord[] => {
+      const byId = new Map(stored.map((c) => [c.moduleId, c]));
+      return MODULE_REGISTRY.map((mod, idx) => {
+        const existing = byId.get(mod.id);
+        if (existing) {
+          return forceRegistryOrder ? { ...existing, sortOrder: idx } : existing;
+        }
+        return {
+          moduleId: mod.id,
+          enabled: mod.defaultEnabled ?? true,
+          sortOrder: idx,
+          settings: {}
+        };
+      }).sort((a, b) => a.sortOrder - b.sortOrder);
+    },
+    []
+  );
 
   useEffect(() => {
     void window.eveLens.app.getModuleConfigs().then((stored) => {
-      const merged = mergeWithRegistry(stored);
+      let forceRegistryOrder = false;
+      try {
+        if (!localStorage.getItem('eveLens:sidebarOrderMigrated_065')) {
+          forceRegistryOrder = true;
+          localStorage.setItem('eveLens:sidebarOrderMigrated_065', '1');
+        }
+      } catch {
+        // ignore storage errors
+      }
+      const merged = mergeWithRegistry(stored, forceRegistryOrder);
+      if (forceRegistryOrder && stored.length > 0) {
+        void window.eveLens.app.saveModuleConfigs(merged).catch(() => {});
+      }
       setConfigs(merged);
       setActiveModuleIdState((current) => {
         const isCurrentEnabled = merged.some((m) => m.moduleId === current && m.enabled);

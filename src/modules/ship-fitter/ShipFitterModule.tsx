@@ -326,7 +326,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         const s = await window.eveLens.fitting.simulate(t.shipTypeId, t.items, activeCharacterId, {
           skillOverrideLevel: override,
           implantTypeIds: simImplants.map((i) => i.typeId),
-          priceRegionId
+          priceRegionId: t.priceRegionId
         });
         return { tabId: t.id, fitName: t.fitName, stats: s };
       })
@@ -336,7 +336,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     return () => {
       cancelled = true;
     };
-  }, [compareOpen, fitTabs, activeCharacterId, simImplants, priceRegionId]);
+  }, [compareOpen, fitTabs, activeCharacterId, simImplants]);
   const [chargePickerTarget, setChargePickerTarget] = useState<{
     slot: FittingSlotItem['slot'];
     indexInSlot: number;
@@ -370,14 +370,19 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     void loadSaved();
   }, [loadSaved]);
 
+  const recalcSeqRef = useRef(0);
+
   const recalc = useCallback(async () => {
+    const seq = ++recalcSeqRef.current;
     const override = skillMode === 'character' ? null : Number(skillMode);
     const s = await window.eveLens.fitting.simulate(shipTypeId, items, activeCharacterId, {
       skillOverrideLevel: override,
       implantTypeIds: simImplants.map((i) => i.typeId),
       priceRegionId
     });
-    setRawStats(s);
+    if (seq === recalcSeqRef.current) {
+      setRawStats(s);
+    }
   }, [shipTypeId, items, activeCharacterId, skillMode, simImplants, priceRegionId]);
 
   useEffect(() => {

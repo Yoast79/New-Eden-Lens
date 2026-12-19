@@ -226,8 +226,14 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
       })();
     }
     void window.eveLens.intelTracker.getRecentEvents().then(setChatlogEvents);
-    const unsub = window.eveLens.intelTracker.onEventsSync(setChatlogEvents);
-    return () => unsub();
+    const unsubSync = window.eveLens.intelTracker.onEventsSync(setChatlogEvents);
+    const unsubEvent = window.eveLens.intelTracker.onEvent((ev) => {
+      setChatlogEvents((prev) => [ev, ...prev].slice(0, 150));
+    });
+    return () => {
+      unsubSync();
+      unsubEvent();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadSavedAndGates]);
 

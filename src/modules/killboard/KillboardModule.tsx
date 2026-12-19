@@ -381,6 +381,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
     setGEntityMatchMode('any');
     setGMinIskM('');
     setGNotify(true);
+    setGShowInOverlay(true);
     setGSound('ping');
     setGRules([]);
     setLocQuery('');
@@ -407,6 +408,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
     setGEntityMatchMode(g.entityMatchMode ?? 'any');
     setGMinIskM(g.minIsk > 0 ? String(Math.round(g.minIsk / 1_000_000)) : '');
     setGNotify(g.desktopNotify);
+    setGShowInOverlay(Boolean(g.isPopoutActive));
     try {
       const map = JSON.parse(localStorage.getItem('eveLens:kbTrackerSounds') || '{}') as Record<string, AlertSoundId>;
       setGSound(map[String(g.id)] ?? (g.audioAlert ? 'ping' : 'none'));
@@ -424,8 +426,11 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
   };
 
   const addRule = (rule: KillTrackerRuleDto) => {
-    if (gRules.some((r) => r.matchKind === rule.matchKind && r.targetId === rule.targetId)) return;
-    setGRules((prev) => [...prev, rule]);
+    setGRules((prev) =>
+      prev.some((r) => r.matchKind === rule.matchKind && r.targetId === rule.targetId)
+        ? prev
+        : [...prev, rule]
+    );
   };
 
   const handlePasteSystems = async () => {
@@ -509,11 +514,15 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
       enabled: true,
       rules: gRules
     });
+    let finalGroups = updated;
+    const targetId =
+      editingGroupId ??
+      (updated.length > 0 ? updated[updated.length - 1].id : null);
+    if (targetId !== null) {
+      finalGroups = await window.eveLens.killboard.setPopoutGroup(targetId, gShowInOverlay);
+    }
     try {
       const map = JSON.parse(localStorage.getItem('eveLens:kbTrackerSounds') || '{}') as Record<string, AlertSoundId>;
-      const targetId =
-        editingGroupId ??
-        (updated.length > 0 ? updated[updated.length - 1].id : null);
       if (targetId !== null) {
         map[String(targetId)] = gSound;
         localStorage.setItem('eveLens:kbTrackerSounds', JSON.stringify(map));
@@ -521,7 +530,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
     } catch {
       // ignore
     }
-    setGroups(updated);
+    setGroups(finalGroups);
     setModalOpen(false);
   };
 

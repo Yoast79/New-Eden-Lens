@@ -87,7 +87,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
       return (a[sortBy] - b[sortBy]) * mult;
     });
     return list;
-  }, [assets, search, sortBy, sortDir]);
+  }, [assets, assetScope, search, sortBy, sortDir]);
 
   const totalIsk = useMemo(() => filtered.reduce((s, a) => s + a.totalValue, 0), [filtered]);
 
@@ -129,9 +129,11 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
     }
 
     const out: Array<{ item: AssetItemDto; depth: number; childCount: number }> = [];
+    const visited = new Set<number>();
     const walk = (node: AssetItemDto, depth: number) => {
-      if (out.length >= 2000) return;
-      const kids = childrenByParent.get(node.itemId) ?? [];
+      if (out.length >= 2000 || visited.has(node.itemId)) return;
+      visited.add(node.itemId);
+      const kids = (childrenByParent.get(node.itemId) ?? []).filter((k) => !visited.has(k.itemId));
       out.push({ item: node, depth, childCount: kids.length });
       if (kids.length > 0 && (qActive || expandedContainers.has(node.itemId))) {
         for (const k of kids) walk(k, depth + 1);

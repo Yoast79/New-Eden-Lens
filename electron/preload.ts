@@ -141,14 +141,6 @@ const bridgeApi: ElectronBridgeApi = {
       ipcRenderer.on('killboard:new-kill', listener);
       return () => ipcRenderer.removeListener('killboard:new-kill', listener);
     },
-    onWatchlistHit: (cb) => {
-      const listener = (
-        _e: Electron.IpcRendererEvent,
-        data: { watch: KillWatchlistRow; kill: KillmailRow }
-      ) => cb(data);
-      ipcRenderer.on('killboard:watchlist-hit', listener);
-      return () => ipcRenderer.removeListener('killboard:watchlist-hit', listener);
-    },
     onPopoutGroupChanged: (cb) => {
       const listener = (_e: Electron.IpcRendererEvent, groupId: number | null) => cb(groupId);
       ipcRenderer.on('killboard:popout-group-changed', listener);
