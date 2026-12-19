@@ -73,6 +73,7 @@ export class MiningService {
   private fileListeners = new Map<string, string>();
   private liveOres = new Map<string, LiveMiningOreRow>();
   private liveOresByChar = new Map<string, Map<string, LiveMiningOreRow>>();
+  private polling = false;
   private livePriceCache = new Map<number, { raw: number; comp: number }>();
   private logDir: string = path.join(os.homedir(), 'Documents', 'EVE', 'logs', 'Gamelogs');
   private startedAt: number | null = null;
@@ -165,102 +166,122 @@ export class MiningService {
     }
   }
 
-  private async pollLogs(): Promise<void> {
-    if (!this.startedAt || !isReadableDirectory(this.logDir)) return;
-    const sinceMs = this.startedAt;
-    const prevKey = Array.from(this.liveOres.entries())
+  private buildPollStateKey(): string {
+    const oreKey = Array.from(this.liveOres.entries())
       .map(([k, v]) => `${k}:${v.quantity}:${v.rawValueIsk}`)
       .join('|');
-    this.liveOres.clear();
-    this.liveOresByChar.clear();
+    const charKey = Array.from(this.liveOresByChar.entries())
+      .map(
+        ([char, map]) =>
+          `${char}=[${Array.from(map.entries())
+            .map(([k, v]) => `${k}:${v.quantity}:${v.rawValueIsk}`)
+            .join(',')}]`
+      )
+      .join(';');
+    return `${oreKey}::${charKey}`;
+  }
+
+  private async pollLogs(): Promise<void> {
+    if (this.polling || !this.startedAt || !isReadableDirectory(this.logDir)) return;
+    this.polling = true;
     try {
-      const files = (await listRegularTxtFilesAsync(this.logDir))
-        .filter((f) => f.mtimeMs >= sinceMs - 60_000)
-        .sort((a, b) => b.mtimeMs - a.mtimeMs)
-        .slice(0, 5);
+      const sinceMs = this.startedAt;
+      const prevKey = this.buildPollStateKey();
+      this.liveOres.clear();
+      this.liveOresByChar.clear();
+      try {
+        const files = (await listRegularTxtFilesAsync(this.logDir))
+          .filter((f) => f.mtimeMs >= sinceMs - 60_000)
+          .sort((a, b) => b.mtimeMs - a.mtimeMs)
+          .slice(0, 5);
 
-      for (const file of files) {
-        try {
-          const content = readRegularFileCapped(file.full);
-          if (!content) continue;
-          let listener = this.fileListeners.get(file.full);
-          if (!listener) {
-            const lm = /^\s*Listener:\s*(.+)$/im.exec(content.slice(0, 1200));
-            if (lm) {
-              listener = lm[1].trim();
-              this.fileListeners.set(file.full, listener);
+        for (const file of files) {
+          try {
+            const content = readRegularFileCapped(file.full);
+            if (!content) continue;
+            let listener = this.fileListeners.get(file.full);
+            if (!listener) {
+              const lm = /^\s*Listener:\s*(.+)$/im.exec(content.slice(0, 1200));
+              if (lm) {
+                listener = lm[1].trim();
+                this.fileListeners.set(file.full, listener);
+              }
             }
+            for (const line of content.split(/\r?\n/)) {
+              this.parseMiningLine(line, sinceMs, listener);
+            }
+          } catch {
+            // ignore locked files
           }
-          for (const line of content.split(/\r?\n/)) {
-            this.parseMiningLine(line, sinceMs, listener);
-          }
-        } catch {
-          // ignore locked files
         }
-      }
 
-      // Fetch missing market quotes for any newly seen ore/gas/ice types
-      const missingIds = new Set<number>();
-      for (const ore of this.liveOres.values()) {
-        if (ore.typeId && !this.livePriceCache.has(ore.typeId)) {
-          missingIds.add(ore.typeId);
-          const spec = ORE_BY_TYPE_ID.get(ore.typeId);
-          if (spec?.compressedTypeId) missingIds.add(spec.compressedTypeId);
-        }
-      }
-      if (missingIds.size > 0) {
-        try {
-          const quotes = await this.marketService.getQuotesForTypes(this.liveRegionId, Array.from(missingIds));
-          const fallbackIds: number[] = [];
-          for (const ore of this.liveOres.values()) {
-            if (!ore.typeId) continue;
-            const rawQ = quotes[ore.typeId];
-            const rawUnit = rawQ?.sellMin || rawQ?.buyMax || 0;
+        // Fetch missing market quotes for any newly seen ore/gas/ice types
+        const missingIds = new Set<number>();
+        for (const ore of this.liveOres.values()) {
+          if (ore.typeId && !this.livePriceCache.has(ore.typeId)) {
+            missingIds.add(ore.typeId);
             const spec = ORE_BY_TYPE_ID.get(ore.typeId);
-            const compQ = spec?.compressedTypeId ? quotes[spec.compressedTypeId] : undefined;
-            const compUnit = compQ?.sellMin || compQ?.buyMax || rawUnit;
-            if (rawUnit > 0 || compUnit > 0) {
-              this.livePriceCache.set(ore.typeId, { raw: rawUnit, comp: compUnit });
-            } else {
-              fallbackIds.push(ore.typeId);
-              if (spec?.compressedTypeId) fallbackIds.push(spec.compressedTypeId);
-            }
+            if (spec?.compressedTypeId) missingIds.add(spec.compressedTypeId);
           }
-          if (fallbackIds.length > 0 && this.liveRegionId !== 10000002) {
-            const jitaQuotes = await this.marketService.getQuotesForTypes(10000002, fallbackIds);
+        }
+        if (missingIds.size > 0) {
+          try {
+            const quotes = await this.marketService.getQuotesForTypes(this.liveRegionId, Array.from(missingIds));
+            const fallbackIds: number[] = [];
             for (const ore of this.liveOres.values()) {
-              if (!ore.typeId || this.livePriceCache.has(ore.typeId)) continue;
-              const rawQ = jitaQuotes[ore.typeId];
+              if (!ore.typeId) continue;
+              const rawQ = quotes[ore.typeId];
               const rawUnit = rawQ?.sellMin || rawQ?.buyMax || 0;
               const spec = ORE_BY_TYPE_ID.get(ore.typeId);
-              const compQ = spec?.compressedTypeId ? jitaQuotes[spec.compressedTypeId] : undefined;
+              const compQ = spec?.compressedTypeId ? quotes[spec.compressedTypeId] : undefined;
               const compUnit = compQ?.sellMin || compQ?.buyMax || rawUnit;
               if (rawUnit > 0 || compUnit > 0) {
                 this.livePriceCache.set(ore.typeId, { raw: rawUnit, comp: compUnit });
+              } else {
+                fallbackIds.push(ore.typeId);
+                if (spec?.compressedTypeId) fallbackIds.push(spec.compressedTypeId);
               }
             }
+            if (fallbackIds.length > 0 && this.liveRegionId !== 10000002) {
+              const jitaQuotes = await this.marketService.getQuotesForTypes(10000002, fallbackIds);
+              for (const ore of this.liveOres.values()) {
+                if (!ore.typeId || this.livePriceCache.has(ore.typeId)) continue;
+                const rawQ = jitaQuotes[ore.typeId];
+                const rawUnit = rawQ?.sellMin || rawQ?.buyMax || 0;
+                const spec = ORE_BY_TYPE_ID.get(ore.typeId);
+                const compQ = spec?.compressedTypeId ? jitaQuotes[spec.compressedTypeId] : undefined;
+                const compUnit = compQ?.sellMin || compQ?.buyMax || rawUnit;
+                if (rawUnit > 0 || compUnit > 0) {
+                  this.livePriceCache.set(ore.typeId, { raw: rawUnit, comp: compUnit });
+                }
+              }
+            }
+          } catch {
+            // ignore offline quote errors
           }
-        } catch {
-          // ignore offline quote errors
         }
-      }
 
-      for (const ore of this.liveOres.values()) {
-        if (!ore.typeId) continue;
-        const p = this.livePriceCache.get(ore.typeId);
-        if (p) {
-          ore.rawValueIsk = Math.round(ore.quantity * p.raw);
-          ore.compressedValueIsk = Math.round(ore.quantity * p.comp);
+        const applyPrice = (ore: LiveMiningOreRow) => {
+          if (!ore.typeId) return;
+          const p = this.livePriceCache.get(ore.typeId);
+          if (p) {
+            ore.rawValueIsk = Math.round(ore.quantity * p.raw);
+            ore.compressedValueIsk = Math.round(ore.quantity * p.comp);
+          }
+        };
+        for (const ore of this.liveOres.values()) applyPrice(ore);
+        for (const charMap of this.liveOresByChar.values()) {
+          for (const ore of charMap.values()) applyPrice(ore);
         }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
-    }
-    const nextKey = Array.from(this.liveOres.entries())
-      .map(([k, v]) => `${k}:${v.quantity}:${v.rawValueIsk}`)
-      .join('|');
-    if (nextKey !== prevKey) {
-      this.broadcastLiveUpdate();
+      const nextKey = this.buildPollStateKey();
+      if (nextKey !== prevKey) {
+        this.broadcastLiveUpdate();
+      }
+    } finally {
+      this.polling = false;
     }
   }
 

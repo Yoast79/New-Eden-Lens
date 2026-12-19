@@ -1322,10 +1322,11 @@ function CompactMining() {
                           characterName: cname,
                           shipName: 'Mining Ship',
                           boostName: 'No Boost',
+                          durationSec,
                           totalUnits: cs?.totalUnits ?? 0,
                           totalVolumeM3: cs?.totalVolumeM3 ?? 0,
-                          totalRawIsk: cs?.totalRawIsk ?? 0,
-                          totalCompressedIsk: cs?.totalCompressedIsk ?? 0,
+                          rawIsk: cs?.totalRawIsk ?? 0,
+                          compressedIsk: cs?.totalCompressedIsk ?? 0,
                           ores: cs?.ores ?? []
                         };
                       })

@@ -195,7 +195,7 @@ export class IntelTrackerService {
         }
         const localSys = channelName === 'Local' ? this.fileLocalSystem.get(full) : undefined;
         const effectiveChannel = localSys ? `${localSys} Local` : channelName;
-        this.processChatLine(effectiveChannel, rawLine);
+        this.processChatLine(channelName, rawLine, effectiveChannel);
       }
     }
     await this.pollGamelogs();
@@ -287,7 +287,8 @@ export class IntelTrackerService {
     }
   }
 
-  private processChatLine(channel: string, rawLine: string): void {
+  private processChatLine(channel: string, rawLine: string, displayChannel?: string): void {
+    const shownChannel = displayChannel ?? channel;
     // Format: [ 2026.11.25 19:20:01 ] Sender > message
     const match = /^\[\s*[\d.\s:]+\s*\]\s*([^>]+)>\s*(.+)$/.exec(rawLine.trim());
     if (!match) return;
@@ -304,7 +305,7 @@ export class IntelTrackerService {
 
     // 9. Deduplicate identical chat lines across multi-box log files / setups within 5s
     const now = Date.now();
-    const dedupKey = `${channel.toLowerCase()}|${lowerSender}|${message.toLowerCase()}`;
+    const dedupKey = `${shownChannel.toLowerCase()}|${lowerSender}|${message.toLowerCase()}`;
     const prevSeen = this.recentLineDedup.get(dedupKey);
     if (prevSeen && now - prevSeen < 5000) {
       return;
@@ -347,8 +348,10 @@ export class IntelTrackerService {
       for (const setup of enabledSetups) {
         const chMatches =
           setup.channels.length > 0
-            ? setup.channels.includes(channel)
-            : this.selectedChannels.size === 0 || this.selectedChannels.has(channel);
+            ? setup.channels.includes(channel) || setup.channels.includes(shownChannel)
+            : this.selectedChannels.size === 0 ||
+              this.selectedChannels.has(channel) ||
+              this.selectedChannels.has(shownChannel);
         if (!chMatches) continue;
 
         const isRangeBased = setup.rangeBased !== false;
@@ -436,7 +439,13 @@ export class IntelTrackerService {
 
       if (matchedSetupIds.length === 0) return;
     } else {
-      if (this.selectedChannels.size > 0 && !this.selectedChannels.has(channel)) return;
+      if (
+        this.selectedChannels.size > 0 &&
+        !this.selectedChannels.has(channel) &&
+        !this.selectedChannels.has(shownChannel)
+      ) {
+        return;
+      }
       for (const w of this.watches) {
         if (lowerMsg.includes(w.toLowerCase()) || lowerSender.includes(w.toLowerCase())) {
           matchedWatchesSet.add(w);
@@ -453,7 +462,7 @@ export class IntelTrackerService {
     const event: IntelTrackerAlertEvent = {
       id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
       timestamp: now,
-      channel,
+      channel: shownChannel,
       sender,
       message,
       systemName: systemMatch?.solarSystemName ?? null,
@@ -485,7 +494,7 @@ export class IntelTrackerService {
       (matchedWatches.length > 0 || nameCalled || (primaryJumpsAway !== null && primaryJumpsAway <= this.maxAlertJumps))
     ) {
       new Notification({
-        title: nameCalled ? `Name Called (${channel})` : `IntelTracker Intel (${channel})`,
+        title: nameCalled ? `Name Called (${shownChannel})` : `IntelTracker Intel (${shownChannel})`,
         body: `${systemMatch ? `${systemMatch.solarSystemName}${primaryJumpsAway !== null ? ` (${primaryJumpsAway}j)` : ''}: ` : ''}${sender}: ${message}`
       }).show();
     }

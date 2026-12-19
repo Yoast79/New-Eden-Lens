@@ -133,8 +133,10 @@ export class LocalDatabase {
   }
 
   private flushing = false;
+  private writeVersion = 0;
 
   private scheduleFlush(): void {
+    this.writeVersion += 1;
     this.dirty = true;
     if (this.flushTimer) return;
     this.flushTimer = setTimeout(() => {
@@ -146,14 +148,46 @@ export class LocalDatabase {
   private async flushAsync(): Promise<void> {
     if (!this.db || !this.dirty || this.flushing) return;
     this.flushing = true;
+    const version = this.writeVersion;
+    const tmpPath = `${this.dbPath}.tmp`;
     try {
-      const data = this.db.export();
-      const tmpPath = `${this.dbPath}.tmp`;
-      await fs.promises.writeFile(tmpPath, Buffer.from(data));
-      await fs.promises.rename(tmpPath, this.dbPath);
-      this.dirty = false;
-    } catch {
-      // ignore transient write errors; next flush will retry
+      const buf = Buffer.from(this.db.export());
+      await fs.promises.writeFile(tmpPath, buf);
+      let renamed = false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await fs.promises.rename(tmpPath, this.dbPath);
+          renamed = true;
+          break;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') {
+            throw err;
+          }
+        }
+      }
+      if (!renamed) {
+        await fs.promises.writeFile(this.dbPath, buf);
+        try {
+          await fs.promises.unlink(tmpPath);
+        } catch {
+          // ignore cleanup failure on locked tmp file
+        }
+      }
+      if (this.writeVersion === version) {
+        this.dirty = false;
+      } else if (this.db) {
+        this.scheduleFlush();
+      }
+    } catch (err) {
+      console.warn('[LocalDatabase] Async flush failed; will retry:', err);
+      this.dirty = true;
+      if (!this.flushTimer && this.db) {
+        this.flushTimer = setTimeout(() => {
+          this.flushTimer = null;
+          void this.flushAsync();
+        }, 1500);
+      }
     } finally {
       this.flushing = false;
     }
@@ -165,14 +199,54 @@ export class LocalDatabase {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
-    const data = this.db.export();
+    const version = this.writeVersion;
+    const buf = Buffer.from(this.db.export());
     const tmpPath = `${this.dbPath}.tmp`;
-    fs.writeFileSync(tmpPath, Buffer.from(data));
-    fs.renameSync(tmpPath, this.dbPath);
-    this.dirty = false;
+    try {
+      fs.writeFileSync(tmpPath, buf);
+      let renamed = false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          fs.renameSync(tmpPath, this.dbPath);
+          renamed = true;
+          break;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') {
+            throw err;
+          }
+        }
+      }
+      if (!renamed) {
+        fs.writeFileSync(this.dbPath, buf);
+        try {
+          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch {
+          // ignore cleanup failure on locked tmp file
+        }
+      }
+      if (this.writeVersion === version) {
+        this.dirty = false;
+      } else if (this.db) {
+        this.scheduleFlush();
+      }
+    } catch (err) {
+      console.warn('[LocalDatabase] Flush failed; will retry:', err);
+      this.dirty = true;
+      if (!this.flushTimer && this.db) {
+        this.flushTimer = setTimeout(() => {
+          this.flushTimer = null;
+          void this.flushAsync();
+        }, 1500);
+      }
+    }
   }
 
   close(): void {
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
     if (this.dirty) {
       this.flushNow();
     }

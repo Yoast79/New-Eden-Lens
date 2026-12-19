@@ -1,5 +1,13 @@
 import type { InvTypeRow, SdeStatusSnapshot, SolarSystemRow } from '@shared/types/esi';
 import type { LocalDatabase } from '../connection';
+import npcStationsJson from '../../data/npc-stations.json';
+
+interface NpcStationSeed {
+  id: number;
+  name: string;
+  solarSystemId: number;
+  ownerName?: string;
+}
 
 export class SdeRepository {
   constructor(private readonly db: LocalDatabase) {}
@@ -75,7 +83,7 @@ export class SdeRepository {
     if (ids.length === 0) return [];
     const ph = ids.map(() => '?').join(',');
     try {
-      return this.db.all<{
+      const rows = this.db.all<{
         stationId: number;
         stationName: string;
         solarSystemId: number;
@@ -95,6 +103,63 @@ export class SdeRepository {
          LIMIT 250`,
         ids
       );
+      if (rows.length > 0) return rows;
+    } catch {
+      // fall through to bundled NPC stations fallback
+    }
+
+    // Fallback for existing databases before SDE re-import: map corpIds -> ownerName via cached NPC corp directory
+    try {
+      const cachedCorps = this.db.get<{ value: string }>(
+        "SELECT value FROM app_settings WHERE key = 'npcLpCorpsCache'"
+      );
+      if (!cachedCorps?.value) return [];
+      const parsedCorps = JSON.parse(cachedCorps.value) as Array<{ id: number; name: string }>;
+      const corpNameById = new Map<number, string>();
+      for (const c of parsedCorps) {
+        if (c && typeof c.id === 'number' && typeof c.name === 'string') {
+          corpNameById.set(c.id, c.name);
+        }
+      }
+      const corpIdByLowerName = new Map<string, number>();
+      for (const id of ids) {
+        const name = corpNameById.get(id);
+        if (name) corpIdByLowerName.set(name.toLowerCase(), id);
+      }
+      if (corpIdByLowerName.size === 0) return [];
+
+      const sysMeta = new Map<number, { name: string; security: number }>();
+      for (const s of this.db.all<{ solar_system_id: number; solar_system_name: string; security: number }>(
+        'SELECT solar_system_id, solar_system_name, security FROM sde_solar_systems'
+      )) {
+        sysMeta.set(s.solar_system_id, { name: s.solar_system_name, security: s.security });
+      }
+
+      const matched: Array<{
+        stationId: number;
+        stationName: string;
+        solarSystemId: number;
+        solarSystemName: string;
+        security: number;
+        corporationId: number;
+      }> = [];
+      for (const st of npcStationsJson as NpcStationSeed[]) {
+        const ownerLower = st.ownerName?.toLowerCase();
+        if (!ownerLower) continue;
+        const corpId = corpIdByLowerName.get(ownerLower);
+        if (corpId === undefined) continue;
+        const sys = sysMeta.get(st.solarSystemId);
+        matched.push({
+          stationId: st.id,
+          stationName: st.name,
+          solarSystemId: st.solarSystemId,
+          solarSystemName: sys?.name ?? `System ${st.solarSystemId}`,
+          security: sys?.security ?? 0,
+          corporationId: corpId
+        });
+      }
+      matched.sort((a, b) => b.security - a.security || a.stationName.localeCompare(b.stationName));
+      return matched.slice(0, 250);
     } catch {
       return [];
     }

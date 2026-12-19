@@ -17,6 +17,7 @@ import {
   Users
 } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
+import { normalizeMultiboxPilot, type MultiboxPilotInput } from '@shared/utils/miningSession';
 import type { ModuleProps } from '@shared/types/module';
 import type { MiningLedgerSummaryDto } from '@shared/types/modules-data';
 import { formatIsk } from '@/core/utils/format';
@@ -352,17 +353,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
         rawValueIsk: number;
         compressedValueIsk: number;
       }>;
-      multiboxPilots?: Array<{
-        characterId: number;
-        characterName: string;
-        shipName: string;
-        durationSec: number;
-        totalVolumeM3: number;
-        totalUnits: number;
-        rawIsk: number;
-        compressedIsk: number;
-        ores: Array<{ typeName: string; quantity: number; volumeM3: number }>;
-      }>;
+      multiboxPilots?: MultiboxPilotInput[];
     }>
   >(() => {
     try {
@@ -1631,7 +1622,9 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
               </button>
             </div>
             {selectedSession.multiboxPilots && selectedSession.multiboxPilots.length > 0 && (() => {
-              const pilots = selectedSession.multiboxPilots!;
+              const pilots = selectedSession.multiboxPilots!.map((p) =>
+                normalizeMultiboxPilot(p, selectedSession.durationSec)
+              );
               const totVol = pilots.reduce((s, p) => s + p.totalVolumeM3, 0);
               const totUnits = pilots.reduce((s, p) => s + p.totalUnits, 0);
               const totRaw = pilots.reduce((s, p) => s + p.rawIsk, 0);
@@ -1658,7 +1651,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
                             </div>
                             <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
                               <div className="text-[9px] text-eve-muted">Boost Received</div>
-                              <div className="font-semibold text-eve-text">-</div>
+                              <div className="font-semibold text-eve-text">{p.boostName}</div>
                             </div>
                             <div className="border border-eve-border/50 bg-eve-panel/50 p-1">
                               <div className="text-[9px] text-eve-muted">Total Mined</div>

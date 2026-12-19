@@ -63,43 +63,57 @@ export class MarketService {
       }
     }
 
-    // Fast batch lookup via Fuzzwork Market API (200 types per request instead of 1 ESI call per type)
+    // Fast batch lookup via Fuzzwork Market API (200 types per request, grouped by effective region)
+    const staleByRegion = new Map<number, number[]>();
+    for (const typeId of staleIds) {
+      const effRegion = resolveEffectiveRegion(regionId, typeId);
+      const list = staleByRegion.get(effRegion) ?? [];
+      list.push(typeId);
+      staleByRegion.set(effRegion, list);
+    }
+
     const remainingStale: number[] = [];
-    for (let i = 0; i < staleIds.length; i += 200) {
-      const chunk = staleIds.slice(i, i + 200);
-      try {
-        const url = `https://market.fuzzwork.co.uk/aggregates/?region=${regionId}&types=${chunk.join(',')}`;
-        const res = await fetch(url, {
-          headers: { 'User-Agent': 'NewEdenLens/0.9.2', Accept: 'application/json' }
-        });
-        if (!res.ok) {
+    for (const [effRegion, effTypeIds] of staleByRegion.entries()) {
+      for (let i = 0; i < effTypeIds.length; i += 200) {
+        const chunk = effTypeIds.slice(i, i + 200);
+        try {
+          const url = `https://market.fuzzwork.co.uk/aggregates/?region=${effRegion}&types=${chunk.join(',')}`;
+          const res = await fetch(url, {
+            headers: { 'User-Agent': 'NewEdenLens/0.9.2', Accept: 'application/json' }
+          });
+          if (!res.ok) {
+            remainingStale.push(...chunk);
+            continue;
+          }
+          const data = (await res.json()) as Record<
+            string,
+            { buy?: { max?: string; volume?: string }; sell?: { min?: string; volume?: string } }
+          >;
+          const fetchedAt = Date.now();
+          for (const typeId of chunk) {
+            const entry = data[String(typeId)];
+            const buyMax = Number(entry?.buy?.max ?? 0) || 0;
+            const sellMin = Number(entry?.sell?.min ?? 0) || 0;
+            if (typeId === PLEX_TYPE_ID && buyMax === 0 && sellMin === 0) {
+              remainingStale.push(typeId);
+              continue;
+            }
+            const buyVolume = Number(entry?.buy?.volume ?? 0) || 0;
+            const sellVolume = Number(entry?.sell?.volume ?? 0) || 0;
+            result[typeId] = {
+              typeId,
+              regionId,
+              buyMax,
+              sellMin,
+              split: buyMax > 0 && sellMin > 0 ? (buyMax + sellMin) / 2 : buyMax || sellMin,
+              buyVolume,
+              sellVolume,
+              fetchedAt
+            };
+          }
+        } catch {
           remainingStale.push(...chunk);
-          continue;
         }
-        const data = (await res.json()) as Record<
-          string,
-          { buy?: { max?: string; volume?: string }; sell?: { min?: string; volume?: string } }
-        >;
-        const fetchedAt = Date.now();
-        for (const typeId of chunk) {
-          const entry = data[String(typeId)];
-          const buyMax = Number(entry?.buy?.max ?? 0) || 0;
-          const sellMin = Number(entry?.sell?.min ?? 0) || 0;
-          const buyVolume = Number(entry?.buy?.volume ?? 0) || 0;
-          const sellVolume = Number(entry?.sell?.volume ?? 0) || 0;
-          result[typeId] = {
-            typeId,
-            regionId,
-            buyMax,
-            sellMin,
-            split: buyMax > 0 && sellMin > 0 ? (buyMax + sellMin) / 2 : buyMax || sellMin,
-            buyVolume,
-            sellVolume,
-            fetchedAt
-          };
-        }
-      } catch {
-        remainingStale.push(...chunk);
       }
     }
 
@@ -410,14 +424,10 @@ export class MarketService {
       required_items: Array<{ type_id: number; quantity: number }>;
     }
 
-    const res = await fetch(
-      `https://esi.evetech.net/latest/loyalty/stores/${corporationId}/offers/?datasource=tranquility`,
-      { headers: { 'User-Agent': 'NewEdenLens/0.1.0', Accept: 'application/json' } }
+    const rawOffers = await this.esiClient.request<EsiLpOffer[]>(
+      `/latest/loyalty/stores/${corporationId}/offers/`,
+      { query: { datasource: 'tranquility' } }
     );
-    if (!res.ok) {
-      throw new Error(`ESI LP store returned HTTP ${res.status}`);
-    }
-    const rawOffers = (await res.json()) as EsiLpOffer[];
     if (!Array.isArray(rawOffers) || rawOffers.length === 0) return [];
 
     const allTypeIds = new Set<number>();
@@ -529,12 +539,10 @@ export class MarketService {
       await Promise.all(
         chunk.map(async (c) => {
           try {
-            const res = await fetch(
-              `https://esi.evetech.net/latest/loyalty/stores/${c.id}/offers/?datasource=tranquility`,
-              { headers: { 'User-Agent': 'NewEdenLens/0.9.2', Accept: 'application/json' } }
+            const offers = await this.esiClient.request<Array<{ type_id?: number }>>(
+              `/latest/loyalty/stores/${c.id}/offers/`,
+              { query: { datasource: 'tranquility' } }
             );
-            if (!res.ok) return;
-            const offers = (await res.json()) as Array<{ type_id?: number }>;
             if (!Array.isArray(offers)) return;
             for (const o of offers) {
               if (!o.type_id) continue;
@@ -613,13 +621,11 @@ export class MarketService {
       const corpIds = Array.from(new Set(rows.map((r) => r.corporation_id)));
       const nameMap = new Map<number, string>();
       try {
-        const res = await fetch('https://esi.evetech.net/latest/universe/names/?datasource=tranquility', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'User-Agent': 'NewEdenLens/0.1.0' },
-          body: JSON.stringify(corpIds)
-        });
-        if (res.ok) {
-          const names = (await res.json()) as Array<{ id: number; name: string }>;
+        const names = await this.esiClient.request<Array<{ id: number; name: string }>>(
+          '/universe/names',
+          { method: 'POST', body: corpIds }
+        );
+        if (Array.isArray(names)) {
           for (const n of names) nameMap.set(n.id, n.name);
         }
       } catch {
@@ -662,11 +668,9 @@ export class MarketService {
       }
     }
 
-    const res = await fetch('https://esi.evetech.net/latest/corporations/npccorps/?datasource=tranquility', {
-      headers: { 'User-Agent': 'NewEdenLens/0.1.0', Accept: 'application/json' }
-    });
-    if (!res.ok) return [];
-    const ids = (await res.json()) as number[];
+    const ids = await this.esiClient
+      .request<number[]>('/latest/corporations/npccorps/', { query: { datasource: 'tranquility' } })
+      .catch(() => null);
     if (!Array.isArray(ids) || ids.length === 0) return [];
 
     // Filter strictly to NPC corporations that actually have a non-empty LP store
@@ -676,14 +680,11 @@ export class MarketService {
       await Promise.all(
         batch.map(async (id) => {
           try {
-            const storeRes = await fetch(
-              `https://esi.evetech.net/latest/loyalty/stores/${id}/offers/?datasource=tranquility`,
-              { headers: { 'User-Agent': 'NewEdenLens/0.1.0', Accept: 'application/json' } }
+            const offers = await this.esiClient.request<unknown[]>(
+              `/latest/loyalty/stores/${id}/offers/`,
+              { query: { datasource: 'tranquility' } }
             );
-            if (storeRes.ok) {
-              const offers = (await storeRes.json()) as unknown[];
-              if (Array.isArray(offers) && offers.length > 0) lpCorpIds.push(id);
-            }
+            if (Array.isArray(offers) && offers.length > 0) lpCorpIds.push(id);
           } catch {
             // ignore transient store probe error
           }
@@ -694,13 +695,13 @@ export class MarketService {
     const resolved: Array<{ id: number; name: string }> = [];
     for (let i = 0; i < lpCorpIds.length; i += 500) {
       const chunk = lpCorpIds.slice(i, i + 500);
-      const nRes = await fetch('https://esi.evetech.net/latest/universe/names/?datasource=tranquility', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'User-Agent': 'NewEdenLens/0.1.0' },
-        body: JSON.stringify(chunk)
-      }).catch(() => null);
-      if (nRes && nRes.ok) {
-        const names = (await nRes.json()) as Array<{ id: number; name: string }>;
+      const names = await this.esiClient
+        .request<Array<{ id: number; name: string }>>('/universe/names', {
+          method: 'POST',
+          body: chunk
+        })
+        .catch(() => null);
+      if (Array.isArray(names)) {
         for (const n of names) {
           if (n.id && n.name) resolved.push({ id: n.id, name: n.name });
         }
