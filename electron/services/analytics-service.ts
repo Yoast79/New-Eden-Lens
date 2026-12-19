@@ -1,3 +1,4 @@
+import { BrowserWindow } from 'electron';
 import type {
   CorpAllianceDetailDto,
   OrgSummaryDto,
@@ -47,17 +48,37 @@ export class AnalyticsService {
     private readonly skillPlanner: SkillPlannerService
   ) { }
 
-  async syncAndGetAnalytics(characterId: number | null): Promise<PilotAnalyticsDto> {
-    const targetIds =
-      characterId !== null
-        ? [characterId]
-        : this.characterRepo.listCharacters().map((c) => c.characterId);
+  private emitProgress(pct: number, label: string, scope: 'pilot' | 'org' = 'pilot'): void {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    const wins =
+      typeof BrowserWindow?.getAllWindows === 'function' ? BrowserWindow.getAllWindows() : [];
+    for (const win of wins) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('analytics:progress', { pct: clamped, label, scope });
+      }
+    }
+  }
 
-    for (const cid of targetIds) {
+  async syncAndGetAnalytics(characterId: number | null): Promise<PilotAnalyticsDto> {
+    this.emitProgress(5, 'Preparing pilot analytics...', 'pilot');
+    const allChars = this.characterRepo.listCharacters();
+    const targetIds =
+      characterId !== null ? [characterId] : allChars.map((c) => c.characterId);
+
+    for (let i = 0; i < targetIds.length; i++) {
+      const cid = targetIds[i];
+      const cName = allChars.find((c) => c.characterId === cid)?.characterName ?? `Pilot #${cid}`;
+      const pct = 10 + Math.round((i / Math.max(1, targetIds.length)) * 35);
+      this.emitProgress(
+        pct,
+        `Syncing wallet, journal & assets (${i + 1}/${targetIds.length}: ${cName})...`,
+        'pilot'
+      );
       await this.syncCharacterFinanceAndClones(cid);
     }
 
     const now = Date.now();
+    this.emitProgress(48, 'Syncing global market prices...', 'pilot');
     await this.ensureGlobalPricesSynced(now);
 
     const rawSnapshots =
@@ -146,6 +167,7 @@ export class AnalyticsService {
     const iskPerHour = Math.round(sumSince(3600 * 1000));
 
     // Live Jita PLEX price (typeId 44992)
+    this.emitProgress(53, 'Fetching live PLEX price & valuing assets...', 'pilot');
     const plexUnitPriceIsk = await this.getLivePlexPrice(now);
 
     // Assets audit (single-item top asset & hull-only top ship + owner)
@@ -229,6 +251,12 @@ export class AnalyticsService {
     let securityStatus: number | null = null;
 
     const charsMeta = this.characterRepo.listCharacters();
+    let metaDone = 0;
+    this.emitProgress(
+      58,
+      `Syncing orders, contracts & skills (0/${Math.max(1, targetIds.length)})...`,
+      'pilot'
+    );
     await Promise.all(
       targetIds.map(async (cid) => {
         const meta = charsMeta.find((c) => c.characterId === cid);
@@ -243,7 +271,7 @@ export class AnalyticsService {
             : Promise.resolve([]),
           meta?.scopes.includes('esi-contracts.read_character_contracts.v1')
             ? this.esiClient
-                .request<Array<{ status: string }>>(`/characters/${cid}/contracts/`, {
+                .requestAllPages<{ status: string }>(`/characters/${cid}/contracts/`, {
                   characterId: cid
                 })
                 .catch(() => [])
@@ -286,6 +314,13 @@ export class AnalyticsService {
           birthday = pub.birthday;
           securityStatus = pub.securityStatus;
         }
+        metaDone += 1;
+        const pct = 58 + Math.round((metaDone / Math.max(1, targetIds.length)) * 16);
+        this.emitProgress(
+          pct,
+          `Syncing orders, contracts & skills (${metaDone}/${targetIds.length})...`,
+          'pilot'
+        );
       })
     );
 
@@ -318,6 +353,12 @@ export class AnalyticsService {
     let biggestLossId: number | null = null;
     let biggestLossOwner: string | null = null;
 
+    let zkbDone = 0;
+    this.emitProgress(
+      76,
+      `Fetching zKillboard combat stats (0/${Math.max(1, targetIds.length)})...`,
+      'pilot'
+    );
     await Promise.all(
       targetIds.map(async (cid) => {
         const ownerName = charsMeta.find((c) => c.characterId === cid)?.characterName ?? `Pilot #${cid}`;
@@ -326,6 +367,13 @@ export class AnalyticsService {
           this.fetchZkbBiggest(cid, 'kills', now),
           this.fetchZkbBiggest(cid, 'losses', now)
         ]);
+        zkbDone += 1;
+        const pct = 76 + Math.round((zkbDone / Math.max(1, targetIds.length)) * 16);
+        this.emitProgress(
+          pct,
+          `Fetching zKillboard combat stats (${zkbDone}/${targetIds.length})...`,
+          'pilot'
+        );
 
         if (stats) {
           zkbCount += 1;
@@ -450,6 +498,7 @@ export class AnalyticsService {
     };
 
     if (cloneTarget !== null) {
+      this.emitProgress(95, 'Syncing clone & implant status...', 'pilot');
       const cloneRow = this.db.get<{
         home_location_id: number | null;
         last_clone_jump_date: number | null;
@@ -494,6 +543,7 @@ export class AnalyticsService {
       };
     }
 
+    this.emitProgress(100, 'Complete', 'pilot');
     return {
       totalWalletBalance,
       totalAssetValue,
@@ -1184,6 +1234,7 @@ export class AnalyticsService {
   }
 
   async getCorpAllianceDetail(characterId: number | null): Promise<CorpAllianceDetailDto> {
+    this.emitProgress(10, 'Loading corporation & alliance profile...', 'org');
     const chars = this.characterRepo.listCharacters();
     const target =
       (characterId !== null ? chars.find((c) => c.characterId === characterId) : null) ??
@@ -1259,6 +1310,13 @@ export class AnalyticsService {
 
     for (let i = 0; i < corpIdsToLoad.length; i += 10) {
       const batch = corpIdsToLoad.slice(i, i + 10);
+      const loadedCount = Math.min(i + batch.length, corpIdsToLoad.length);
+      const pct = 20 + Math.round((loadedCount / Math.max(1, corpIdsToLoad.length)) * 62);
+      this.emitProgress(
+        pct,
+        `Loading alliance member corporations (${loadedCount}/${corpIdsToLoad.length})...`,
+        'org'
+      );
       await Promise.all(
         batch.map(async (mcId) => {
           const mc = await this.fetchCorpInfo(mcId);
@@ -1295,11 +1353,13 @@ export class AnalyticsService {
       homeStationName = st?.name ?? `Station #${corp.homeStationId}`;
     }
 
+    this.emitProgress(88, 'Fetching corporation & alliance killboard stats...', 'org');
     const [corpCombat, allianceCombat] = await Promise.all([
       this.fetchZkbOrgStats('corporationID', corpId, Date.now()),
       allianceId ? this.fetchZkbOrgStats('allianceID', allianceId, Date.now()) : Promise.resolve(null)
     ]);
 
+    this.emitProgress(100, 'Complete', 'org');
     return {
       corporation: {
         corporationId: corpId,
@@ -1342,6 +1402,7 @@ export class AnalyticsService {
   }
 
   async getAllCorporations(): Promise<Array<NonNullable<CorpAllianceDetailDto['corporation']>>> {
+    this.emitProgress(15, 'Resolving linked corporations...', 'org');
     const chars = this.characterRepo.listCharacters();
     const byCorp = new Map<
       number,
@@ -1377,10 +1438,14 @@ export class AnalyticsService {
     }
 
     const out: Array<NonNullable<CorpAllianceDetailDto['corporation']>> = [];
+    let corpsDone = 0;
     await Promise.all(
       Array.from(byCorp.entries()).map(async ([corpId, meta]) => {
         const corp = await this.fetchCorpInfo(corpId);
-        if (!corp) return;
+        if (!corp) {
+          corpsDone += 1;
+          return;
+        }
         const [ceoRes, walletsRes, combatStats] = await Promise.all([
           corp.ceoId
             ? this.esiClient
@@ -1424,9 +1489,13 @@ export class AnalyticsService {
           pilots: meta.pilots,
           combatStats
         });
+        corpsDone += 1;
+        const pct = 25 + Math.round((corpsDone / Math.max(1, byCorp.size)) * 67);
+        this.emitProgress(pct, `Loading corporation details (${corpsDone}/${byCorp.size})...`, 'org');
       })
     );
 
+    this.emitProgress(100, 'Complete', 'org');
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 }

@@ -342,6 +342,9 @@ export interface ElectronBridgeApi {
     getOrgSummaries: () => Promise<OrgSummaryDto[]>;
     getCorpAllianceDetail: (characterId: number | null) => Promise<CorpAllianceDetailDto>;
     getAllCorporations: () => Promise<Array<NonNullable<CorpAllianceDetailDto['corporation']>>>;
+    onProgress: (
+      cb: (progress: { pct: number; label: string; scope?: 'pilot' | 'org' }) => void
+    ) => () => void;
   };
   mail: {
     getMailbox: (characterId: number | null, forceRefresh?: boolean) => Promise<MailSummaryDto>;

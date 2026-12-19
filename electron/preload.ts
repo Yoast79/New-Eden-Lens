@@ -186,7 +186,15 @@ const bridgeApi: ElectronBridgeApi = {
     getOrgSummaries: () => ipcRenderer.invoke('analytics:getOrgSummaries'),
     getCorpAllianceDetail: (characterId) =>
       ipcRenderer.invoke('analytics:getCorpAllianceDetail', characterId),
-    getAllCorporations: () => ipcRenderer.invoke('analytics:getAllCorporations')
+    getAllCorporations: () => ipcRenderer.invoke('analytics:getAllCorporations'),
+    onProgress: (cb) => {
+      const listener = (
+        _e: unknown,
+        p: { pct: number; label: string; scope?: 'pilot' | 'org' }
+      ) => cb(p);
+      ipcRenderer.on('analytics:progress', listener);
+      return () => ipcRenderer.removeListener('analytics:progress', listener);
+    }
   },
   mail: {
     getMailbox: (characterId, forceRefresh) =>

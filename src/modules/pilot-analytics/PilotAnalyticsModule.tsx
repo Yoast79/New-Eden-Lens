@@ -33,6 +33,7 @@ import { AllPilotsOverviewTab } from './AllPilotsOverviewTab';
 import { EveIcon } from '@/core/components/EveIcon';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
+import { useLoadingDiagnostics } from '@/core/hooks/useLoadingDiagnostics';
 import { formatDate, formatIsk } from '@/core/utils/format';
 
 type CharInfoTab = 'character' | 'all' | 'overview' | 'corporation' | 'alliance';
@@ -64,7 +65,10 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
   const [allCorps, setAllCorps] = useState<Array<NonNullable<CorpAllianceDetailDto['corporation']>>>([]);
   const [loading, setLoading] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
+  const [loadLabel, setLoadLabel] = useState('Loading Data...');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [cooldownSec, setCooldownSec] = useState(0);
+  const loadDiag = useLoadingDiagnostics(loading, `${loadProgress}:${loadLabel}`, loadLabel);
 
   const [selectedMetric, setSelectedMetric] = useState<MetricSpec | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>('30d');
@@ -75,37 +79,66 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
     }
   }, [activeCharacterId, selectedCharId]);
 
+  useEffect(() => {
+    return window.eveLens.analytics.onProgress((p) => {
+      if (!loading) return;
+      setLoadProgress(p.pct);
+      if (p.label) setLoadLabel(p.label);
+    });
+  }, [loading]);
+
   const queryCharId = activeTab === 'all' ? null : (selectedCharId ?? activeCharacterId);
 
-  const loadAnalytics = useCallback(async () => {
+  const loadPilotAnalytics = useCallback(async () => {
     setLoading(true);
-    setLoadProgress(15);
-    let completed = 0;
-    const bump = () => {
-      completed += 1;
-      setLoadProgress(Math.min(95, 15 + Math.round((completed / 3) * 80)));
-    };
+    setLoadError(null);
+    setLoadProgress(5);
+    setLoadLabel('Starting pilot sync...');
     try {
-      const [res, org, corps] = await Promise.all([
-        window.eveLens.analytics.getPilotAnalytics(queryCharId).finally(bump),
-        window.eveLens.analytics.getCorpAllianceDetail(selectedCharId ?? activeCharacterId).finally(bump),
-        window.eveLens.analytics.getAllCorporations().finally(bump)
-      ]);
+      const res = await window.eveLens.analytics.getPilotAnalytics(queryCharId);
       setData(res);
-      setOrgData(org);
-      setAllCorps(corps);
       setCooldownSec(res.clones.cooldownRemainingSec);
       setLoadProgress(100);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load pilot statistics');
     } finally {
       setLoading(false);
     }
-  }, [queryCharId, selectedCharId, activeCharacterId]);
+  }, [queryCharId]);
+
+  const loadOrgAnalytics = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    setLoadProgress(5);
+    setLoadLabel('Loading corporation & alliance details...');
+    try {
+      const [org, corps] = await Promise.all([
+        window.eveLens.analytics.getCorpAllianceDetail(selectedCharId ?? activeCharacterId),
+        window.eveLens.analytics.getAllCorporations()
+      ]);
+      setOrgData(org);
+      setAllCorps(corps);
+      setLoadProgress(100);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load corporation/alliance data');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedCharId, activeCharacterId]);
+
+  const loadAnalytics = useCallback(async () => {
+    if (activeTab === 'corporation' || activeTab === 'alliance') {
+      await loadOrgAnalytics();
+    } else {
+      await loadPilotAnalytics();
+    }
+  }, [activeTab, loadOrgAnalytics, loadPilotAnalytics]);
 
   useEffect(() => {
     if (activeTab === 'corporation' || activeTab === 'alliance') {
-      if (!orgData) void loadAnalytics();
+      if (!orgData && !loading) void loadOrgAnalytics();
     }
-  }, [activeTab, orgData, loadAnalytics]);
+  }, [activeTab, orgData, loading, loadOrgAnalytics]);
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -470,15 +503,55 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
       {loading ? (
         <div className="photon-panel flex flex-1 flex-col items-center justify-center gap-3 p-10">
           <div className="text-xs font-semibold uppercase tracking-widest text-eve-accent">
-            Loading Data...
+            {loadLabel || 'Loading Data...'}
           </div>
-          <div className="h-2 w-64 overflow-hidden border border-eve-border bg-eve-bg">
+          <div className="h-2 w-72 overflow-hidden border border-eve-border bg-eve-bg">
             <div
-              className="h-full bg-eve-accent transition-all duration-200"
+              className={`h-full transition-all duration-200 ${
+                loadDiag.tone === 'warning' ? 'bg-eve-warning' : 'bg-eve-accent'
+              }`}
               style={{ width: `${loadProgress}%` }}
             />
           </div>
           <div className="num-mono text-[11px] text-eve-muted">{loadProgress}%</div>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+            <span
+              className={`border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                loadDiag.tone === 'warning'
+                  ? 'border-eve-warning/60 bg-eve-warning/10 text-eve-warning'
+                  : 'border-eve-accent/40 bg-eve-accent-muted text-eve-accent'
+              }`}
+            >
+              {loadDiag.badge}
+            </span>
+            <span className="num-mono text-eve-muted">Elapsed: {loadDiag.elapsedLabel}</span>
+            {loadDiag.queueSummary && (
+              <span className="num-mono text-eve-muted">{loadDiag.queueSummary}</span>
+            )}
+          </div>
+          {loadDiag.phase !== 'processing' && loadDiag.phase !== 'idle' && (
+            <div className="max-w-md text-center text-xs text-eve-warning">{loadDiag.detail}</div>
+          )}
+          {loadDiag.lastError && (
+            <div className="max-w-md truncate text-center text-[11px] text-eve-danger" title={loadDiag.lastError}>
+              Last error: {loadDiag.lastError}
+            </div>
+          )}
+        </div>
+      ) : loadError ? (
+        <div className="photon-panel flex flex-1 flex-col items-center justify-center gap-3 p-10">
+          <div className="text-xs font-semibold uppercase tracking-wider text-eve-danger">
+            Sync Failed
+          </div>
+          <div className="max-w-md text-center text-xs text-eve-muted">{loadError}</div>
+          <button
+            type="button"
+            onClick={() => void loadAnalytics()}
+            className="inline-flex items-center gap-2 border border-eve-accent/60 bg-eve-accent-muted px-4 py-2 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </button>
         </div>
       ) : (activeTab === 'character' || activeTab === 'all') && !data ? (
         <div className="photon-panel flex flex-1 flex-col items-center justify-center gap-3 p-10">
