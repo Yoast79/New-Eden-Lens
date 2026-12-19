@@ -11,6 +11,7 @@ export class EsiClient {
   private errorLimitRemain: number | null = null;
   private errorLimitReset: number | null = null;
   private rateLimitedUntil: number | null = null;
+  private errorLimitPausedUntil: number | null = null;
   private activeRequests = 0;
   private lastError: string | null = null;
   private lastDispatchAt = 0;
@@ -70,8 +71,13 @@ export class EsiClient {
 
     if (this.errorLimitRemain !== null && this.errorLimitRemain <= 15 && this.errorLimitReset) {
       const resetWait = Math.min(this.errorLimitReset * 1000, 30_000);
-      await sleep(resetWait);
-      this.errorLimitRemain = null;
+      this.errorLimitPausedUntil = Date.now() + resetWait;
+      try {
+        await sleep(resetWait);
+      } finally {
+        this.errorLimitPausedUntil = null;
+        this.errorLimitRemain = null;
+      }
     }
 
     const sinceLast = Date.now() - this.lastDispatchAt;
@@ -91,12 +97,15 @@ export class EsiClient {
     const settings = this.appRepo.getSettings();
     const now = Date.now();
     const activeCooldown = this.rateLimitedUntil && now < this.rateLimitedUntil;
+    const activeErrorPause = this.errorLimitPausedUntil && now < this.errorLimitPausedUntil;
     return {
       compatibilityDate: settings.esiCompatibilityDate,
       errorLimitRemain: this.errorLimitRemain,
       errorLimitReset: this.errorLimitReset,
       rateLimitedUntil: activeCooldown ? this.rateLimitedUntil : null,
+      errorLimitPausedUntil: activeErrorPause ? this.errorLimitPausedUntil : null,
       activeRequests: this.activeRequests,
+      queuedRequests: this.waitQueue.length,
       lastError: activeCooldown ? this.lastError : null,
       lastSyncedAt: this.lastSyncedAt,
       endpoints: Array.from(this.endpointHealth.values()).sort(

@@ -169,19 +169,24 @@ function LensWorkspace() {
   }, [setActiveModuleId]);
 
   const refreshTelemetry = useCallback(async () => {
-    const [sde, esi] = await Promise.all([
-      window.eveLens.sde.getStatus(),
-      window.eveLens.esi.getStatus()
-    ]);
-    setSdeStatus(sde);
-    setEsiStatus(esi);
-    setBootReady(true);
+    try {
+      const [sde, esi] = await Promise.all([
+        window.eveLens.sde.getStatus(),
+        window.eveLens.esi.getStatus()
+      ]);
+      setSdeStatus(sde);
+      setEsiStatus(esi);
+    } catch {
+      // Allow boot to complete even if telemetry IPC fails
+    } finally {
+      setBootReady(true);
+    }
   }, []);
 
   useEffect(() => {
     void refreshTelemetry();
     const timer = window.setInterval(() => {
-      void window.eveLens.esi.getStatus().then(setEsiStatus);
+      void window.eveLens.esi.getStatus().then(setEsiStatus).catch(() => {});
     }, 10_000);
     return () => window.clearInterval(timer);
   }, [refreshTelemetry]);
