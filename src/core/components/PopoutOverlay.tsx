@@ -1949,7 +1949,8 @@ function CompactHitDetector() {
   );
 
   const hasPreviewEnabled = (charId: number) =>
-    (previewByChar[charId] ?? DEFAULT_PREVIEW_CONFIG).mode !== 'off';
+    (previewByChar[charId] ?? DEFAULT_PREVIEW_CONFIG).mode !== 'off' &&
+    !previewMutedIds.includes(charId);
 
   const livePreviewChars: typeof selectedChars = [];
   for (const c of selectedChars) {
@@ -2011,16 +2012,29 @@ function CompactHitDetector() {
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
-          {livePreviewChars.length > 0 && (
-            <div
-              className={`grid min-h-0 flex-1 gap-1.5 ${
-                livePreviewChars.length === 1
-                  ? 'grid-cols-1 grid-rows-1'
+          {livePreviewChars.length > 0 && (() => {
+            const portraitCount = selectedChars.filter((c) => {
+              const cfg = previewByChar[c.characterId];
+              if (!cfg || cfg.mode !== 'custom' || cfg.h <= 0) return false;
+              const aspect = (cfg.w / cfg.h) * (cfg.sourceAspect ?? 16 / 9);
+              return aspect < 1.15;
+            }).length;
+            const mostlyPortrait =
+              portraitCount > 0 && portraitCount >= Math.ceil(selectedChars.length / 2);
+            const gridCls =
+              livePreviewChars.length === 1
+                ? 'grid-cols-1 grid-rows-1'
+                : mostlyPortrait
+                  ? livePreviewChars.length === 2
+                    ? 'grid-cols-2 grid-rows-1'
+                    : livePreviewChars.length === 3
+                      ? 'grid-cols-3 grid-rows-1'
+                      : 'grid-cols-2 grid-rows-2'
                   : livePreviewChars.length === 2
                     ? 'grid-cols-2 grid-rows-1'
-                    : 'grid-cols-2 grid-rows-2'
-              }`}
-            >
+                    : 'grid-cols-2 grid-rows-2';
+            return (
+              <div className={`grid min-h-0 flex-1 gap-1.5 ${gridCls}`}>
               {livePreviewChars.map((c) => {
                 const hit = hitsByChar[c.characterName.toLowerCase()];
                 const isFlashing = Boolean(hit && nowMs - hit.timestamp < 5000);
@@ -2091,7 +2105,8 @@ function CompactHitDetector() {
                 );
               })}
             </div>
-          )}
+            );
+          })()}
 
           {compactTileChars.length > 0 && (
             <div className="grid shrink-0 grid-cols-3 gap-1">
@@ -2127,6 +2142,31 @@ function CompactHitDetector() {
                         </div>
                       ) : null}
                     </div>
+                    {(previewByChar[c.characterId] ?? DEFAULT_PREVIEW_CONFIG).mode !== 'off' &&
+                      previewMutedIds.includes(c.characterId) && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const next = previewMutedIds.filter((id) => id !== c.characterId);
+                            setPreviewMutedIds(next);
+                            localStorage.setItem('eveLens:hitDetectorOverlayPreviewMuted', JSON.stringify(next));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.stopPropagation();
+                              const next = previewMutedIds.filter((id) => id !== c.characterId);
+                              setPreviewMutedIds(next);
+                              localStorage.setItem('eveLens:hitDetectorOverlayPreviewMuted', JSON.stringify(next));
+                            }
+                          }}
+                          title="Turn this pilot's live preview back ON"
+                          className="shrink-0 border border-eve-border bg-eve-bg px-1 py-0.5 text-[8px] font-semibold text-eve-muted hover:border-emerald-500/60 hover:text-emerald-300"
+                        >
+                          Prev: OFF
+                        </span>
+                      )}
                   </button>
                 );
               })}

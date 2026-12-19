@@ -132,13 +132,31 @@ export class LocalDatabase {
     }
   }
 
+  private flushing = false;
+
   private scheduleFlush(): void {
     this.dirty = true;
     if (this.flushTimer) return;
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
-      this.flushNow();
-    }, 600);
+      void this.flushAsync();
+    }, 5000);
+  }
+
+  private async flushAsync(): Promise<void> {
+    if (!this.db || !this.dirty || this.flushing) return;
+    this.flushing = true;
+    try {
+      const data = this.db.export();
+      const tmpPath = `${this.dbPath}.tmp`;
+      await fs.promises.writeFile(tmpPath, Buffer.from(data));
+      await fs.promises.rename(tmpPath, this.dbPath);
+      this.dirty = false;
+    } catch {
+      // ignore transient write errors; next flush will retry
+    } finally {
+      this.flushing = false;
+    }
   }
 
   flushNow(): void {
