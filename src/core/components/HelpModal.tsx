@@ -5,7 +5,7 @@ import { sanitizeDownloadUrl } from '@shared/utils/urlValidation';
 import { MODULE_HELP } from './ModuleHelpModal';
 import { checkLatestVersion } from '../utils/versionCheck';
 
-export const APP_VERSION = 'v0.9.2';
+export const APP_VERSION = 'v0.9.3';
 
 export function HelpModal({ onClose }: { onClose: () => void }) {
   const [activeTab, setActiveTab] = useState<'walkthroughs' | 'disclaimers'>('walkthroughs');
