@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Compass, Copy, Loader2, Navigation, RefreshCw, Search, X } from 'lucide-react';
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type { TheraTurnurConnectionDto } from '@shared/types/modules-data';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, getSecurityColorClass } from '@/core/utils/format';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 const QUICK_SYSTEMS: Array<{ id: number; name: string }> = [
   { id: 30000142, name: 'Jita' },
@@ -38,7 +44,9 @@ function formatAge(iso: string): string {
 }
 
 export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
   const { settings } = useTheme();
+  const destFeedbackTimerRef = useRef<number | null>(null);
   const [connections, setConnections] = useState<TheraTurnurConnectionDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +82,17 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
     void fetchConnections(originId);
   }, [fetchConnections, originId]);
 
+  useEffect(() => {
+    return () => {
+      if (destFeedbackTimerRef.current !== null) {
+        window.clearTimeout(destFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const effectiveCharId = resolveTargetPilotId(null, activeCharacterId, characters);
+  const effectivePilotName = getPilotName(effectiveCharId, characters);
+
   const handleOriginSearch = async (q: string) => {
     setOriginSearch(q);
     if (q.trim().length < 2) {
@@ -85,14 +104,20 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
   };
 
   const handleSetDestination = async (systemId: number, systemName: string) => {
-    if (!activeCharacterId) {
-      setDestFeedback('Select an active pilot first to set autopilot destination.');
+    if (!effectiveCharId) {
+      setDestFeedback('Link or select a pilot first to set autopilot destination.');
       return;
     }
     try {
-      await window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, systemId, true);
-      setDestFeedback(`Autopilot destination set to ${systemName}`);
-      setTimeout(() => setDestFeedback(null), 3500);
+      await window.eveLens.nav.setAutopilotWaypoint(effectiveCharId, systemId, true);
+      setDestFeedback(formatAutopilotStatus('destination', systemName, effectivePilotName));
+      if (destFeedbackTimerRef.current !== null) {
+        window.clearTimeout(destFeedbackTimerRef.current);
+      }
+      destFeedbackTimerRef.current = window.setTimeout(() => {
+        destFeedbackTimerRef.current = null;
+        setDestFeedback(null);
+      }, 3500);
     } catch (err) {
       setDestFeedback(err instanceof Error ? err.message : 'Failed to set destination.');
     }
@@ -305,7 +330,11 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
       </div>
 
       {destFeedback && (
-        <div className="px-3 py-1.5 rounded bg-sky-950/60 border border-sky-700/60 text-xs text-sky-200">
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-3 py-1.5 rounded bg-sky-950/60 border border-sky-700/60 text-xs text-sky-200"
+        >
           {destFeedback}
         </div>
       )}
@@ -409,7 +438,11 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
                         type="button"
                         onClick={() => void handleSetDestination(c.inSystemId, c.inSystemName)}
                         className="px-2 py-1 rounded bg-slate-800 hover:bg-sky-600 text-slate-200 hover:text-white text-[11px] inline-flex items-center gap-1"
-                        title="Set Autopilot Destination"
+                        title={
+                          effectivePilotName
+                            ? `Set Autopilot Destination for ${effectivePilotName}`
+                            : 'Set Autopilot Destination'
+                        }
                       >
                         <Navigation className="w-3 h-3" />
                         Dest
