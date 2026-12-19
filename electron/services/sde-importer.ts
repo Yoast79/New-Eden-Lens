@@ -101,6 +101,12 @@ const FUZZWORK_TABLES: FuzzworkTableSpec[] = [
     mapRow: (r) => [num(r.fromSolarSystemID), num(r.toSolarSystemID)]
   },
   {
+    csvName: 'staStations.csv',
+    targetTable: 'sde_sta_stations',
+    columns: ['station_id', 'station_name', 'solar_system_id', 'corporation_id'],
+    mapRow: (r) => [num(r.stationID), str(r.stationName), num(r.solarSystemID), num(r.corporationID)]
+  },
+  {
     csvName: 'dgmAttributeTypes.csv',
     targetTable: 'sde_dogma_attributes',
     columns: ['attribute_id', 'attribute_name', 'display_name', 'unit_id', 'stackable', 'high_is_good'],
@@ -287,6 +293,7 @@ export class SdeImporter {
         dstTable: string;
         dstCols: string[];
         selectSql: string;
+        optional?: boolean;
       }> = [
         {
           srcTable: 'invCategories',
@@ -356,6 +363,13 @@ export class SdeImporter {
           selectSql: 'SELECT fromSolarSystemID, toSolarSystemID FROM mapSolarSystemJumps'
         },
         {
+          srcTable: 'staStations',
+          dstTable: 'sde_sta_stations',
+          dstCols: ['station_id', 'station_name', 'solar_system_id', 'corporation_id'],
+          selectSql: 'SELECT stationID, stationName, solarSystemID, corporationID FROM staStations',
+          optional: true
+        },
+        {
           srcTable: 'dgmAttributeTypes',
           dstTable: 'sde_dogma_attributes',
           dstCols: ['attribute_id', 'attribute_name', 'display_name', 'unit_id', 'stackable', 'high_is_good'],
@@ -384,13 +398,20 @@ export class SdeImporter {
       ];
 
       for (let i = 0; i < copyMappings.length; i++) {
-        const m = copyMappings[i];
+        const m = copyMappings[i] as (typeof copyMappings)[number] & { optional?: boolean };
         onProgress({
           stage: 'indexing',
           table: m.dstTable,
           progressPct: 20 + Math.round((i / copyMappings.length) * 75),
           message: `Copying ${m.srcTable} -> ${m.dstTable}...`
         });
+
+        if (m.optional) {
+          const existsRes = sourceDb.exec(
+            `SELECT 1 FROM sqlite_master WHERE type='table' AND name='${m.srcTable}' LIMIT 1`
+          );
+          if (existsRes.length === 0 || existsRes[0].values.length === 0) continue;
+        }
 
         const res = sourceDb.exec(m.selectSql);
         if (res.length === 0) continue;

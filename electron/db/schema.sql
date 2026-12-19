@@ -161,6 +161,14 @@ CREATE TABLE IF NOT EXISTS sde_stargates (
   PRIMARY KEY (from_solar_system_id, to_solar_system_id)
 );
 
+CREATE TABLE IF NOT EXISTS sde_sta_stations (
+  station_id INTEGER PRIMARY KEY,
+  station_name TEXT NOT NULL,
+  solar_system_id INTEGER NOT NULL,
+  corporation_id INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sde_sta_corp ON sde_sta_stations(corporation_id);
+
 CREATE TABLE IF NOT EXISTS sde_inv_categories (
   category_id INTEGER PRIMARY KEY,
   category_name TEXT NOT NULL,

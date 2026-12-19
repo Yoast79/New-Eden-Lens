@@ -315,7 +315,10 @@ export class FittingService {
   private getAllSkillIds(): number[] {
     if (this.cachedSkillIds) return this.cachedSkillIds;
     const rows = this.db.all<{ type_id: number }>(
-      'SELECT type_id FROM sde_inv_types WHERE category_id = 16 AND published = 1'
+      `SELECT t.type_id
+       FROM sde_inv_types t
+       JOIN sde_inv_groups g ON g.group_id = t.group_id
+       WHERE g.category_id = 16 AND t.published = 1`
     );
     this.cachedSkillIds = rows.map((r) => r.type_id);
     return this.cachedSkillIds;

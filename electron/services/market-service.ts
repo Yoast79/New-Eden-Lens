@@ -63,43 +63,57 @@ export class MarketService {
       }
     }
 
-    // Fast batch lookup via Fuzzwork Market API (200 types per request instead of 1 ESI call per type)
+    // Fast batch lookup via Fuzzwork Market API (200 types per request, grouped by effective region)
+    const staleByRegion = new Map<number, number[]>();
+    for (const typeId of staleIds) {
+      const effRegion = resolveEffectiveRegion(regionId, typeId);
+      const list = staleByRegion.get(effRegion) ?? [];
+      list.push(typeId);
+      staleByRegion.set(effRegion, list);
+    }
+
     const remainingStale: number[] = [];
-    for (let i = 0; i < staleIds.length; i += 200) {
-      const chunk = staleIds.slice(i, i + 200);
-      try {
-        const url = `https://market.fuzzwork.co.uk/aggregates/?region=${regionId}&types=${chunk.join(',')}`;
-        const res = await fetch(url, {
-          headers: { 'User-Agent': 'NewEdenLens/0.9.2', Accept: 'application/json' }
-        });
-        if (!res.ok) {
+    for (const [effRegion, effTypeIds] of staleByRegion.entries()) {
+      for (let i = 0; i < effTypeIds.length; i += 200) {
+        const chunk = effTypeIds.slice(i, i + 200);
+        try {
+          const url = `https://market.fuzzwork.co.uk/aggregates/?region=${effRegion}&types=${chunk.join(',')}`;
+          const res = await fetch(url, {
+            headers: { 'User-Agent': 'NewEdenLens/0.9.2', Accept: 'application/json' }
+          });
+          if (!res.ok) {
+            remainingStale.push(...chunk);
+            continue;
+          }
+          const data = (await res.json()) as Record<
+            string,
+            { buy?: { max?: string; volume?: string }; sell?: { min?: string; volume?: string } }
+          >;
+          const fetchedAt = Date.now();
+          for (const typeId of chunk) {
+            const entry = data[String(typeId)];
+            const buyMax = Number(entry?.buy?.max ?? 0) || 0;
+            const sellMin = Number(entry?.sell?.min ?? 0) || 0;
+            if (typeId === PLEX_TYPE_ID && buyMax === 0 && sellMin === 0) {
+              remainingStale.push(typeId);
+              continue;
+            }
+            const buyVolume = Number(entry?.buy?.volume ?? 0) || 0;
+            const sellVolume = Number(entry?.sell?.volume ?? 0) || 0;
+            result[typeId] = {
+              typeId,
+              regionId,
+              buyMax,
+              sellMin,
+              split: buyMax > 0 && sellMin > 0 ? (buyMax + sellMin) / 2 : buyMax || sellMin,
+              buyVolume,
+              sellVolume,
+              fetchedAt
+            };
+          }
+        } catch {
           remainingStale.push(...chunk);
-          continue;
         }
-        const data = (await res.json()) as Record<
-          string,
-          { buy?: { max?: string; volume?: string }; sell?: { min?: string; volume?: string } }
-        >;
-        const fetchedAt = Date.now();
-        for (const typeId of chunk) {
-          const entry = data[String(typeId)];
-          const buyMax = Number(entry?.buy?.max ?? 0) || 0;
-          const sellMin = Number(entry?.sell?.min ?? 0) || 0;
-          const buyVolume = Number(entry?.buy?.volume ?? 0) || 0;
-          const sellVolume = Number(entry?.sell?.volume ?? 0) || 0;
-          result[typeId] = {
-            typeId,
-            regionId,
-            buyMax,
-            sellMin,
-            split: buyMax > 0 && sellMin > 0 ? (buyMax + sellMin) / 2 : buyMax || sellMin,
-            buyVolume,
-            sellVolume,
-            fetchedAt
-          };
-        }
-      } catch {
-        remainingStale.push(...chunk);
       }
     }
 

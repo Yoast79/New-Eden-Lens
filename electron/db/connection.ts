@@ -147,11 +147,42 @@ export class LocalDatabase {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
-    const data = this.db.export();
+    const buf = Buffer.from(this.db.export());
     const tmpPath = `${this.dbPath}.tmp`;
-    fs.writeFileSync(tmpPath, Buffer.from(data));
-    fs.renameSync(tmpPath, this.dbPath);
-    this.dirty = false;
+    try {
+      fs.writeFileSync(tmpPath, buf);
+      let renamed = false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          fs.renameSync(tmpPath, this.dbPath);
+          renamed = true;
+          break;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') {
+            throw err;
+          }
+        }
+      }
+      if (!renamed) {
+        fs.writeFileSync(this.dbPath, buf);
+        try {
+          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch {
+          // ignore cleanup failure on locked tmp file
+        }
+      }
+      this.dirty = false;
+    } catch (err) {
+      console.warn('[LocalDatabase] Flush failed; will retry:', err);
+      this.dirty = true;
+      if (!this.flushTimer) {
+        this.flushTimer = setTimeout(() => {
+          this.flushTimer = null;
+          this.flushNow();
+        }, 1500);
+      }
+    }
   }
 
   close(): void {

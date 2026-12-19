@@ -50,7 +50,7 @@ export class EsiClient {
   ) {}
 
   private async acquireSlot(): Promise<void> {
-    if (this.activeRequests >= MAX_CONCURRENT_ESI) {
+    while (this.activeRequests >= MAX_CONCURRENT_ESI) {
       await new Promise<void>((resolve) => {
         this.waitQueue.push(resolve);
       });
@@ -344,7 +344,7 @@ export class EsiClient {
       const arr = await this.request<T[]>(path, {
         ...options,
         query: { ...(options.query ?? {}), page: p }
-      }).catch(() => [] as T[]);
+      });
       if (Array.isArray(arr)) all.push(...arr);
     }
     return all;
