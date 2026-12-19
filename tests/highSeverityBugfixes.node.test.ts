@@ -284,4 +284,24 @@ describe('LocalDatabase flush resilience', () => {
       db.close();
     }
   });
+
+  it('flushAsync survives transient EBUSY on fs.promises.rename via writeFile fallback', async () => {
+    const db = await createTempDb();
+    try {
+      db.run('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)', ['k2', 'v2', 2]);
+      vi.spyOn(fs.promises, 'rename').mockImplementation(async () => {
+        const err = new Error('busy') as NodeJS.ErrnoException;
+        err.code = 'EBUSY';
+        throw err;
+      });
+      const writeSpy = vi.spyOn(fs.promises, 'writeFile');
+
+      await expect(
+        (db as unknown as { flushAsync(): Promise<void> }).flushAsync()
+      ).resolves.toBeUndefined();
+      expect(writeSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      db.close();
+    }
+  });
 });

@@ -8,6 +8,7 @@ import type { AppRepository } from '../db/repositories/appRepo';
 import {
   isReadableDirectory,
   listRegularTxtFiles,
+  listRegularTxtFilesAsync,
   readFileChunkCapped
 } from '../utils/safeLogFs';
 
@@ -131,7 +132,7 @@ export class IntelTrackerService {
     this.getWindow = getMainWindow;
     if (this.timer) return;
     this.primeFileOffsets();
-    this.timer = setInterval(() => this.pollLogs(), 2500);
+    this.timer = setInterval(() => void this.pollLogs(), 2500);
   }
 
   stop(): void {
@@ -159,15 +160,15 @@ export class IntelTrackerService {
     }
   }
 
-  private pollLogs(): void {
+  private async pollLogs(): Promise<void> {
     const dir = this.getDefaultLogDir();
     if (!isReadableDirectory(dir)) {
-      this.pollGamelogs();
+      await this.pollGamelogs();
       return;
     }
 
     const now = Date.now();
-    for (const file of listRegularTxtFiles(dir)) {
+    for (const file of await listRegularTxtFilesAsync(dir)) {
       const full = file.full;
       // Only watch logs modified within the last 12 hours
       if (now - file.mtimeMs > 12 * 60 * 60 * 1000) continue;
@@ -197,15 +198,15 @@ export class IntelTrackerService {
         this.processChatLine(channelName, rawLine, effectiveChannel);
       }
     }
-    this.pollGamelogs();
+    await this.pollGamelogs();
   }
 
-  private pollGamelogs(): void {
+  private async pollGamelogs(): Promise<void> {
     const dir = this.getGamelogsDir();
     if (!isReadableDirectory(dir)) return;
 
     const now = Date.now();
-    for (const file of listRegularTxtFiles(dir)) {
+    for (const file of await listRegularTxtFilesAsync(dir)) {
       const full = file.full;
       if (now - file.mtimeMs > 12 * 60 * 60 * 1000) continue;
 

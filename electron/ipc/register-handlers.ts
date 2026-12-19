@@ -664,6 +664,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     unregisterThumbnail: (id: number) => void;
     focusClient?: (characterName: string) => boolean;
   };
+  const attachedMoveListeners = new WeakSet<BrowserWindow>();
+  const movingSenderIds = new Set<number>();
   let dwmAddon: DwmAddon | null = null;
   try {
     const req = createRequire(import.meta.url);
@@ -710,6 +712,12 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       const win = BrowserWindow.fromWebContents(e.sender);
       if (!win || win.isDestroyed()) return false;
       const senderId = e.sender.id;
+      if (!attachedMoveListeners.has(win)) {
+        attachedMoveListeners.add(win);
+        win.on('will-move', () => movingSenderIds.add(senderId));
+        win.on('moved', () => movingSenderIds.delete(senderId));
+      }
+      if (movingSenderIds.has(senderId)) return true;
       let map = dwmThumbs.get(senderId);
       if (!map) {
         map = new Map();
@@ -750,11 +758,12 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
           entry = { ...reg, charName: s.characterName };
           map.set(s.key, entry);
         }
+        const pad = Math.round(2 * dpr);
         const dest = {
-          left: Math.round(s.rect.left * dpr),
-          top: Math.round(s.rect.top * dpr),
-          right: Math.round(s.rect.right * dpr),
-          bottom: Math.round(s.rect.bottom * dpr)
+          left: Math.round(s.rect.left * dpr) + pad,
+          top: Math.round(s.rect.top * dpr) + pad,
+          right: Math.round(s.rect.right * dpr) - pad,
+          bottom: Math.round(s.rect.bottom * dpr) - pad
         };
         const src =
           s.crop && entry.width > 0 && entry.height > 0
@@ -765,6 +774,21 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
                 bottom: Math.min(entry.height, Math.round(((s.crop.y + s.crop.h) / 100) * entry.height))
               }
             : undefined;
+        const srcW = src ? Math.max(1, src.right - src.left) : entry.width;
+        const srcH = src ? Math.max(1, src.bottom - src.top) : entry.height;
+        const destW = Math.max(1, dest.right - dest.left);
+        const destH = Math.max(1, dest.bottom - dest.top);
+        if (srcW > 0 && srcH > 0) {
+          const scale = Math.min(destW / srcW, destH / srcH);
+          const fitW = Math.max(1, Math.round(srcW * scale));
+          const fitH = Math.max(1, Math.round(srcH * scale));
+          const offX = Math.floor((destW - fitW) / 2);
+          const offY = Math.floor((destH - fitH) / 2);
+          dest.left += offX;
+          dest.top += offY;
+          dest.right = dest.left + fitW;
+          dest.bottom = dest.top + fitH;
+        }
         dwmAddon.updateThumbnail(entry.id, dest, src);
       }
       return true;

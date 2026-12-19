@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { execFile } from 'child_process';
+import { spawn, type ChildProcess } from 'child_process';
 import { BrowserWindow, Menu, Tray, app, nativeImage, protocol, screen, shell } from 'electron';
 import { electronApp, is, optimizer } from '@electron-toolkit/utils';
 import { isAllowedAppNavigationUrl, sanitizeExternalUrl } from '@shared/utils/urlValidation';
@@ -377,8 +377,84 @@ function createWindow(appRepo: AppRepository): void {
   }
 }
 
+let fgPsProcess: ChildProcess | null = null;
+let fgPsBuffer = '';
+let popoutIsMoving = false;
+
+function stopForegroundMonitorProcess(): void {
+  if (fgPsProcess) {
+    try {
+      fgPsProcess.kill();
+    } catch {
+      // ignore
+    }
+    fgPsProcess = null;
+    fgPsBuffer = '';
+  }
+}
+
+function handleForegroundTitle(title: string): void {
+  if (!popoutWindow || popoutWindow.isDestroyed() || !popoutAlwaysOnTop || !popoutAttachToEve) return;
+  const isEveOrSelf =
+    /^EVE\s*-/i.test(title) ||
+    /^EVE Online/i.test(title) ||
+    /New Eden Lens/i.test(title);
+  if (isEveOrSelf) {
+    if (lastPopoutOnTopApplied !== true) {
+      popoutWindow.setAlwaysOnTop(true, 'screen-saver');
+      popoutWindow.moveTop();
+      lastPopoutOnTopApplied = true;
+    }
+  } else if (lastPopoutOnTopApplied !== false) {
+    popoutWindow.setAlwaysOnTop(false);
+    lastPopoutOnTopApplied = false;
+  }
+}
+
+function ensureForegroundMonitorProcess(): ChildProcess | null {
+  if (fgPsProcess && !fgPsProcess.killed) return fgPsProcess;
+  const psScript = [
+    "$sig = '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);';",
+    "$t = Add-Type -MemberDefinition $sig -Name WinApiFg -Namespace Nel -PassThru;",
+    "$sb = New-Object System.Text.StringBuilder 256;",
+    "while ($null -ne [Console]::In.ReadLine()) {",
+    "  $h = $t::GetForegroundWindow();",
+    "  [void]$sb.Clear();",
+    "  [void]$t::GetWindowText($h, $sb, 256);",
+    "  [Console]::Out.WriteLine($sb.ToString());",
+    "}"
+  ].join(' ');
+
+  const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+    windowsHide: true
+  });
+  fgPsProcess = proc;
+  fgPsBuffer = '';
+
+  proc.stdout?.on('data', (chunk: Buffer) => {
+    fgPsBuffer += chunk.toString('utf8');
+    let nl = fgPsBuffer.indexOf('\n');
+    while (nl !== -1) {
+      const line = fgPsBuffer.slice(0, nl).trim();
+      fgPsBuffer = fgPsBuffer.slice(nl + 1);
+      handleForegroundTitle(line);
+      nl = fgPsBuffer.indexOf('\n');
+    }
+  });
+
+  proc.on('exit', () => {
+    if (fgPsProcess === proc) {
+      fgPsProcess = null;
+      fgPsBuffer = '';
+    }
+  });
+
+  return proc;
+}
+
 function checkForegroundForPopout(): void {
-  if (!popoutWindow || popoutWindow.isDestroyed()) return;
+  if (!popoutWindow || popoutWindow.isDestroyed() || popoutIsMoving) return;
   if (!popoutAlwaysOnTop) {
     if (lastPopoutOnTopApplied !== false) {
       popoutWindow.setAlwaysOnTop(false);
@@ -395,29 +471,10 @@ function checkForegroundForPopout(): void {
   }
   if (process.platform !== 'win32') return;
 
-  const psScript =
-    "$sig = '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);'; " +
-    "$t = Add-Type -MemberDefinition $sig -Name WinApiFg -Namespace Nel -PassThru; " +
-    "$h = $t::GetForegroundWindow(); $sb = New-Object System.Text.StringBuilder 256; [void]$t::GetWindowText($h, $sb, 256); $sb.ToString()";
-
-  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], { timeout: 650 }, (err, stdout) => {
-    if (err || !popoutWindow || popoutWindow.isDestroyed() || !popoutAlwaysOnTop || !popoutAttachToEve) return;
-    const title = stdout.trim();
-    const isEveOrSelf =
-      /^EVE\s*-/i.test(title) ||
-      /^EVE Online/i.test(title) ||
-      /New Eden Lens/i.test(title);
-    if (isEveOrSelf) {
-      if (lastPopoutOnTopApplied !== true) {
-        popoutWindow.setAlwaysOnTop(true, 'screen-saver');
-        popoutWindow.moveTop();
-        lastPopoutOnTopApplied = true;
-      }
-    } else if (lastPopoutOnTopApplied !== false) {
-      popoutWindow.setAlwaysOnTop(false);
-      lastPopoutOnTopApplied = false;
-    }
-  });
+  const proc = ensureForegroundMonitorProcess();
+  if (proc?.stdin && !proc.stdin.destroyed) {
+    proc.stdin.write('\n');
+  }
 }
 
 export function setPopoutWindowOptions(opts: {
@@ -498,8 +555,18 @@ export function openPopoutWindow(appRepo: AppRepository): void {
     popTimer = setTimeout(savePopBounds, 300);
   };
 
+  popoutWindow.on('will-move', () => {
+    popoutIsMoving = true;
+  });
+  popoutWindow.on('moved', () => {
+    popoutIsMoving = false;
+  });
   popoutWindow.on('move', scheduleSavePopBounds);
   popoutWindow.on('resize', scheduleSavePopBounds);
+  popoutWindow.once('closed', () => {
+    popoutIsMoving = false;
+    stopForegroundMonitorProcess();
+  });
   popoutWindow.on('close', savePopBounds);
   popoutWindow.on('closed', () => {
     if (popoutMonitorTimer) {

@@ -51,6 +51,44 @@ export function listRegularTxtFiles(dir: string): RegularTxtFileEntry[] {
 }
 
 /**
+ * Async version of `listRegularTxtFiles` so large log directories do not block the main thread.
+ */
+export async function listRegularTxtFilesAsync(dir: string): Promise<RegularTxtFileEntry[]> {
+  if (!isReadableDirectory(dir)) return [];
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const txtEntries = entries.filter(
+    (e) => e.isFile() && !e.isSymbolicLink() && e.name.toLowerCase().endsWith('.txt')
+  );
+  const out: RegularTxtFileEntry[] = [];
+  const BATCH = 64;
+  for (let i = 0; i < txtEntries.length; i += BATCH) {
+    const slice = txtEntries.slice(i, i + BATCH);
+    const stats = await Promise.all(
+      slice.map(async (entry) => {
+        const full = path.join(dir, entry.name);
+        try {
+          const lstat = await fs.promises.lstat(full);
+          if (!lstat.isFile()) return null;
+          return { name: entry.name, full, size: lstat.size, mtimeMs: lstat.mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const s of stats) {
+      if (s) out.push(s);
+    }
+  }
+  return out;
+}
+
+/**
  * Reads up to `maxBytes` from a regular file starting at `offset`.
  * Respects actual `bytesRead` and enforces even byte alignment for UTF-16LE.
  */
