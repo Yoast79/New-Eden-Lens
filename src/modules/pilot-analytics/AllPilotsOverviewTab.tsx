@@ -203,18 +203,6 @@ export function AllPilotsOverviewTab() {
           <span className="font-semibold uppercase tracking-wider text-eve-accent">
             All Pilots Overview ({rows.length})
           </span>
-          <label className="flex items-center gap-1.5 text-[11px] text-eve-muted">
-            <span>Warn before Omega expires:</span>
-            <input
-              type="number"
-              min={1}
-              max={90}
-              value={warnDays}
-              onChange={(e) => setWarnDays(Math.max(1, Number(e.target.value) || 7))}
-              className="w-14 border border-eve-border bg-eve-bg px-1.5 py-0.5 text-center text-xs text-eve-text"
-            />
-            <span>days</span>
-          </label>
         </div>
         <button
           type="button"

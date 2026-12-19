@@ -511,7 +511,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                       <td className="px-3 py-2">
                         {o.isUndercutOrOverbid ? (
                           <span className="font-semibold text-rose-300">
-                            {o.isBuyOrder ? 'Overbid' : 'Undercut'} ({formatIsk(Math.abs(o.priceDiff))})
+                            {o.isBuyOrder ? 'Overbid' : 'Undercut'} by {formatIsk(Math.abs(o.priceDiff))}
                           </span>
                         ) : (
                           <span className="font-semibold text-emerald-300">

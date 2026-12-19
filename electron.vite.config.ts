@@ -47,6 +47,13 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'index.html')
+        },
+        output: {
+          manualChunks: {
+            'vendor-three': ['three'],
+            'vendor-charts': ['recharts'],
+            'vendor-icons': ['lucide-react']
+          }
         }
       }
     }

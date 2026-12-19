@@ -212,9 +212,11 @@ function createWindow(appRepo: AppRepository): void {
         nodeIntegration: false
       }
     });
-    const base64Img = fs.readFileSync(splashPath).toString('base64');
-    const html = `<!doctype html><html><body style="margin:0;padding:0;background:#0B0E14;overflow:hidden;"><img src="data:image/jpeg;base64,${base64Img}" style="width:100vw;height:100vh;object-fit:cover;display:block;" /></body></html>`;
-    void splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    const splashFileUrl = `file:///${splashPath.replace(/\\/g, '/')}`;
+    const html = `<!doctype html><html><body style="margin:0;padding:0;background:#0B0E14;overflow:hidden;"><img src="${splashFileUrl}" style="width:100vw;height:100vh;object-fit:cover;display:block;" /></body></html>`;
+    const tmpSplashHtml = path.join(app.getPath('temp'), 'nel-splash.html');
+    fs.writeFileSync(tmpSplashHtml, html, 'utf8');
+    void splashWindow.loadFile(tmpSplashHtml);
   }
 
   mainWindow = new BrowserWindow({

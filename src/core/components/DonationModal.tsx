@@ -15,7 +15,12 @@ export function DonationModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="photon-panel w-full max-w-md shadow-2xl">
         <div className="photon-header flex items-center justify-between px-4 py-2.5">
           <div className="flex items-center gap-2">

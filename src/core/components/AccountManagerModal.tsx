@@ -119,6 +119,14 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
   const [dragAccountOrder, setDragAccountOrder] = useState<number[] | null>(null);
   const [orgMap, setOrgMap] = useState<Record<number, OrgSummaryDto>>({});
   const [omegaDates, setOmegaDates] = useState<Record<string, string>>(() => loadOmegaExpiries());
+  const [omegaWarn7d, setOmegaWarn7d] = useState<boolean>(
+    () => window.localStorage.getItem('eveLens:omegaWarn7d') === 'true'
+  );
+  const [omegaAlert, setOmegaAlert] = useState<{
+    accountLabel: string;
+    kind: 'expired' | 'soon';
+    daysLeft: number;
+  } | null>(null);
 
   const updateOmegaExpiry = (accountLabel: string, value: string) => {
     setOmegaDates((prev) => {
@@ -299,8 +307,36 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
     return unassignedChars.filter((c) => fuzzyMatch(searchQuery, c.characterName));
   }, [unassignedChars, searchQuery]);
 
+  useEffect(() => {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    for (const [label, dateStr] of Object.entries(omegaDates)) {
+      if (!dateStr) continue;
+      const expMs = new Date(`${dateStr}T00:00:00`).getTime();
+      if (Number.isNaN(expMs)) continue;
+      if (expMs < todayStart) {
+        updateOmegaExpiry(label, '');
+        setOmegaAlert({ accountLabel: label, kind: 'expired', daysLeft: 0 });
+        return;
+      }
+      if (omegaWarn7d) {
+        const daysLeft = Math.ceil((expMs - todayStart) / 86_400_000);
+        const snoozeUntil = Number(window.localStorage.getItem(`eveLens:omegaSnooze:${label}`) || 0);
+        if (daysLeft <= 7 && Date.now() >= snoozeUntil) {
+          setOmegaAlert({ accountLabel: label, kind: 'soon', daysLeft });
+          return;
+        }
+      }
+    }
+  }, [omegaDates, omegaWarn7d]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="photon-panel relative flex h-[88vh] w-full max-w-5xl flex-col shadow-2xl">
         {/* Header */}
         <div className="photon-header flex items-center justify-between px-4 py-2.5">
@@ -312,6 +348,19 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
             <span className="num-mono ml-2 text-[11px] text-eve-muted">
               Accounts: <strong className="text-eve-text">{accounts.length}</strong> | Characters:{' '}
               <strong className="text-eve-text">{characters.length}</strong>
+              <label className="ml-3 inline-flex cursor-pointer items-center gap-1.5 align-middle text-[11px] leading-none text-eve-text">
+                <input
+                  type="checkbox"
+                  checked={omegaWarn7d}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setOmegaWarn7d(next);
+                    window.localStorage.setItem('eveLens:omegaWarn7d', String(next));
+                  }}
+                  className="h-3.5 w-3.5 accent-eve-accent"
+                />
+                <span>Warn 7d before Omega expiry</span>
+              </label>
             </span>
           </div>
           <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">

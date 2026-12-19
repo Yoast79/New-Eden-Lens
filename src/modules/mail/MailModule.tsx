@@ -671,13 +671,20 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
       all: list.length,
       agents: 0,
       bills: 0,
+      bounties: 0,
+      clones: 0,
       contacts: 0,
+      contracts: 0,
       corporate: 0,
+      expertSystems: 0,
       factionWarfare: 0,
       insurance: 0,
       insurgencies: 0,
+      killReports: 0,
       miscellaneous: 0,
+      moonMining: 0,
       old: 0,
+      seasonalChallenges: 0,
       sovereignty: 0,
       structures: 0,
       war: 0,
@@ -1436,7 +1443,12 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
 
       {/* Compose Modal */}
       {composeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setComposeOpen(false);
+          }}
+        >
           <div className="photon-panel w-full max-w-lg border border-eve-border bg-eve-panel shadow-2xl">
             <div className="photon-header flex items-center justify-between px-4 py-2.5">
               <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
@@ -1586,7 +1598,12 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
       />
 
       {notifModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setNotifModalOpen(false);
+          }}
+        >
           <div className="photon-panel w-full max-w-lg space-y-4 p-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-eve-border pb-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-eve-accent">
@@ -1796,7 +1813,12 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
       )}
 
       {allCharsPromptOpen && charScope === null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAllCharsPromptOpen(false);
+          }}
+        >
           <div className="photon-panel w-full max-w-md space-y-4 p-4 shadow-2xl">
             <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
               Load All Characters Mail

@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cf-hp-stats",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "account_id": "510e73b92dc3a701dc6a60f508992dcb",
+  "workers_dev": true,
+  "keep_vars": true,
+  "observability": {
+    "enabled": true
+  },
+  "kv_namespaces": [
+    {
+      "binding": "SECURITY_BANS",
+      "id": "ad11bd03a033428e94ddf3469e84ec4e"
+    }
+  ]
+}

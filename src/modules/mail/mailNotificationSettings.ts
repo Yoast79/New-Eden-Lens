@@ -23,13 +23,20 @@ export const MAIL_SOUND_OPTIONS: Array<{ id: MailSoundId; label: string }> = [
 export type CommCategoryKey =
   | 'agents'
   | 'bills'
+  | 'bounties'
+  | 'clones'
   | 'contacts'
+  | 'contracts'
   | 'corporate'
+  | 'expertSystems'
   | 'factionWarfare'
   | 'insurance'
   | 'insurgencies'
+  | 'killReports'
   | 'miscellaneous'
+  | 'moonMining'
   | 'old'
+  | 'seasonalChallenges'
   | 'sovereignty'
   | 'structures'
   | 'war';
@@ -37,13 +44,20 @@ export type CommCategoryKey =
 export const COMM_CATEGORY_LIST: Array<{ key: CommCategoryKey; label: string }> = [
   { key: 'agents', label: 'Agents' },
   { key: 'bills', label: 'Bills' },
+  { key: 'bounties', label: 'Bounties & ESS' },
+  { key: 'clones', label: 'Clone Activation' },
   { key: 'contacts', label: 'Contacts' },
+  { key: 'contracts', label: 'Contracts' },
   { key: 'corporate', label: 'Corporate' },
+  { key: 'expertSystems', label: 'Expert System Expired' },
   { key: 'factionWarfare', label: 'Faction Warfare' },
   { key: 'insurance', label: 'Insurance' },
   { key: 'insurgencies', label: 'Insurgencies' },
+  { key: 'killReports', label: 'Kill Reports (Victim / Final Blow)' },
   { key: 'miscellaneous', label: 'Miscellaneous' },
+  { key: 'moonMining', label: 'Moon Mining' },
   { key: 'old', label: 'Old' },
+  { key: 'seasonalChallenges', label: 'Seasonal Challenge Completed' },
   { key: 'sovereignty', label: 'Sovereignty' },
   { key: 'structures', label: 'Structures' },
   { key: 'war', label: 'War' }
@@ -92,13 +106,20 @@ export const DEFAULT_MAIL_NOTIFICATION_SETTINGS: MailNotificationSettings = {
     allComms: true,
     agents: true,
     bills: true,
+    bounties: true,
+    clones: true,
     contacts: true,
+    contracts: true,
     corporate: true,
+    expertSystems: true,
     factionWarfare: true,
     insurance: true,
     insurgencies: true,
+    killReports: true,
     miscellaneous: true,
+    moonMining: true,
     old: true,
+    seasonalChallenges: true,
     sovereignty: true,
     structures: true,
     war: true
