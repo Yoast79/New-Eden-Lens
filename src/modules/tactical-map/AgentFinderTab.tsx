@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpDown, Compass, Crosshair, MapPin, Navigation, RotateCcw, Search, UserCheck } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 import npcDirectory from '../../../data/npc_directory.json';
 
 const EPIC_ARC_BY_AGENT: Record<number, { arcName: string; minStanding: number }> = {
@@ -386,15 +391,28 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
     }
   };
 
+  const destTargetCharId = resolveTargetPilotId(
+    jumpsCharId === 'NONE' ? null : jumpsCharId,
+    activeCharacterId,
+    characters
+  );
+  const destTargetPilotName = getPilotName(destTargetCharId, characters);
+
   const handleSetDestination = async (agent: FlatAgent) => {
     const targetId = agent.station_id ?? agent.system_id;
     if (!targetId) return;
-    if (!activeCharacterId) {
+    if (!destTargetCharId) {
       setDestMsg('Select an active pilot first to set autopilot destination.');
       return;
     }
-    await window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, targetId, true);
-    setDestMsg(`Autopilot destination set to ${agent.name}'s station.`);
+    try {
+      await window.eveLens.nav.setAutopilotWaypoint(destTargetCharId, targetId, true);
+      setDestMsg(
+        formatAutopilotStatus('destination', `${agent.name}'s station`, destTargetPilotName)
+      );
+    } catch (err) {
+      setDestMsg(err instanceof Error ? err.message : 'Failed to set destination.');
+    }
   };
 
   const resetFilters = () => {
@@ -646,18 +664,34 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
                   </div>
                   <h2 className="mt-1 text-base font-bold text-eve-text">{selected.name}</h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleSetDestination(selected)}
-                  className="inline-flex items-center gap-1.5 border border-eve-accent bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent hover:text-eve-bg"
-                >
-                  <Navigation className="h-3.5 w-3.5" />
-                  Set Destination
-                </button>
+                <div className="flex items-center gap-2">
+                  {destTargetPilotName && (
+                    <span className="text-[11px] text-eve-muted">
+                      Pilot: <span className="font-semibold text-eve-text">{destTargetPilotName}</span>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleSetDestination(selected)}
+                    title={
+                      destTargetPilotName
+                        ? `Set autopilot destination for ${destTargetPilotName}`
+                        : 'Set Destination'
+                    }
+                    className="inline-flex items-center gap-1.5 border border-eve-accent bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent hover:text-eve-bg"
+                  >
+                    <Navigation className="h-3.5 w-3.5" />
+                    Set Destination
+                  </button>
+                </div>
               </div>
 
               {destMsg && (
-                <div className="border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
+                >
                   {destMsg}
                 </div>
               )}

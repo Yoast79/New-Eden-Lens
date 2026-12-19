@@ -1,6 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Flag, Navigation, Search } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { Flag, Navigation, Search, User } from 'lucide-react';
 import rawTourText from '../../../resources/New_Eden_Sightseeing_Tour.txt?raw';
+import { useAccounts } from '@/core/contexts/AccountContext';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 interface TourPoi {
   id: string;
@@ -56,6 +62,9 @@ function getWarpHint(p: TourPoi): string {
 }
 
 export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: number | null }) {
+  const { characters } = useAccounts();
+  const pilotSelectId = useId();
+  const [targetCharId, setTargetCharId] = useState<number | null>(activeCharacterId);
   const allPois = useMemo(() => parseTour(rawTourText), []);
   const categories = useMemo(
     () => ['All', ...Array.from(new Set(allPois.map((p) => p.category)))],
@@ -66,6 +75,13 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
   const [category, setCategory] = useState('All');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [orderedPois, setOrderedPois] = useState<TourPoi[]>(allPois);
+
+  useEffect(() => {
+    setTargetCharId(activeCharacterId);
+  }, [activeCharacterId]);
+
+  const effectiveCharId = resolveTargetPilotId(targetCharId, activeCharacterId, characters);
+  const effectivePilotName = getPilotName(effectiveCharId, characters);
 
   // Pre-sort POIs in shortest nearest-neighbor tour order starting from Jita
   useEffect(() => {
@@ -122,20 +138,24 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
   }, [orderedPois, category, query]);
 
   const handleWaypoint = async (systemName: string, clearOther: boolean) => {
-    if (!activeCharacterId) {
-      setStatusMsg('Select an active character in the top bar first.');
+    if (!effectiveCharId) {
+      setStatusMsg('Select a pilot first to set autopilot destination.');
       return;
     }
-    const hits = await window.eveLens.sde.searchSystems(systemName, 5);
-    const exact = hits.find((h) => h.solarSystemName.toLowerCase() === systemName.toLowerCase()) ?? hits[0];
-    if (!exact) {
-      setStatusMsg(`System "${systemName}" not found in SDE.`);
-      return;
+    try {
+      const hits = await window.eveLens.sde.searchSystems(systemName, 5);
+      const exact = hits.find((h) => h.solarSystemName.toLowerCase() === systemName.toLowerCase()) ?? hits[0];
+      if (!exact) {
+        setStatusMsg(`System "${systemName}" not found in SDE.`);
+        return;
+      }
+      await window.eveLens.nav.setAutopilotWaypoint(effectiveCharId, exact.solarSystemId, clearOther);
+      setStatusMsg(
+        formatAutopilotStatus(clearOther ? 'destination' : 'waypoint', exact.solarSystemName, effectivePilotName)
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Failed to update autopilot.');
     }
-    await window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, exact.solarSystemId, clearOther);
-    setStatusMsg(
-      `${clearOther ? 'Set destination' : 'Added waypoint'}: ${exact.solarSystemName}`
-    );
   };
 
   return (
@@ -166,8 +186,35 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
           <span className="text-[11px] text-eve-muted">{filtered.length} spots</span>
         </div>
 
-        <div className="flex items-center gap-2">
-          {statusMsg && <span className="text-[11px] text-eve-accent">{statusMsg}</span>}
+        <div className="flex flex-wrap items-center gap-2">
+          {characters.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <label
+                htmlFor={pilotSelectId}
+                className="inline-flex items-center gap-1 text-[11px] text-eve-muted"
+              >
+                <User className="h-3 w-3 text-eve-accent" aria-hidden="true" />
+                <span>Pilot</span>
+              </label>
+              <select
+                id={pilotSelectId}
+                value={effectiveCharId ?? ''}
+                onChange={(e) => setTargetCharId(e.target.value ? Number(e.target.value) : null)}
+                className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus-visible:ring-1 focus-visible:ring-eve-accent"
+              >
+                {characters.map((c) => (
+                  <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
+                    {c.characterName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {statusMsg && (
+            <span role="status" aria-live="polite" className="text-[11px] text-eve-accent">
+              {statusMsg}
+            </span>
+          )}
         </div>
       </div>
 
@@ -198,6 +245,7 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
                     <button
                       type="button"
                       onClick={() => void handleWaypoint(p.systemName, true)}
+                      title={effectivePilotName ? `Set destination for ${effectivePilotName}` : 'Set destination'}
                       className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] font-semibold text-eve-accent hover:bg-eve-accent/25"
                     >
                       <Navigation className="h-2.5 w-2.5" />
@@ -206,6 +254,7 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
                     <button
                       type="button"
                       onClick={() => void handleWaypoint(p.systemName, false)}
+                      title={effectivePilotName ? `Add waypoint for ${effectivePilotName}` : 'Add waypoint'}
                       className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] text-eve-text hover:border-eve-accent"
                     >
                       <Flag className="h-2.5 w-2.5" />

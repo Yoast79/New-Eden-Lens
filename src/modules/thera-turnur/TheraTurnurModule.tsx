@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Compass, Copy, Loader2, Navigation, RefreshCw, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Compass, Copy, Loader2, Navigation, RefreshCw, Search, User, X } from 'lucide-react';
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type { TheraTurnurConnectionDto } from '@shared/types/modules-data';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, getSecurityColorClass } from '@/core/utils/format';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 const QUICK_SYSTEMS: Array<{ id: number; name: string }> = [
   { id: 30000142, name: 'Jita' },
@@ -38,7 +44,11 @@ function formatAge(iso: string): string {
 }
 
 export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
+  const pilotSelectId = useId();
   const { settings } = useTheme();
+  const [targetCharId, setTargetCharId] = useState<number | null>(activeCharacterId);
+  const destFeedbackTimerRef = useRef<number | null>(null);
   const [connections, setConnections] = useState<TheraTurnurConnectionDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +84,21 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
     void fetchConnections(originId);
   }, [fetchConnections, originId]);
 
+  useEffect(() => {
+    setTargetCharId(activeCharacterId);
+  }, [activeCharacterId]);
+
+  useEffect(() => {
+    return () => {
+      if (destFeedbackTimerRef.current !== null) {
+        window.clearTimeout(destFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const effectiveCharId = resolveTargetPilotId(targetCharId, activeCharacterId, characters);
+  const effectivePilotName = getPilotName(effectiveCharId, characters);
+
   const handleOriginSearch = async (q: string) => {
     setOriginSearch(q);
     if (q.trim().length < 2) {
@@ -85,14 +110,20 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
   };
 
   const handleSetDestination = async (systemId: number, systemName: string) => {
-    if (!activeCharacterId) {
-      setDestFeedback('Select an active pilot first to set autopilot destination.');
+    if (!effectiveCharId) {
+      setDestFeedback('Link or select a pilot first to set autopilot destination.');
       return;
     }
     try {
-      await window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, systemId, true);
-      setDestFeedback(`Autopilot destination set to ${systemName}`);
-      setTimeout(() => setDestFeedback(null), 3500);
+      await window.eveLens.nav.setAutopilotWaypoint(effectiveCharId, systemId, true);
+      setDestFeedback(formatAutopilotStatus('destination', systemName, effectivePilotName));
+      if (destFeedbackTimerRef.current !== null) {
+        window.clearTimeout(destFeedbackTimerRef.current);
+      }
+      destFeedbackTimerRef.current = window.setTimeout(() => {
+        destFeedbackTimerRef.current = null;
+        setDestFeedback(null);
+      }, 3500);
     } catch (err) {
       setDestFeedback(err instanceof Error ? err.message : 'Failed to set destination.');
     }
@@ -170,15 +201,45 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void fetchConnections(originId)}
-          disabled={loading}
-          className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-medium text-white flex items-center gap-1.5"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh EVE-Scout
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {characters.length > 0 ? (
+            <div className="flex items-center gap-1.5 bg-slate-900/70 border border-slate-700 rounded px-2 py-1 text-xs">
+              <label
+                htmlFor={pilotSelectId}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300"
+              >
+                <User className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                <span>Autopilot Pilot</span>
+              </label>
+              <select
+                id={pilotSelectId}
+                value={effectiveCharId ?? ''}
+                onChange={(e) => setTargetCharId(e.target.value ? Number(e.target.value) : null)}
+                className="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-xs text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+              >
+                {characters.map((c) => (
+                  <option key={c.characterId} value={c.characterId} className="bg-slate-950 text-slate-100">
+                    {c.characterName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <span className="px-2 py-1 rounded border border-slate-700 bg-slate-900/70 text-[11px] text-slate-400">
+              No linked pilot
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void fetchConnections(originId)}
+            disabled={loading}
+            className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-medium text-white flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh EVE-Scout
+          </button>
+        </div>
       </div>
 
       {/* Origin & Filters */}
@@ -305,7 +366,11 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
       </div>
 
       {destFeedback && (
-        <div className="px-3 py-1.5 rounded bg-sky-950/60 border border-sky-700/60 text-xs text-sky-200">
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-3 py-1.5 rounded bg-sky-950/60 border border-sky-700/60 text-xs text-sky-200"
+        >
           {destFeedback}
         </div>
       )}
@@ -409,7 +474,11 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
                         type="button"
                         onClick={() => void handleSetDestination(c.inSystemId, c.inSystemName)}
                         className="px-2 py-1 rounded bg-slate-800 hover:bg-sky-600 text-slate-200 hover:text-white text-[11px] inline-flex items-center gap-1"
-                        title="Set Autopilot Destination"
+                        title={
+                          effectivePilotName
+                            ? `Set Autopilot Destination for ${effectivePilotName}`
+                            : 'Set Autopilot Destination'
+                        }
                       >
                         <Navigation className="w-3 h-3" />
                         Dest

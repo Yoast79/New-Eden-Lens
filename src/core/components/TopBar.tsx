@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { AlertTriangle, ChevronDown, User } from 'lucide-react';
 import type { EsiStatusSnapshot } from '@shared/types/esi';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { useModules } from '@/core/contexts/ModuleContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { APP_VERSION } from './HelpModal';
@@ -12,7 +13,9 @@ interface TopBarProps {
   onOpenModuleHelp: () => void;
 }
 
-export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
+export function TopBar({ esiStatus, onOpenAccountManager, onOpenModuleHelp }: TopBarProps) {
+  const { characters, activeCharacterId, selectCharacter } = useAccounts();
+  const activePilotSelectId = useId();
   const { activeModule } = useModules();
   const { settings } = useTheme();
 
@@ -140,8 +143,52 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
         )}
       </div>
 
-      {/* Right: Clocks + ESI Warning/Status + Endpoint Health Popover */}
+      {/* Right: Active Pilot + Clocks + ESI Warning/Status + Endpoint Health Popover */}
       <div ref={esiMenuRef} className="relative flex items-center gap-2">
+        {characters.length > 0 ? (
+          <div className="flex items-center gap-1.5 border border-eve-border bg-eve-bg/60 px-2 py-0.5 text-[11px]">
+            <label
+              htmlFor={activePilotSelectId}
+              className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-eve-muted"
+            >
+              <User className="h-3 w-3 shrink-0 text-eve-accent" aria-hidden="true" />
+              <span>Pilot</span>
+            </label>
+            <select
+              id={activePilotSelectId}
+              value={activeCharacterId ?? ''}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                if (Number.isFinite(next) && next > 0) {
+                  selectCharacter(next);
+                }
+              }}
+              title="Active pilot for autopilot and single-pilot actions"
+              className="max-w-[160px] truncate bg-eve-bg py-0.5 text-[11px] font-medium text-eve-text outline-none focus-visible:ring-1 focus-visible:ring-eve-accent"
+            >
+              {activeCharacterId === null && (
+                <option value="" className="bg-eve-bg text-eve-muted">
+                  All Pilots (Select...)
+                </option>
+              )}
+              {characters.map((c) => (
+                <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
+                  {c.characterName}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : onOpenAccountManager ? (
+          <button
+            type="button"
+            onClick={onOpenAccountManager}
+            className="inline-flex items-center gap-1.5 border border-eve-border bg-eve-bg/60 px-2 py-1 text-[11px] text-eve-muted hover:border-eve-accent hover:text-eve-text focus-visible:ring-1 focus-visible:ring-eve-accent"
+            title="Link an EVE character"
+          >
+            <User className="h-3 w-3 shrink-0 text-eve-accent" aria-hidden="true" />
+            <span>Link Pilot</span>
+          </button>
+        ) : null}
         <div className="hidden items-center gap-2 border border-eve-border bg-eve-bg/60 px-2.5 py-1 text-[11px] sm:flex">
           <div className="flex items-center gap-1">
             <span className="text-eve-muted">My Time</span>
