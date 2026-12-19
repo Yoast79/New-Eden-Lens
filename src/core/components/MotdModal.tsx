@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Megaphone } from 'lucide-react';
+import { SafeRichText } from './SafeRichText';
 
 interface MotdPayload {
   id: string;
@@ -40,9 +41,9 @@ export function MotdModal() {
           <Megaphone className="h-4 w-4" />
           <span>{motd.title || 'Message of the Day'}</span>
         </div>
-        <div
-          className="whitespace-pre-wrap text-xs leading-relaxed text-eve-text"
-          dangerouslySetInnerHTML={{ __html: motd.message }}
+        <SafeRichText
+          html={motd.message}
+          className="whitespace-pre-wrap text-xs leading-relaxed text-eve-text [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-4"
         />
         <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
           <button

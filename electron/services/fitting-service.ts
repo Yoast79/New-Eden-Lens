@@ -20,7 +20,11 @@ import type {
 import type { LocalDatabase } from '../db/connection';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
 import type { EsiClient } from './esi-client';
-import { classifySdeHardwareItem, getSdeMarketIndex } from './sde-hardware-tree';
+import {
+  classifySdeHardwareItem,
+  getSdeMarketIndex,
+  parseFlatBufferIndexBuffer
+} from './sde-hardware-tree';
 
 let dogmaInitialized = false;
 let dogmaInitFailed = false;
@@ -33,7 +37,21 @@ function resolveAssetPath(candidates: string[]): string | null {
   return null;
 }
 
-function resolveDogmaSdePath(): string | null {
+const STRICT_SEMVER_RE = /^(\d+)\.\d+\.\d+$/;
+const MAX_DOGMA_SDE_BYTES = 64 * 1024 * 1024;
+
+function getBundledSdeMajorVersion(): number | null {
+  try {
+    const pkgPath = require.resolve('@eveshipfit/sde/package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { version?: string };
+    const m = STRICT_SEMVER_RE.exec(pkg.version ?? '');
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveBundledDogmaSdePath(): string | null {
   const appPath = app.getAppPath();
   let resolvedSde = '';
   try {
@@ -41,14 +59,21 @@ function resolveDogmaSdePath(): string | null {
   } catch {
     // fallback to path candidates
   }
-  const userSdePath = path.join(app.getPath('userData'), 'dogma-sde.dat');
-  return resolveAssetPath([
-    userSdePath,
+  const candidates = [
     resolvedSde,
     path.join(appPath, 'node_modules/@eveshipfit/sde/dist/sde.dat'),
-    path.join(process.cwd(), 'node_modules/@eveshipfit/sde/dist/sde.dat'),
     path.join(__dirname, '../../node_modules/@eveshipfit/sde/dist/sde.dat')
-  ]);
+  ];
+  if (!app.isPackaged) {
+    candidates.push(path.join(process.cwd(), 'node_modules/@eveshipfit/sde/dist/sde.dat'));
+  }
+  return resolveAssetPath(candidates);
+}
+
+function resolveDogmaSdePath(): string | null {
+  const userSdePath = path.join(app.getPath('userData'), 'dogma-sde.dat');
+  if (fs.existsSync(userSdePath)) return userSdePath;
+  return resolveBundledDogmaSdePath();
 }
 
 function ensureDogmaEngineLoaded(): boolean {
@@ -62,23 +87,59 @@ function ensureDogmaEngineLoaded(): boolean {
     } catch {
       // fallback to path candidates
     }
-    const wasmPath = resolveAssetPath([
+    const wasmCandidates = [
       resolvedWasm,
       path.join(appPath, 'node_modules/@eveshipfit/dogma-engine/esf_dogma_engine_bg.wasm'),
-      path.join(process.cwd(), 'node_modules/@eveshipfit/dogma-engine/esf_dogma_engine_bg.wasm'),
       path.join(__dirname, '../../node_modules/@eveshipfit/dogma-engine/esf_dogma_engine_bg.wasm')
-    ]);
+    ];
+    if (!app.isPackaged) {
+      wasmCandidates.push(
+        path.join(process.cwd(), 'node_modules/@eveshipfit/dogma-engine/esf_dogma_engine_bg.wasm')
+      );
+    }
+    const wasmPath = resolveAssetPath(wasmCandidates);
     const userSdePath = path.join(app.getPath('userData'), 'dogma-sde.dat');
-    const sdePath = resolveDogmaSdePath();
+    const bundledSdePath = resolveBundledDogmaSdePath();
 
-    if (!wasmPath || !sdePath) {
-      console.error('[FittingService] Missing dogma-engine assets:', { wasmPath, sdePath, appPath });
+    if (!wasmPath || (!fs.existsSync(userSdePath) && !bundledSdePath)) {
+      console.error('[FittingService] Missing dogma-engine assets:', {
+        wasmPath,
+        userSdePath,
+        bundledSdePath,
+        appPath
+      });
       dogmaInitFailed = true;
       return false;
     }
 
     initSync({ module: fs.readFileSync(wasmPath) });
-    load_sde(fs.readFileSync(sdePath));
+
+    let loaded = false;
+    if (fs.existsSync(userSdePath)) {
+      try {
+        const userBuf = fs.readFileSync(userSdePath);
+        parseFlatBufferIndexBuffer(userBuf);
+        load_sde(userBuf);
+        loaded = true;
+      } catch (userErr) {
+        console.warn('[FittingService] Cached user dogma-sde.dat failed validation; falling back to bundled SDE:', userErr);
+        try {
+          fs.rmSync(userSdePath, { force: true });
+          fs.rmSync(`${userSdePath}.json`, { force: true });
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+
+    if (!loaded) {
+      if (!bundledSdePath) {
+        dogmaInitFailed = true;
+        return false;
+      }
+      load_sde(fs.readFileSync(bundledSdePath));
+    }
+
     dogmaInitialized = true;
     void checkDogmaSdeUpdate(userSdePath);
     return true;
@@ -104,15 +165,35 @@ async function checkDogmaSdeUpdate(userSdePath: string): Promise<void> {
     const res = await fetch('https://registry.npmjs.org/@eveshipfit/sde/latest');
     if (!res.ok) return;
     const pkg = (await res.json()) as { version?: string };
-    const latest = pkg.version;
-    if (!latest || latest === currentVersion) {
-      fs.writeFileSync(metaPath, JSON.stringify({ version: currentVersion || latest, checkedAt: now }));
+    const latest = typeof pkg.version === 'string' ? pkg.version.trim() : '';
+    const semverMatch = STRICT_SEMVER_RE.exec(latest);
+    if (!semverMatch) return;
+
+    const bundledMajor = getBundledSdeMajorVersion();
+    const latestMajor = Number(semverMatch[1]);
+    if (bundledMajor !== null && latestMajor !== bundledMajor) {
+      fs.writeFileSync(metaPath, JSON.stringify({ version: currentVersion, checkedAt: now }));
+      return;
+    }
+
+    if (latest === currentVersion) {
+      fs.writeFileSync(metaPath, JSON.stringify({ version: currentVersion, checkedAt: now }));
       return;
     }
     const datRes = await fetch(`https://cdn.jsdelivr.net/npm/@eveshipfit/sde@${latest}/dist/sde.dat`);
     if (!datRes.ok) return;
+    const contentLength = Number(datRes.headers.get('content-length') ?? '0');
+    if (contentLength > MAX_DOGMA_SDE_BYTES) return;
     const buf = Buffer.from(await datRes.arrayBuffer());
-    fs.writeFileSync(userSdePath, buf);
+    if (buf.length < 1024 || buf.length > MAX_DOGMA_SDE_BYTES) return;
+
+    // Validate FlatBuffer structure before replacing cached dogma-sde.dat
+    const parsedIndex = parseFlatBufferIndexBuffer(buf);
+    if (parsedIndex.types.size === 0) return;
+
+    const tmpPath = `${userSdePath}.tmp`;
+    fs.writeFileSync(tmpPath, buf);
+    fs.renameSync(tmpPath, userSdePath);
     fs.writeFileSync(metaPath, JSON.stringify({ version: latest, checkedAt: now }));
   } catch {
     // non-fatal offline check

@@ -4,6 +4,7 @@ import { FACTION_THEMES } from '@shared/constants/eve';
 import type { DateFormatOption } from '@shared/types/ipc';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { checkLatestVersion } from '../utils/versionCheck';
+import { sanitizeDownloadUrl } from '@shared/utils/urlValidation';
 import { APP_VERSION } from './HelpModal';
 import { getEveLogsRoot, setGlobalEveLogsFolder, subscribeEveLogsRoot } from '@/core/utils/eveLogs';
 
@@ -276,7 +277,11 @@ export function SettingsModal({
                 updateResult.hasUpdate ? (
                   <button
                     type="button"
-                    onClick={() => void window.eveLens.app.openExternal(updateResult.downloadUrl)}
+                    onClick={() =>
+                      void window.eveLens.app.openExternal(
+                        sanitizeDownloadUrl(updateResult.downloadUrl, 'https://new-eden-lens.com')
+                      )
+                    }
                     className="border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30"
                   >
                     Download {updateResult.latestVersion}

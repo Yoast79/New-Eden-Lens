@@ -3,9 +3,11 @@ import path from 'path';
 import { createRequire } from 'module';
 import { BrowserWindow, Notification, app, clipboard, desktopCapturer, dialog, ipcMain, screen, shell } from 'electron';
 import { errorLogger } from '../services/error-logger';
+import { listRegularTxtFiles, readRegularFileCapped } from '../utils/safeLogFs';
 import type { SdeImportProgress } from '@shared/types/esi';
 import type { AppSettings, EsiRequestOptions } from '@shared/types/ipc';
 import type { ModuleConfigRecord } from '@shared/types/module';
+import { sanitizeDownloadUrl, sanitizeExternalUrl } from '@shared/utils/urlValidation';
 import type { AppRepository } from '../db/repositories/appRepo';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
 import type { SdeRepository } from '../db/repositories/sdeRepo';
@@ -86,7 +88,14 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       new Notification({ title, body }).show();
     }
   });
-  ipcMain.handle('app:openExternal', (_e, url: string) => shell.openExternal(url));
+  ipcMain.handle('app:openExternal', (_e, url: string) => {
+    const safeUrl = sanitizeExternalUrl(url);
+    if (!safeUrl) {
+      errorLogger.record('SECURITY', `Blocked unsafe external URL: ${String(url).slice(0, 120)}`);
+      return;
+    }
+    return shell.openExternal(safeUrl);
+  });
   ipcMain.handle('app:setFullScreen', (_e, enabled: boolean) => {
     const win = deps.getMainWindow();
     if (win) {
@@ -241,7 +250,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return {
         updateAvailable: isNewer(latest.version, currentVersion),
         currentVersion,
-        latestRelease: latest
+        latestRelease: {
+          ...latest,
+          downloadUrl: sanitizeDownloadUrl(latest.downloadUrl)
+        }
       };
     } catch {
       return { updateAvailable: false, currentVersion, latestRelease: null };
@@ -695,9 +707,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const req = createRequire(import.meta.url);
     const candidates = [
       path.join(process.resourcesPath, 'native', 'dwm-thumbnail', 'build', 'Release', 'dwm_thumbnail.node'),
-      path.join(app.getAppPath(), 'native', 'dwm-thumbnail', 'build', 'Release', 'dwm_thumbnail.node'),
-      path.join(process.cwd(), 'native', 'dwm-thumbnail', 'build', 'Release', 'dwm_thumbnail.node')
+      path.join(app.getAppPath(), 'native', 'dwm-thumbnail', 'build', 'Release', 'dwm_thumbnail.node')
     ];
+    if (!app.isPackaged) {
+      candidates.push(
+        path.join(process.cwd(), 'native', 'dwm-thumbnail', 'build', 'Release', 'dwm_thumbnail.node')
+      );
+    }
     for (const p of candidates) {
       if (fs.existsSync(p)) {
         dwmAddon = req(p) as DwmAddon;
@@ -727,7 +743,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
         crop?: { x: number; y: number; w: number; h: number };
       }>
     ) => {
-      if (!dwmAddon) return false;
+      if (!dwmAddon || !Array.isArray(slots)) return false;
+      const safeSlots = slots.slice(0, 32);
       const win = BrowserWindow.fromWebContents(e.sender);
       if (!win || win.isDestroyed()) return false;
       const senderId = e.sender.id;
@@ -740,7 +757,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
           dwmThumbs.delete(senderId);
         });
       }
-      const wanted = new Set(slots.map((s) => s.key));
+      const wanted = new Set(safeSlots.map((s) => s.key));
       for (const [k, entry] of map.entries()) {
         if (!wanted.has(k)) {
           dwmAddon.unregisterThumbnail(entry.id);
@@ -749,7 +766,16 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       }
       const hwnd = win.getNativeWindowHandle();
       const dpr = screen.getDisplayMatching(win.getBounds()).scaleFactor || 1;
-      for (const s of slots) {
+      for (const s of safeSlots) {
+        if (
+          !s?.rect ||
+          !Number.isFinite(s.rect.left) ||
+          !Number.isFinite(s.rect.top) ||
+          !Number.isFinite(s.rect.right) ||
+          !Number.isFinite(s.rect.bottom)
+        ) {
+          continue;
+        }
         let entry = map.get(s.key);
         if (entry && entry.charName !== s.characterName) {
           dwmAddon.unregisterThumbnail(entry.id);
@@ -862,18 +888,14 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       let kills = 0;
       let bountyIsk = 0;
       try {
-        const fs = await import('fs');
-        const path = await import('path');
-        if (!folder || !fs.existsSync(folder)) return { maxDealt, maxTaken, kills, bountyIsk };
-        const files = fs
-          .readdirSync(folder)
-          .filter((f) => f.endsWith('.txt'))
-          .map((f) => ({ name: f, full: path.join(folder, f), mtime: fs.statSync(path.join(folder, f)).mtimeMs }))
-          .filter((f) => f.mtime >= sinceMs - 60_000)
-          .sort((a, b) => b.mtime - a.mtime)
+        if (!folder) return { maxDealt, maxTaken, kills, bountyIsk };
+        const files = listRegularTxtFiles(folder)
+          .filter((f) => f.mtimeMs >= sinceMs - 60_000)
+          .sort((a, b) => b.mtimeMs - a.mtimeMs)
           .slice(0, 5);
         for (const file of files) {
-          const content = fs.readFileSync(file.full, 'utf8');
+          const content = readRegularFileCapped(file.full);
+          if (!content) continue;
           const lines = content.split(/\r?\n/);
           for (const line of lines) {
             if (!line.includes('(combat)') && !line.includes('(bounty)')) continue;

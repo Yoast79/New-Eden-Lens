@@ -1,8 +1,10 @@
 import fs from 'fs';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import { execFile } from 'child_process';
 import { BrowserWindow, Menu, Tray, app, nativeImage, protocol, screen, shell } from 'electron';
 import { electronApp, is, optimizer } from '@electron-toolkit/utils';
+import { isAllowedAppNavigationUrl, sanitizeExternalUrl } from '@shared/utils/urlValidation';
 import { LocalDatabase } from './db/connection';
 import { AppRepository } from './db/repositories/appRepo';
 import { CharacterRepository } from './db/repositories/characterRepo';
@@ -188,6 +190,35 @@ function createTray(appRepo: AppRepository): void {
   tray.on('double-click', openMain);
 }
 
+function attachWindowNavigationGuards(win: BrowserWindow): void {
+  const rendererFileUrl = pathToFileURL(path.join(__dirname, '../renderer/index.html')).toString();
+  const devRendererUrl = is.dev ? process.env['ELECTRON_RENDERER_URL'] : undefined;
+
+  win.webContents.setWindowOpenHandler((details) => {
+    const safeUrl = sanitizeExternalUrl(details.url);
+    if (safeUrl) {
+      void shell.openExternal(safeUrl);
+    }
+    return { action: 'deny' };
+  });
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isAllowedAppNavigationUrl(url, { devRendererUrl, rendererFileUrl })) {
+      event.preventDefault();
+    }
+  });
+
+  win.webContents.on('will-redirect', (event, url) => {
+    if (!isAllowedAppNavigationUrl(url, { devRendererUrl, rendererFileUrl })) {
+      event.preventDefault();
+    }
+  });
+
+  win.webContents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+}
+
 function createWindow(appRepo: AppRepository): void {
   const settings = appRepo.getSettings();
   const bounds = parseSavedBounds(settings.windowBounds);
@@ -208,15 +239,32 @@ function createWindow(appRepo: AppRepository): void {
       backgroundColor: '#0B0E14',
       icon: appIcon,
       webPreferences: {
+        sandbox: true,
         contextIsolation: true,
         nodeIntegration: false
       }
     });
+<<<<<<< HEAD
     const splashFileUrl = `file:///${splashPath.replace(/\\/g, '/')}`;
     const html = `<!doctype html><html><body style="margin:0;padding:0;background:#0B0E14;overflow:hidden;"><img src="${splashFileUrl}" style="width:100vw;height:100vh;object-fit:cover;display:block;" /></body></html>`;
     const tmpSplashHtml = path.join(app.getPath('temp'), 'nel-splash.html');
     fs.writeFileSync(tmpSplashHtml, html, 'utf8');
     void splashWindow.loadFile(tmpSplashHtml);
+=======
+    splashWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    splashWindow.webContents.on('will-navigate', (event) => {
+      event.preventDefault();
+    });
+    splashWindow.webContents.on('will-redirect', (event) => {
+      event.preventDefault();
+    });
+    splashWindow.webContents.on('will-attach-webview', (event) => {
+      event.preventDefault();
+    });
+    const base64Img = fs.readFileSync(splashPath).toString('base64');
+    const html = `<!doctype html><html><body style="margin:0;padding:0;background:#0B0E14;overflow:hidden;"><img src="data:image/jpeg;base64,${base64Img}" style="width:100vw;height:100vh;object-fit:cover;display:block;" /></body></html>`;
+    void splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+>>>>>>> pr-62
   }
 
   mainWindow = new BrowserWindow({
@@ -233,7 +281,7 @@ function createWindow(appRepo: AppRepository): void {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false
     }
@@ -326,10 +374,7 @@ function createWindow(appRepo: AppRepository): void {
     }
   });
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    void shell.openExternal(details.url);
-    return { action: 'deny' };
-  });
+  attachWindowNavigationGuards(mainWindow);
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     void mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL']);
@@ -422,7 +467,7 @@ export function openPopoutWindow(appRepo: AppRepository): void {
     icon: loadAppIcon(),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false
     }
@@ -470,6 +515,8 @@ export function openPopoutWindow(appRepo: AppRepository): void {
     lastPopoutOnTopApplied = null;
     popoutWindow = null;
   });
+
+  attachWindowNavigationGuards(popoutWindow);
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     const base = process.env['ELECTRON_RENDERER_URL'];

@@ -15,18 +15,47 @@ export interface StoredCharacterTokens {
   addedAt: number;
 }
 
+const ENC_PREFIX = Buffer.from('NEL_ENC_V1:', 'ascii');
+const PLN_PREFIX = Buffer.from('NEL_PLN_V1:', 'ascii');
+
+function hasPrefix(buf: Buffer, prefix: Buffer): boolean {
+  return buf.length >= prefix.length && buf.subarray(0, prefix.length).equals(prefix);
+}
+
 function encryptSecret(plain: string): Uint8Array {
   if (safeStorage.isEncryptionAvailable()) {
-    return new Uint8Array(safeStorage.encryptString(plain));
+    const cipher = safeStorage.encryptString(plain);
+    return new Uint8Array(Buffer.concat([ENC_PREFIX, cipher]));
   }
-  return new Uint8Array(Buffer.from(plain, 'utf8'));
+  console.warn('[CharacterRepository] safeStorage encryption unavailable; storing token with plaintext marker');
+  return new Uint8Array(Buffer.concat([PLN_PREFIX, Buffer.from(plain, 'utf8')]));
 }
 
 function decryptSecret(blob: Uint8Array | Buffer | null): string | null {
-  if (!blob) return null;
+  if (!blob || blob.length === 0) return null;
   const buf = Buffer.from(blob);
+
+  if (hasPrefix(buf, ENC_PREFIX)) {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    try {
+      return safeStorage.decryptString(buf.subarray(ENC_PREFIX.length));
+    } catch (err) {
+      console.warn('[CharacterRepository] Failed to decrypt stored token; re-authentication required:', err);
+      return null;
+    }
+  }
+
+  if (hasPrefix(buf, PLN_PREFIX)) {
+    return buf.subarray(PLN_PREFIX.length).toString('utf8');
+  }
+
+  // Legacy unprefixed rows written prior to format tagging
   if (safeStorage.isEncryptionAvailable()) {
-    return safeStorage.decryptString(buf);
+    try {
+      return safeStorage.decryptString(buf);
+    } catch {
+      return null;
+    }
   }
   return buf.toString('utf8');
 }

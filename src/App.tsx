@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Download, Globe, LogIn, ShieldAlert, X } from 'lucide-react';
 import type { EsiStatusSnapshot, SdeStatusSnapshot } from '@shared/types/esi';
+import { sanitizeDownloadUrl } from '@shared/utils/urlValidation';
 import { AccountProvider, useAccounts } from './core/contexts/AccountContext';
 import { ClipboardProvider, useEveClipboard } from './core/contexts/ClipboardContext';
 import { ModuleProvider, useModules } from './core/contexts/ModuleContext';
@@ -17,6 +18,7 @@ import { NeocomSidebar } from './core/components/NeocomSidebar';
 import { NewEdenLensLogo } from './core/components/NewEdenLensLogo';
 import { PopoutOverlay } from './core/components/PopoutOverlay';
 import { QuickSetupModal } from './core/components/QuickSetupModal';
+import { SafeRichText } from './core/components/SafeRichText';
 import { SettingsModal } from './core/components/SettingsModal';
 import { TopBar } from './core/components/TopBar';
 import { useTheme } from './core/contexts/ThemeContext';
@@ -435,9 +437,9 @@ function LensWorkspace() {
                 {updatePrompt.fileSize ? ` • ${updatePrompt.fileSize}` : ''}
               </div>
               {updatePrompt.notes && (
-                <div
+                <SafeRichText
+                  html={updatePrompt.notes}
                   className="max-h-40 overflow-y-auto whitespace-pre-wrap border border-eve-border bg-eve-bg/60 p-2.5 text-[11px] text-eve-text [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-4"
-                  dangerouslySetInnerHTML={{ __html: updatePrompt.notes }}
                 />
               )}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -473,7 +475,7 @@ function LensWorkspace() {
                     type="button"
                     onClick={() => {
                       void window.eveLens.app.openExternal(
-                        updatePrompt.downloadUrl || 'https://new-eden-lens.com'
+                        sanitizeDownloadUrl(updatePrompt.downloadUrl, 'https://new-eden-lens.com')
                       );
                       setUpdatePrompt(null);
                     }}

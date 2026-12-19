@@ -1,4 +1,5 @@
 import { APP_VERSION } from '@/core/components/HelpModal';
+import { sanitizeDownloadUrl } from '@shared/utils/urlValidation';
 
 export interface RemoteVersionInfo {
   version: string;
@@ -39,7 +40,7 @@ export async function checkLatestVersion(): Promise<{
     return {
       hasUpdate: isNewerVersion(data.version),
       latestVersion: data.version,
-      downloadUrl: data.downloadUrl || 'https://www.new-eden-lens.com/#download'
+      downloadUrl: sanitizeDownloadUrl(data.downloadUrl, 'https://www.new-eden-lens.com/#download')
     };
   } catch {
     return { hasUpdate: false, latestVersion: null, downloadUrl: 'https://www.new-eden-lens.com/#download' };
