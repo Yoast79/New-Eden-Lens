@@ -193,13 +193,13 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-hidden p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="photon-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div>
-          <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-100">
-            <Building2 className="h-5 w-5 text-sky-400" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-eve-text">
+            <Building2 className="h-4 w-4 text-eve-accent" />
             Station &amp; Structure Service Browser
-          </h1>
-          <p className="text-xs text-slate-400">
+          </div>
+          <p className="mt-0.5 text-[11px] text-eve-muted">
             Find NPC stations with Clone Bays, Reprocessing Plants, Research Labs, Factories, and LP Stores.
           </p>
         </div>
@@ -210,7 +210,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
               value={effectiveCharId ?? ''}
               onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
               aria-label="Select character"
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200"
+              className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
             >
               {characters.map((c) => (
                 <option key={c.characterId} value={c.characterId}>
@@ -224,7 +224,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
               type="button"
               onClick={() => void loadWithinJumps()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 border border-eve-success bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-eve-success hover:bg-emerald-500/25 disabled:opacity-50"
             >
               Within {maxJumps} Jumps from current location
             </button>
@@ -232,7 +232,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
               value={maxJumps}
               onChange={(e) => setMaxJumps(Number(e.target.value))}
               aria-label="Max jumps from current location"
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200"
+              className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
             >
               {[1, 2, 3, 5, 8, 10, 15, 20].map((j) => (
                 <option key={j} value={j}>
@@ -246,7 +246,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
             type="button"
             onClick={() => void loadRegion(selectedRegionId)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 border border-eve-accent bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-elevated disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Scan Region Stations
@@ -255,11 +255,11 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
       </div>
 
       {/* Controls */}
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
+      <div className="photon-panel flex flex-wrap items-center gap-2 p-2.5">
         <select
           value={selectedRegionId}
           onChange={(e) => setSelectedRegionId(Number(e.target.value))}
-          className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+          className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
         >
           {regions.map((r) => (
             <option key={r.regionId} value={r.regionId}>
@@ -274,7 +274,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
             value={sysQuery}
             onChange={(e) => void handleSysSearch(e.target.value)}
             placeholder="Lookup exact system..."
-            className="w-full rounded border border-slate-700 bg-slate-950 py-1.5 pl-2.5 pr-7 text-xs text-slate-100 placeholder-slate-500"
+            className="w-full border border-eve-border bg-eve-bg py-1 pl-2.5 pr-7 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
           />
           {sysQuery && (
             <button
@@ -283,22 +283,22 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
                 setSysQuery('');
                 setSysHits([]);
               }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-eve-muted hover:text-eve-text"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
           {sysHits.length > 0 && (
-            <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded border border-slate-700 bg-slate-950 shadow-xl">
+            <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto border border-eve-border-strong bg-eve-panel shadow-xl">
               {sysHits.map((s) => (
                 <button
                   key={s.solarSystemId}
                   type="button"
                   onClick={() => void loadSystem(s)}
-                  className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs hover:bg-slate-800"
+                  className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs hover:bg-eve-elevated"
                 >
-                  <span className="text-slate-200">{s.solarSystemName}</span>
-                  <span className={`font-mono ${getSecurityColorClass(s.security)}`}>
+                  <span className="text-eve-text">{s.solarSystemName}</span>
+                  <span className={`num-mono ${getSecurityColorClass(s.security)}`}>
                     {s.security.toFixed(1)}
                   </span>
                 </button>
@@ -313,10 +313,10 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
               key={sf.id}
               type="button"
               onClick={() => setServiceFilter(sf.id)}
-              className={`rounded border px-2 py-1 text-[11px] ${
+              className={`border px-2 py-1 text-[11px] ${
                 serviceFilter === sf.id
-                  ? 'border-sky-500/60 bg-sky-500/20 font-medium text-sky-200'
-                  : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
+                  ? 'border-eve-accent bg-eve-accent-muted font-semibold text-eve-accent'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
               }`}
             >
               {sf.label}
@@ -325,19 +325,19 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="relative ml-auto min-w-[160px]">
-          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-eve-muted" />
           <input
             type="text"
             value={textFilter}
             onChange={(e) => setTextFilter(e.target.value)}
             placeholder="Filter station or system..."
-            className="w-full rounded border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-7 text-xs text-slate-100 placeholder-slate-500"
+            className="w-full border border-eve-border bg-eve-bg py-1 pl-8 pr-7 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
           />
           {textFilter && (
             <button
               type="button"
               onClick={() => setTextFilter('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-eve-muted hover:text-eve-text"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -346,20 +346,20 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
       </div>
 
       {destMsg && (
-        <div className="rounded border border-sky-700/60 bg-sky-950/60 px-3 py-1.5 text-xs text-sky-200">
+        <div className="border border-eve-accent bg-eve-accent-muted px-3 py-1.5 text-xs text-eve-accent">
           {destMsg}
         </div>
       )}
 
-      <div className="flex-1 overflow-auto rounded-lg border border-slate-800 bg-slate-900/50">
+      <div className="photon-panel flex-1 overflow-auto">
         <table className="w-full border-collapse text-left text-xs">
-          <thead className="sticky top-0 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase text-slate-400">
+          <thead className="sticky top-0 border-b border-eve-border bg-eve-panel text-[10px] uppercase text-eve-muted">
             <tr>
               <th className="px-3 py-2">
                 <button
                   type="button"
                   onClick={() => toggleSort('name')}
-                  className="inline-flex items-center gap-1 uppercase hover:text-slate-200"
+                  className="inline-flex items-center gap-1 uppercase hover:text-eve-text"
                 >
                   <span>Station / Structure</span>
                   <span className="text-[9px]">{sortArrow('name')}</span>
@@ -369,7 +369,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
                 <button
                   type="button"
                   onClick={() => toggleSort('system')}
-                  className="inline-flex items-center gap-1 uppercase hover:text-slate-200"
+                  className="inline-flex items-center gap-1 uppercase hover:text-eve-text"
                 >
                   <span>System</span>
                   <span className="text-[9px]">{sortArrow('system')}</span>
@@ -379,7 +379,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
                 <button
                   type="button"
                   onClick={() => toggleSort('jumps')}
-                  className="inline-flex items-center gap-1 uppercase hover:text-slate-200"
+                  className="inline-flex items-center gap-1 uppercase hover:text-eve-text"
                 >
                   <span>Jumps</span>
                   <span className="text-[9px]">{sortArrow('jumps')}</span>
@@ -389,17 +389,17 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
               <th className="px-3 py-2 text-right">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/60">
+          <tbody className="divide-y divide-eve-border">
             {loading && stations.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-10 text-center text-slate-400">
-                  <Loader2 className="mr-2 inline h-4 w-4 animate-spin text-sky-400" />
+                <td colSpan={5} className="py-10 text-center text-eve-muted">
+                  <Loader2 className="mr-2 inline h-4 w-4 animate-spin text-eve-accent" />
                   Scanning ESI station &amp; structure services...
                 </td>
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-slate-500">
+                <td colSpan={5} className="py-8 text-center text-eve-muted">
                   No stations/structures match this service filter. Click Scan Region Stations or search a specific system.
                 </td>
               </tr>
@@ -415,25 +415,25 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
                   })
                 : filtered
               ).map((st) => (
-                <tr key={`${st.kind}-${st.id}`} className="hover:bg-slate-800/40">
+                <tr key={`${st.kind}-${st.id}`} className="hover:bg-eve-elevated">
                   <td className="px-3 py-2">
-                    <div className="font-medium text-slate-100">{st.name}</div>
-                    <div className="text-[10px] uppercase text-slate-400">
+                    <div className="font-medium text-eve-text">{st.name}</div>
+                    <div className="text-[10px] uppercase text-eve-muted">
                       {st.kind === 'structure' ? st.typeName ?? 'Upwell Structure' : 'NPC Station'}
                     </div>
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
-                    <span className="text-slate-200">{st.solarSystemName}</span>{' '}
-                    <span className={`font-mono text-[11px] ${getSecurityColorClass(st.security)}`}>
+                    <span className="text-eve-text">{st.solarSystemName}</span>{' '}
+                    <span className={`num-mono text-[11px] ${getSecurityColorClass(st.security)}`}>
                       {st.security.toFixed(1)}
                     </span>
                   </td>
-                  <td className="px-3 py-2 text-right font-mono text-slate-300">
+                  <td className="px-3 py-2 text-right num-mono text-eve-text">
                     {originSystemId === st.solarSystemId
                       ? '0'
                       : jumpsBySystem[st.solarSystemId] !== undefined
                         ? jumpsBySystem[st.solarSystemId]
-                        : '—'}
+                        : '-'}
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-1">
@@ -442,7 +442,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
                         .map((s) => (
                           <span
                             key={s}
-                            className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-300"
+                            className="border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-text"
                           >
                             {SERVICE_BADGE_LABELS[s] ?? s}
                           </span>
@@ -453,7 +453,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
                     <button
                       type="button"
                       onClick={() => void handleSetDest(st.id, st.name)}
-                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-sky-600 hover:text-white"
+                      className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent hover:text-eve-accent"
                     >
                       <Navigation className="h-3 w-3" />
                       Set Dest

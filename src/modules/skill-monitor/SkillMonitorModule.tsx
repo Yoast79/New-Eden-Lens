@@ -40,10 +40,10 @@ function LevelPips({ level, trainingTo }: { level: number; trainingTo: number | 
             key={n}
             className={`h-2.5 w-2.5 border ${
               trained
-                ? 'border-sky-400 bg-sky-400'
+                ? 'border-eve-accent bg-eve-accent'
                 : training
-                  ? 'border-amber-400 bg-amber-400/40 animate-pulse'
-                  : 'border-slate-700 bg-slate-900'
+                  ? 'border-eve-warning bg-amber-400/40 animate-pulse'
+                  : 'border-eve-border bg-eve-bg'
             }`}
           />
         );
@@ -138,7 +138,7 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
 
   if (!effectiveCharId) {
     return (
-      <div className="flex h-full items-center justify-center p-6 text-xs text-slate-400">
+      <div className="flex h-full items-center justify-center p-6 text-xs text-eve-muted">
         Add a pilot in Account Management to monitor their trained skills, active queue, and implants.
       </div>
     );
@@ -146,13 +146,13 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-hidden p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="photon-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div>
-          <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-100">
-            <GraduationCap className="h-5 w-5 text-sky-400" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-eve-text">
+            <GraduationCap className="h-4 w-4 text-eve-accent" />
             Skill Monitor
-          </h1>
-          <p className="text-xs text-slate-400">
+          </div>
+          <p className="mt-0.5 text-[11px] text-eve-muted">
             Live skill queue countdown, trained &amp; untrained skill catalog, attributes, and active implants.
           </p>
         </div>
@@ -163,7 +163,7 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
               value={effectiveCharId ?? ''}
               onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
               aria-label="Select character"
-              className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+              className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
             >
               {characters.map((c) => (
                 <option key={c.characterId} value={c.characterId}>
@@ -176,7 +176,7 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
             type="button"
             onClick={() => void loadMonitor()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 border border-eve-accent bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-elevated disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Sync Skills
@@ -185,14 +185,14 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
       </div>
 
       {error && (
-        <div className="rounded border border-rose-800/70 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+        <div className="border border-eve-danger bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
           {error}
         </div>
       )}
 
       {loading && !data ? (
-        <div className="flex flex-1 items-center justify-center gap-2 text-xs text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+        <div className="flex flex-1 items-center justify-center gap-2 text-xs text-eve-muted">
+          <Loader2 className="h-4 w-4 animate-spin text-eve-accent" />
           Syncing skills, queue, attributes, and implants...
         </div>
       ) : data ? (
@@ -200,15 +200,15 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
           {/* Top KPI & Implants Grid */}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
             {/* Active Training Card */}
-            <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 lg:col-span-5">
+            <div className="photon-panel p-3 lg:col-span-5">
               <div className="mb-1 flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
                   Active Training
                 </span>
-                <span className="font-mono text-[11px] text-sky-300">
+                <span className="num-mono text-[11px] text-eve-accent">
                   {formatSp(data.totalSp)}
                   {data.unallocatedSp > 0 && (
-                    <span className="ml-2 text-amber-300">
+                    <span className="ml-2 text-eve-warning">
                       (+{data.unallocatedSp.toLocaleString()} unallocated)
                     </span>
                   )}
@@ -217,16 +217,16 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
               {activeSkill ? (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-slate-100">
+                    <span className="text-sm font-semibold text-eve-text">
                       {activeSkill.skillName} {activeSkill.finishedLevel}
                     </span>
-                    <span className="font-mono text-xs font-semibold text-emerald-400">
+                    <span className="num-mono text-xs font-semibold text-eve-success">
                       {activeSkill.finishDate
                         ? formatCountdown(Date.parse(activeSkill.finishDate) - nowMs)
                         : 'Paused'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <div className="flex items-center justify-between text-[11px] text-eve-muted">
                     <span>
                       Finishes:{' '}
                       {activeSkill.finishDate
@@ -242,16 +242,16 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                   </div>
                 </div>
               ) : (
-                <div className="py-2 text-xs text-amber-300">
+                <div className="py-2 text-xs text-eve-warning">
                   No skill currently in training queue.
                 </div>
               )}
             </div>
 
             {/* Attributes Card */}
-            <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 lg:col-span-3">
-              <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                <Cpu className="h-3.5 w-3.5 text-sky-400" />
+            <div className="photon-panel p-3 lg:col-span-3">
+              <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+                <Cpu className="h-3.5 w-3.5 text-eve-accent" />
                 Neural Attributes
               </div>
               <div className="grid grid-cols-5 gap-1 text-center text-xs">
@@ -262,22 +262,22 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                   ['WIL', data.attributes.willpower],
                   ['CHA', data.attributes.charisma]
                 ].map(([lbl, val]) => (
-                  <div key={String(lbl)} className="rounded border border-slate-800 bg-slate-950/80 py-1">
-                    <div className="text-[9px] text-slate-400">{lbl}</div>
-                    <div className="font-mono font-semibold text-sky-300">{val}</div>
+                  <div key={String(lbl)} className="border border-eve-border bg-eve-bg py-1">
+                    <div className="text-[9px] text-eve-muted">{lbl}</div>
+                    <div className="num-mono font-semibold text-eve-accent">{val}</div>
                   </div>
                 ))}
               </div>
             </div>
 
             {/* Active Implants Card */}
-            <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 lg:col-span-4">
-              <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+            <div className="photon-panel p-3 lg:col-span-4">
+              <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+                <Sparkles className="h-3.5 w-3.5 text-eve-warning" />
                 Active Implants ({data.implants.length})
               </div>
               {data.implants.length === 0 ? (
-                <div className="text-xs text-slate-500">No active implants plugged in.</div>
+                <div className="text-xs text-eve-muted">No active implants plugged in.</div>
               ) : (
                 <div className="flex max-h-16 flex-wrap gap-1.5 overflow-y-auto">
                   {data.implants.map((imp) => {
@@ -292,7 +292,7 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                       <span
                         key={imp.typeId}
                         title={bonusList.join(' • ') || imp.name}
-                        className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-200"
+                        className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-text"
                       >
                         <EveIcon path={`types/${imp.typeId}/icon?size=32`} size={16} alt={imp.name} />
                         <span className="max-w-[140px] truncate">{imp.name}</span>
@@ -305,15 +305,15 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
           </div>
 
           {/* Sub-tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border pb-2">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setTab('queue')}
-                className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium ${
+                className={`flex items-center gap-1.5 border px-3 py-1 text-xs font-medium ${
                   tab === 'queue'
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                    ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                    : 'border-eve-border bg-eve-panel text-eve-muted hover:text-eve-text'
                 }`}
               >
                 <Clock className="h-3.5 w-3.5" />
@@ -322,10 +322,10 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
               <button
                 type="button"
                 onClick={() => setTab('skills')}
-                className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium ${
+                className={`flex items-center gap-1.5 border px-3 py-1 text-xs font-medium ${
                   tab === 'skills'
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                    ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                    : 'border-eve-border bg-eve-panel text-eve-muted hover:text-eve-text'
                 }`}
               >
                 <Activity className="h-3.5 w-3.5" />
@@ -335,7 +335,7 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
 
             {tab === 'skills' && (
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center overflow-hidden rounded border border-slate-700">
+                <div className="flex items-center divide-x divide-eve-border overflow-hidden border border-eve-border">
                   {(
                     [
                       ['trained', 'Trained'],
@@ -351,8 +351,8 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                       onClick={() => setFilterMode(id)}
                       className={`px-2.5 py-1 text-[11px] ${
                         filterMode === id
-                          ? 'bg-sky-600 font-medium text-white'
-                          : 'bg-slate-950 text-slate-400 hover:text-slate-200'
+                          ? 'bg-eve-accent-muted font-semibold text-eve-accent'
+                          : 'bg-eve-bg text-eve-muted hover:text-eve-text'
                       }`}
                     >
                       {label}
@@ -363,7 +363,7 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                 <select
                   value={groupFilter}
                   onChange={(e) => setGroupFilter(e.target.value)}
-                  className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+                  className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
                 >
                   <option value="all">All Categories</option>
                   {groups.map((g) => (
@@ -374,19 +374,19 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                 </select>
 
                 <div className="relative w-48">
-                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-eve-muted" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Filter skills..."
-                    className="w-full rounded border border-slate-700 bg-slate-950 py-1 pl-8 pr-7 text-xs text-slate-100 placeholder-slate-500"
+                    className="w-full border border-eve-border bg-eve-bg py-1 pl-8 pr-7 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
                   />
                   {search && (
                     <button
                       type="button"
                       onClick={() => setSearch('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-eve-muted hover:text-eve-text"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -397,10 +397,10 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
           </div>
 
           {/* Content Table */}
-          <div className="flex-1 overflow-auto rounded-lg border border-slate-800 bg-slate-900/50">
+          <div className="photon-panel flex-1 overflow-auto">
             {tab === 'queue' ? (
               <table className="w-full border-collapse text-left text-xs">
-                <thead className="sticky top-0 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase text-slate-400">
+                <thead className="sticky top-0 border-b border-eve-border bg-eve-panel text-[10px] uppercase text-eve-muted">
                   <tr>
                     <th className="px-3 py-2">#</th>
                     <th className="px-3 py-2">Skill</th>
@@ -411,10 +411,10 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                     <th className="px-3 py-2 text-right">Remaining</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-eve-border">
                   {data.queue.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-500">
+                      <td colSpan={7} className="py-8 text-center text-eve-muted">
                         Skill queue is empty.
                       </td>
                     </tr>
@@ -425,19 +425,19 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                       return (
                         <tr
                           key={`${q.queuePosition}-${q.skillId}-${q.finishedLevel}`}
-                          className={isFirst ? 'bg-sky-950/35' : 'hover:bg-slate-800/40'}
+                          className={isFirst ? 'bg-eve-accent-muted' : 'hover:bg-eve-elevated'}
                         >
-                          <td className="px-3 py-2 font-mono text-slate-400">{q.queuePosition + 1}</td>
-                          <td className="px-3 py-2 font-medium text-slate-100">{q.skillName}</td>
-                          <td className="px-3 py-2 text-slate-400">{q.groupName}</td>
-                          <td className="px-3 py-2 font-mono text-amber-300">Level {q.finishedLevel}</td>
-                          <td className="px-3 py-2 text-right font-mono text-slate-300">
+                          <td className="px-3 py-2 num-mono text-eve-muted">{q.queuePosition + 1}</td>
+                          <td className="px-3 py-2 font-medium text-eve-text">{q.skillName}</td>
+                          <td className="px-3 py-2 text-eve-muted">{q.groupName}</td>
+                          <td className="px-3 py-2 num-mono text-eve-warning">Level {q.finishedLevel}</td>
+                          <td className="px-3 py-2 text-right num-mono text-eve-text">
                             {Math.max(0, q.levelEndSp - q.trainingStartSp).toLocaleString()}
                           </td>
-                          <td className="px-3 py-2 font-mono text-[11px] text-slate-300">
+                          <td className="px-3 py-2 num-mono text-[11px] text-eve-muted">
                             {q.finishDate ? formatDate(q.finishDate, settings?.dateFormat, true) : 'Paused'}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono text-emerald-400">
+                          <td className="px-3 py-2 text-right num-mono text-eve-success">
                             {q.finishDate ? formatCountdown(remMs) : 'Paused'}
                           </td>
                         </tr>
@@ -448,7 +448,7 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
               </table>
             ) : (
               <table className="w-full border-collapse text-left text-xs">
-                <thead className="sticky top-0 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase text-slate-400">
+                <thead className="sticky top-0 border-b border-eve-border bg-eve-panel text-[10px] uppercase text-eve-muted">
                   <tr>
                     <th className="px-3 py-2">Skill</th>
                     <th className="px-3 py-2">Category</th>
@@ -457,26 +457,26 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                     <th className="px-3 py-2 text-right">Skillpoints</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-eve-border">
                   {filteredSkills.slice(0, 500).map((s) => (
                     <tr
                       key={s.skillId}
-                      className={s.isTraining ? 'bg-sky-950/30' : 'hover:bg-slate-800/40'}
+                      className={s.isTraining ? 'bg-eve-accent-muted' : 'hover:bg-eve-elevated'}
                     >
-                      <td className="px-3 py-1.5 font-medium text-slate-100">
+                      <td className="px-3 py-1.5 font-medium text-eve-text">
                         {s.skillName}
                         {s.isTraining && (
-                          <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.2 text-[10px] text-amber-300">
+                          <span className="ml-2 border border-eve-warning bg-amber-500/20 px-1.5 py-0.2 text-[10px] text-eve-warning">
                             Training → L{s.trainingToLevel}
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-1.5 text-slate-400">{s.groupName}</td>
-                      <td className="px-3 py-1.5 text-right font-mono text-slate-400">x{s.rank}</td>
+                      <td className="px-3 py-1.5 text-eve-muted">{s.groupName}</td>
+                      <td className="px-3 py-1.5 text-right num-mono text-eve-muted">x{s.rank}</td>
                       <td className="px-3 py-1.5">
                         <LevelPips level={s.trainedLevel} trainingTo={s.trainingToLevel} />
                       </td>
-                      <td className="px-3 py-1.5 text-right font-mono text-slate-300">
+                      <td className="px-3 py-1.5 text-right num-mono text-eve-text">
                         {s.skillpointsInSkill.toLocaleString()}
                       </td>
                     </tr>

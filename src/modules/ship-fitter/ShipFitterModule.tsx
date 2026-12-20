@@ -1196,7 +1196,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                     closeFitTab(tab.id);
                   }}
                   title="Close fitting tab"
-                  className="ml-0.5 rounded p-0.5 text-eve-muted hover:bg-eve-danger hover:text-white"
+                  className="ml-0.5 p-0.5 text-eve-muted hover:bg-eve-danger hover:text-white"
                 >
                   <X className="h-2.5 w-2.5" />
                 </button>
@@ -1670,7 +1670,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                         )}
                         <span className="truncate">Hardware</span>
                       </span>
-                      <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.2 num-mono text-[10px] text-eve-accent">
+                      <span className="bg-eve-accent-muted/40 px-1.5 py-0.2 num-mono text-[10px] text-eve-accent">
                         {groupedBrowser.reduce((s, c) => s + c.totalCount, 0)}
                       </span>
                     </button>
@@ -1700,7 +1700,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                             )}
                             <span className="truncate">{cat}</span>
                           </span>
-                          <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.2 num-mono text-[10px] text-eve-accent">
+                          <span className="bg-eve-accent-muted/40 px-1.5 py-0.2 num-mono text-[10px] text-eve-accent">
                             {totalCount}
                           </span>
                         </button>
@@ -1808,7 +1808,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                                   <button
                                     type="button"
                                     onClick={() => toggleKey(subKey)}
-                                    className="flex w-full items-center justify-between px-1.5 py-1 text-left text-[11px] text-slate-300 hover:bg-eve-elevated/60"
+                                    className="flex w-full items-center justify-between px-1.5 py-1 text-left text-[11px] text-eve-text hover:bg-eve-elevated/60"
                                   >
                                     <span className="inline-flex items-center gap-1 truncate">
                                       {isSubOpen ? (
@@ -1832,7 +1832,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                                                 <button
                                                   type="button"
                                                   onClick={() => toggleKey(sizeKey)}
-                                                  className="flex w-full items-center justify-between px-1.5 py-0.5 text-left text-[10.5px] text-slate-300 hover:bg-eve-elevated/50"
+                                                  className="flex w-full items-center justify-between px-1.5 py-0.5 text-left text-[10.5px] text-eve-text hover:bg-eve-elevated/50"
                                                 >
                                                   <span className="inline-flex items-center gap-1 truncate">
                                                     {isSizeOpen ? (
@@ -1941,7 +1941,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         </div>
 
         {/* CENTER PANE: EveWorkbench-Style 31-Slot Fitting Wheel */}
-        <div className="photon-panel relative flex min-h-0 flex-col items-center justify-between overflow-hidden bg-[radial-gradient(circle_at_center,#101926_0%,#070b11_75%)] p-2">
+        <div className="photon-panel relative flex min-h-0 flex-col items-center justify-between overflow-hidden bg-[radial-gradient(circle_at_center,var(--eve-panel-elevated)_0%,var(--eve-bg)_75%)] p-2">
           <div className="relative flex w-full items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <span className="font-bold uppercase tracking-wider text-eve-text">
@@ -1953,7 +1953,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
               <button
                 type="button"
                 onClick={() => setBonusOpen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded border border-eve-border bg-eve-bg/80 px-1.5 py-0.5 text-[10px] text-eve-accent hover:border-eve-accent"
+                className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg/80 px-1.5 py-0.5 text-[10px] text-eve-accent hover:border-eve-accent"
               >
                 <Info className="h-3 w-3" />
                 Bonuses
@@ -1994,7 +1994,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
           {/* In-Game Style Ship Traits & Bonuses Window (Screenshot 1) */}
           {bonusOpen && (
-            <div className="z-40 mt-1 w-full rounded border border-eve-accent/40 bg-[#080f18]/95 p-2.5 text-[11px] shadow-2xl">
+            <div className="z-40 mt-1 w-full border border-eve-accent/40 bg-eve-bg p-2.5 text-[11px] shadow-2xl">
               <div className="mb-1.5 flex items-center justify-between border-b border-eve-border/50 pb-1">
                 <span className="font-semibold text-eve-text">{stats?.shipName} - Ship Traits</span>
                 <button type="button" onClick={() => setBonusOpen(false)}>
@@ -2007,7 +2007,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                     <div key={sb.skillName}>
                       <div className="font-semibold text-sky-400">{sb.skillName} bonuses (per skill level):</div>
                       {sb.lines.map((ln, idx) => (
-                        <div key={idx} className="pl-3 text-slate-200">
+                        <div key={idx} className="pl-3 text-eve-text">
                           {ln}
                         </div>
                       ))}
@@ -2017,7 +2017,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                     <div>
                       <div className="font-semibold text-sky-400">Role Bonus:</div>
                       {stats.shipTraits.roleBonuses.map((ln, idx) => (
-                        <div key={idx} className="pl-3 text-slate-200">
+                        <div key={idx} className="pl-3 text-eve-text">
                           {ln}
                         </div>
                       ))}
@@ -2025,7 +2025,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   )}
                 </div>
               ) : (
-                <p className="py-2 text-[11px] text-slate-400">
+                <p className="py-2 text-[11px] text-eve-muted">
                   Traits not loaded yet (restart Electron once after update, or fit T3C subsystems).
                 </p>
               )}
@@ -2581,7 +2581,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-eve-text">
               Are you sure you want to load <strong className="text-eve-text">{pendingShipSelect.label}</strong>? Your current fitted modules will be replaced.
             </p>
             <div className="flex justify-end gap-2">
@@ -2707,7 +2707,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-eve-text">
               Are you sure you want to remove all modules, drones, and cargo from this ship?
             </p>
             <div className="flex justify-end gap-2">
@@ -2746,7 +2746,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-eve-text">
               Are you sure you want to load this EFT fitting? Your current fitted modules will be replaced.
             </p>
             <div className="flex justify-end gap-2">
@@ -3066,28 +3066,28 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 function SlotGlyph({ slotType }: { slotType: SlotKind }) {
   if (slotType === 'high') {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400/70">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-eve-muted">
         <path fill="currentColor" d="M3 10h2v3H3zm4-3h2v6H7zm4-4h2v10h-2z" />
       </svg>
     );
   }
   if (slotType === 'mid') {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400/70">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-eve-muted">
         <path fill="currentColor" d="M4 6h8v2H4zm0 4h8v2H4z" />
       </svg>
     );
   }
   if (slotType === 'low') {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400/70">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-eve-muted">
         <path fill="currentColor" d="M3 7h10v2.5H3z" />
       </svg>
     );
   }
   if (slotType === 'rig') {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400/70">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-eve-muted">
         <path fill="none" stroke="currentColor" strokeWidth="1.4" d="M8 3l4.5 8h-9z" />
       </svg>
     );
@@ -3284,14 +3284,14 @@ const TrapezoidSlot = memo(function TrapezoidSlot({
               onClick={(e) => e.stopPropagation()}
               className="absolute -top-7 left-1/2 z-40 hidden -translate-x-1/2 pb-1.5 group-hover:flex"
             >
-              <div className="flex items-center gap-1 rounded border border-eve-border-strong bg-[#0b131e]/95 px-1.5 py-1 shadow-xl">
+              <div className="flex items-center gap-1 border border-eve-border-strong bg-eve-panel px-1.5 py-1 shadow-xl">
               {canOffline && (
                 <button
                   type="button"
                   onClick={onToggleOffline}
                   title={item.inactive || item.offline ? 'Turn On' : 'Turn Off (Keep Online)'}
-                  className={`rounded p-1 hover:bg-eve-elevated ${
-                    item.inactive || item.offline ? 'text-slate-400' : 'text-emerald-400'
+                  className={`p-1 hover:bg-eve-elevated ${
+                    item.inactive || item.offline ? 'text-eve-muted' : 'text-emerald-400'
                   }`}
                 >
                   <Power className="h-3.5 w-3.5" />
@@ -3302,8 +3302,8 @@ const TrapezoidSlot = memo(function TrapezoidSlot({
                   type="button"
                   onClick={onToggleOverheat}
                   title={item.overheated ? 'Stop Overheat' : 'Overheat'}
-                  className={`rounded p-1 hover:bg-eve-elevated ${
-                    item.overheated ? 'text-orange-400' : 'text-slate-300 hover:text-orange-300'
+                  className={`p-1 hover:bg-eve-elevated ${
+                    item.overheated ? 'text-orange-400' : 'text-eve-text hover:text-orange-300'
                   }`}
                 >
                   <Flame className="h-3.5 w-3.5" />
@@ -3313,7 +3313,7 @@ const TrapezoidSlot = memo(function TrapezoidSlot({
                 type="button"
                 onClick={onFindInBrowser}
                 title="Find in Browser"
-                className="rounded p-1 text-slate-300 hover:bg-eve-elevated hover:text-eve-accent"
+                className="p-1 text-eve-text hover:bg-eve-elevated hover:text-eve-accent"
               >
                 <Search className="h-3.5 w-3.5" />
               </button>
@@ -3321,7 +3321,7 @@ const TrapezoidSlot = memo(function TrapezoidSlot({
                 type="button"
                 onClick={onRemove}
                 title="Unfit Module"
-                className="rounded p-1 text-slate-300 hover:bg-eve-danger hover:text-white"
+                className="p-1 text-eve-text hover:bg-eve-danger hover:text-white"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>

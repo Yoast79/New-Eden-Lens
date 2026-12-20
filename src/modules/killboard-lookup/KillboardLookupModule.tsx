@@ -226,18 +226,18 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
     if (k === 'corporation') return <EveIcon path={`corporations/${id}/logo?size=64`} size={size} />;
     if (k === 'alliance') return <EveIcon path={`alliances/${id}/logo?size=64`} size={size} />;
     if (k === 'ship_type') return <EveIcon path={`types/${id}/icon?size=64`} size={size} />;
-    return <History className="w-8 h-8 text-sky-400" />;
+    return <History className="w-8 h-8 text-eve-accent" />;
   };
 
   return (
     <div className="flex flex-col h-full gap-3 p-4 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="photon-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div>
-          <h1 className="text-lg font-semibold text-slate-100 flex items-center gap-2">
-            <History className="w-5 h-5 text-sky-400" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-eve-text">
+            <History className="h-4 w-4 text-eve-accent" />
             Historical Killboard Lookup
-          </h1>
-          <p className="text-xs text-slate-400">
+          </div>
+          <p className="mt-0.5 text-[11px] text-eve-muted">
             Lazy-search any pilot, corporation, alliance, ship hull, or solar system to inspect zKillboard history.
           </p>
         </div>
@@ -249,23 +249,23 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
               setKind('character');
               void loadEntity('character', activeCharacterId, mode, 1, pageSize);
             }}
-            className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5"
+            className="inline-flex items-center gap-1.5 border border-eve-border bg-eve-bg px-3 py-1 text-xs text-eve-text hover:border-eve-accent"
           >
-            <User className="w-3.5 h-3.5 text-sky-400" />
+            <User className="h-3.5 w-3.5 text-eve-accent" />
             Load Active Pilot
           </button>
         )}
       </div>
 
       {/* Search Bar */}
-      <div className="flex flex-wrap items-center gap-2 bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+      <div className="photon-panel flex flex-wrap items-center gap-2 p-2.5">
         <select
           value={kind}
           onChange={(e) => {
             setKind(e.target.value as HistoricalKillEntityKind);
             setCandidates([]);
           }}
-          className="bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-200"
+          className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
         >
           {KIND_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -275,7 +275,7 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
         </select>
 
         <div ref={searchBoxRef} className="relative flex-1 min-w-[220px]">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-eve-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={query}
@@ -296,7 +296,7 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
               }
             }}
             placeholder={`Type ${KIND_OPTIONS.find((o) => o.value === kind)?.label.toLowerCase()} name (e.g. sam)...`}
-            className="w-full bg-slate-950 border border-slate-700 rounded pl-8 pr-7 py-1.5 text-xs text-slate-100 placeholder-slate-500"
+            className="w-full border border-eve-border bg-eve-bg pl-8 pr-7 py-1 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
           />
           {query && (
             <button
@@ -306,14 +306,14 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                 setCandidates([]);
                 setDropdownOpen(false);
               }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-eve-muted hover:text-eve-text"
               title="Clear"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
           {dropdownOpen && candidates.length > 0 && (
-            <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded border border-slate-700 bg-slate-950 shadow-2xl">
+            <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto border border-eve-border-strong bg-eve-panel shadow-2xl">
               {candidates.map((c) => (
                 <button
                   key={c.id}
@@ -323,14 +323,14 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                     setQuery(c.name);
                     void loadEntity(kind, c.id, mode, 1, pageSize);
                   }}
-                  className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-xs hover:bg-slate-800 ${
+                  className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-xs hover:bg-eve-elevated ${
                     selectedEntity?.id === c.id && selectedEntity?.kind === kind
-                      ? 'bg-sky-500/15 text-sky-200'
-                      : 'text-slate-200'
+                      ? 'bg-eve-accent-muted text-eve-accent'
+                      : 'text-eve-text'
                   }`}
                 >
                   <span className="truncate">{c.name}</span>
-                  <span className="ml-2 text-[10px] font-mono text-slate-500">#{c.id}</span>
+                  <span className="ml-2 num-mono text-[10px] text-eve-muted">#{c.id}</span>
                 </button>
               ))}
             </div>
@@ -341,20 +341,20 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
           type="button"
           onClick={() => void runSearch(query, kind)}
           disabled={searching || query.trim().length < 2}
-          className="px-3.5 py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-medium text-white flex items-center gap-1.5"
+          className="inline-flex items-center gap-1.5 border border-eve-accent bg-eve-accent-muted px-3.5 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-elevated disabled:opacity-50"
         >
           {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
           Search
         </button>
 
-        <div className="flex items-center rounded border border-slate-700 overflow-hidden ml-auto">
+        <div className="flex items-center divide-x divide-eve-border border border-eve-border ml-auto">
           {(['all', 'kills', 'losses'] as const).map((m) => (
             <button
               key={m}
               type="button"
               onClick={() => handleModeChange(m)}
               className={`px-2.5 py-1 text-xs capitalize transition-colors ${
-                mode === m ? 'bg-sky-600 text-white font-medium' : 'bg-slate-950 text-slate-400 hover:text-slate-200'
+                mode === m ? 'bg-eve-accent-muted text-eve-accent font-semibold' : 'bg-eve-bg text-eve-muted hover:text-eve-text'
               }`}
             >
               {m}
@@ -364,14 +364,14 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
       </div>
 
       {error && (
-        <div className="px-3 py-2 rounded bg-rose-950/60 border border-rose-800/70 text-xs text-rose-200">
+        <div className="border border-eve-danger bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
           {error}
         </div>
       )}
 
       {loading && (
-        <div className="flex-1 flex items-center justify-center text-slate-400 text-xs gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
+        <div className="flex-1 flex items-center justify-center text-eve-muted text-xs gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-eve-accent" />
           Fetching zKillboard stats &amp; hydrating killmails...
         </div>
       )}
@@ -379,12 +379,12 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
       {!loading && result && (
         <div className="flex-1 flex flex-col gap-3 min-h-0 overflow-hidden">
           {/* Entity Header & Stats */}
-          <div className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 flex flex-wrap items-center gap-4">
+          <div className="photon-panel p-3 flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-3 min-w-[200px]">
               {renderEntityIcon(result.entityKind, result.entityId, 44)}
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold text-slate-100">{result.entityName}</span>
+                  <span className="text-sm font-semibold text-eve-text">{result.entityName}</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -392,7 +392,7 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                         `https://zkillboard.com/${zkbTypeSegment(result.entityKind)}/${result.entityId}/`
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-300 hover:border-sky-500 hover:text-sky-300"
+                    className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-muted hover:border-eve-accent hover:text-eve-accent"
                     title="Open on zKillboard in default browser"
                   >
                     <ExternalLink className="w-3 h-3" />
@@ -401,10 +401,10 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                   <button
                     type="button"
                     onClick={() => void handleAddToTracker()}
-                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium ${
+                    className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[11px] font-medium ${
                       addedToTracker
-                        ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300'
-                        : 'border-sky-500/60 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+                        ? 'border-eve-success bg-emerald-500/20 text-eve-success'
+                        : 'border-eve-accent bg-eve-accent-muted text-eve-accent hover:bg-eve-elevated'
                     }`}
                     title="Add this entity as a Tracker Group in Live Killboard"
                   >
@@ -412,7 +412,7 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                     {addedToTracker ? 'Added to Tracker' : 'Add to Tracker'}
                   </button>
                 </div>
-                <span className="text-[11px] uppercase tracking-wider text-slate-400">
+                <span className="text-[11px] uppercase tracking-wider text-eve-muted">
                   {KIND_OPTIONS.find((o) => o.value === result.entityKind)?.label} #{result.entityId}
                 </span>
               </div>
@@ -420,39 +420,39 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
 
             {result.stats && (
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 flex-1">
-                <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-400 uppercase">Destroyed</div>
-                  <div className="text-xs font-semibold text-emerald-400">
+                <div className="border border-eve-border bg-eve-bg px-2.5 py-1.5">
+                  <div className="text-[10px] text-eve-muted uppercase">Destroyed</div>
+                  <div className="num-mono text-xs font-semibold text-eve-success">
                     {result.stats.shipsDestroyed.toLocaleString()}
                   </div>
                 </div>
-                <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-400 uppercase">Lost</div>
-                  <div className="text-xs font-semibold text-rose-400">
+                <div className="border border-eve-border bg-eve-bg px-2.5 py-1.5">
+                  <div className="text-[10px] text-eve-muted uppercase">Lost</div>
+                  <div className="num-mono text-xs font-semibold text-eve-danger">
                     {result.stats.shipsLost.toLocaleString()}
                   </div>
                 </div>
-                <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-400 uppercase">ISK Killed</div>
-                  <div className="text-xs font-semibold text-emerald-300">
+                <div className="border border-eve-border bg-eve-bg px-2.5 py-1.5">
+                  <div className="text-[10px] text-eve-muted uppercase">ISK Killed</div>
+                  <div className="num-mono text-xs font-semibold text-emerald-300">
                     {formatIsk(result.stats.iskDestroyed)}
                   </div>
                 </div>
-                <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-400 uppercase">ISK Lost</div>
-                  <div className="text-xs font-semibold text-rose-300">
+                <div className="border border-eve-border bg-eve-bg px-2.5 py-1.5">
+                  <div className="text-[10px] text-eve-muted uppercase">ISK Lost</div>
+                  <div className="num-mono text-xs font-semibold text-rose-300">
                     {formatIsk(result.stats.iskLost)}
                   </div>
                 </div>
-                <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-400 uppercase">Danger</div>
-                  <div className="text-xs font-semibold text-amber-300">
+                <div className="border border-eve-border bg-eve-bg px-2.5 py-1.5">
+                  <div className="text-[10px] text-eve-muted uppercase">Danger</div>
+                  <div className="num-mono text-xs font-semibold text-eve-warning">
                     {result.stats.dangerRatio !== null ? `${result.stats.dangerRatio}%` : '-'}
                   </div>
                 </div>
-                <div className="bg-slate-950/70 border border-slate-800 rounded px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-400 uppercase">Solo Kills</div>
-                  <div className="text-xs font-semibold text-sky-300">
+                <div className="border border-eve-border bg-eve-bg px-2.5 py-1.5">
+                  <div className="text-[10px] text-eve-muted uppercase">Solo Kills</div>
+                  <div className="num-mono text-xs font-semibold text-eve-accent">
                     {result.stats.soloKills.toLocaleString()}
                   </div>
                 </div>
@@ -461,9 +461,9 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
           </div>
 
           {/* Killmails Table */}
-          <div className="flex-1 overflow-auto bg-slate-900/50 border border-slate-800 rounded-lg">
+          <div className="photon-panel flex-1 overflow-auto">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="sticky top-0 bg-slate-950/95 text-slate-400 uppercase text-[10px] border-b border-slate-800">
+              <thead className="sticky top-0 bg-eve-panel text-eve-muted uppercase text-[10px] border-b border-eve-border">
                 <tr>
                   <th className="py-2 px-3">Time</th>
                   <th className="py-2 px-3">Victim Ship</th>
@@ -474,10 +474,10 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                   <th className="py-2 px-3 text-right">zKB</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-eve-border">
                 {result.kills.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                    <td colSpan={7} className="py-8 text-center text-eve-muted">
                       No killmails returned on this page.
                     </td>
                   </tr>
@@ -496,14 +496,14 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                             : 'bg-emerald-950/25 hover:bg-emerald-950/45 border-l-2 border-l-emerald-500/80'
                         }
                       >
-                        <td className="py-2 px-3 text-slate-300 whitespace-nowrap font-mono text-[11px]">
+                        <td className="py-2 px-3 text-eve-muted whitespace-nowrap num-mono text-[11px]">
                           {formatDate(k.killmailTime, settings?.dateFormat, true)}
                         </td>
                         <td className="py-2 px-3">
                           <div className="flex items-center gap-2">
                             <EveIcon path={`types/${k.victimShipTypeId}/icon?size=64`} size={24} alt={k.victimShipName} />
                             <div>
-                              <div className="text-slate-200 font-medium flex items-center gap-1.5">
+                              <div className="text-eve-text font-medium flex items-center gap-1.5">
                                 {isLoss ? (
                                   <Skull className="w-3 h-3 text-rose-400 shrink-0" />
                                 ) : (
@@ -513,17 +513,17 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                               </div>
                               <div className="flex items-center gap-1 mt-0.5">
                                 {k.isSolo && (
-                                  <span className="px-1 py-0.2 rounded bg-sky-500/20 text-sky-300 text-[9px]">
+                                  <span className="border border-eve-accent bg-eve-accent-muted px-1 py-0.2 text-eve-accent text-[9px]">
                                     SOLO
                                   </span>
                                 )}
                                 {k.isNpc && (
-                                  <span className="px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[9px]">
+                                  <span className="border border-eve-warning bg-amber-500/20 px-1 py-0.2 text-amber-300 text-[9px]">
                                     NPC
                                   </span>
                                 )}
                                 {k.isAwox && (
-                                  <span className="px-1 py-0.2 rounded bg-rose-500/20 text-rose-300 text-[9px]">
+                                  <span className="border border-eve-danger bg-rose-500/20 px-1 py-0.2 text-rose-300 text-[9px]">
                                     AWOX
                                   </span>
                                 )}
@@ -532,26 +532,26 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                           </div>
                         </td>
                         <td className="py-2 px-3">
-                          <div className="text-slate-200">
+                          <div className="text-eve-text">
                             {k.victimCharacterName ?? k.victimCorporationName ?? 'Unknown'}
                           </div>
                           {k.victimCorporationName && (
-                            <div className="text-[10px] text-slate-400">{k.victimCorporationName}</div>
+                            <div className="text-[10px] text-eve-muted">{k.victimCorporationName}</div>
                           )}
                         </td>
                         <td className="py-2 px-3">
-                          <div className="text-slate-200">{k.finalBlowName ?? 'Unknown'}</div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-eve-text">{k.finalBlowName ?? 'Unknown'}</div>
+                          <div className="text-[10px] text-eve-muted">
                             {k.finalBlowShipName ?? 'Unknown Ship'} ({k.attackerCount} inv)
                           </div>
                         </td>
                         <td className="py-2 px-3 whitespace-nowrap">
-                          <span className="text-slate-200">{k.solarSystemName}</span>{' '}
-                          <span className={`text-[11px] font-mono ${getSecurityColorClass(k.security)}`}>
+                          <span className="text-eve-text">{k.solarSystemName}</span>{' '}
+                          <span className={`text-[11px] num-mono ${getSecurityColorClass(k.security)}`}>
                             {k.security.toFixed(1)}
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-right font-mono text-amber-300 whitespace-nowrap">
+                        <td className="py-2 px-3 text-right num-mono text-eve-warning whitespace-nowrap">
                           {formatIsk(k.totalValue)}
                         </td>
                         <td className="py-2 px-3 text-right">
@@ -560,7 +560,7 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                             onClick={() =>
                               void window.eveLens.app.openExternal(`https://zkillboard.com/kill/${k.killmailId}/`)
                             }
-                            className="p-1 rounded hover:bg-slate-700 text-slate-400 hover:text-sky-400"
+                            className="p-1 text-eve-muted hover:bg-eve-elevated hover:text-eve-accent"
                             title="Open killmail on zKillboard"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -575,13 +575,13 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
           </div>
 
           {/* Pagination Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2 text-xs">
-            <div className="flex items-center gap-2 text-slate-400">
+          <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+            <div className="flex items-center gap-2 text-eve-muted">
               <span>Results per page:</span>
               <select
                 value={pageSize}
                 onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-                className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200"
+                className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
               >
                 {PAGE_SIZE_OPTIONS.map((n) => (
                   <option key={n} value={n}>
@@ -589,7 +589,7 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                   </option>
                 ))}
               </select>
-              <span className="text-slate-500">
+              <span className="text-eve-muted">
                 Showing {result.kills.length} items on page {page}
               </span>
             </div>
@@ -601,19 +601,19 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                 onClick={() =>
                   selectedEntity && void loadEntity(selectedEntity.kind, selectedEntity.id, mode, page - 1, pageSize)
                 }
-                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 flex items-center gap-1"
+                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-eve-text hover:border-eve-accent disabled:opacity-40 flex items-center gap-1"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 Previous
               </button>
-              <span className="font-mono text-slate-300 px-1">Page {page}</span>
+              <span className="num-mono text-eve-text px-1">Page {page}</span>
               <button
                 type="button"
                 disabled={!result.hasMore || loading}
                 onClick={() =>
                   selectedEntity && void loadEntity(selectedEntity.kind, selectedEntity.id, mode, page + 1, pageSize)
                 }
-                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 flex items-center gap-1"
+                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-eve-text hover:border-eve-accent disabled:opacity-40 flex items-center gap-1"
               >
                 Next
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -624,8 +624,8 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
       )}
 
       {!loading && !result && (
-        <div className="flex-1 flex flex-col items-center justify-center text-slate-500 gap-2 border border-dashed border-slate-800 rounded-lg">
-          <ShieldAlert className="w-8 h-8 text-slate-600" />
+        <div className="photon-panel flex-1 flex flex-col items-center justify-center text-eve-muted gap-2 border-dashed">
+          <ShieldAlert className="w-8 h-8 text-eve-muted" />
           <p className="text-xs">Start typing a character, corporation, alliance, ship, or solar system above.</p>
         </div>
       )}

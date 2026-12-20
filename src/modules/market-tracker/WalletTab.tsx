@@ -535,7 +535,7 @@ export function WalletTab({
               {accountGroups.map((group) => {
                 const groupSum = group.chars.reduce((s, c) => s + (balances[c.characterId] ?? 0), 0);
                 return (
-                  <div key={group.id} className="flex flex-col border border-white/60 bg-eve-panel">
+                  <div key={group.id} className="flex flex-col border-2 border-eve-border-strong bg-eve-panel">
                     <div className="photon-header flex items-center justify-between border-b border-eve-border px-3 py-1.5 text-xs font-semibold">
                       <span className="uppercase tracking-wider text-eve-accent">{group.label}</span>
                       <span className="num-mono text-emerald-300">{formatIsk(groupSum)}</span>

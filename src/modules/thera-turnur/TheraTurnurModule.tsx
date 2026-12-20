@@ -191,13 +191,13 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
 
   return (
     <div className="flex flex-col h-full gap-3 p-4 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="photon-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div>
-          <h1 className="text-lg font-semibold text-slate-100 flex items-center gap-2">
-            <Compass className="w-5 h-5 text-sky-400" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-eve-text">
+            <Compass className="h-4 w-4 text-eve-accent" />
             Thera / Turnur Connections
-          </h1>
-          <p className="text-xs text-slate-400">
+          </div>
+          <p className="mt-0.5 text-[11px] text-eve-muted">
             Live EVE-Scout wormhole connections for Thera &amp; Turnur with jump distances from {originName}.
           </p>
         </div>
@@ -215,7 +215,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
             type="button"
             onClick={() => void fetchConnections(originId)}
             disabled={loading}
-            className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-medium text-white flex items-center gap-1.5"
+            className="inline-flex items-center gap-1.5 border border-eve-accent bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-elevated disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh EVE-Scout
@@ -224,14 +224,14 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
       </div>
 
       {/* Origin & Filters */}
-      <div className="flex flex-wrap items-center gap-2 bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+      <div className="photon-panel flex flex-wrap items-center gap-2 p-2.5">
         <div className="relative">
           <input
             type="text"
             value={originSearch}
             onChange={(e) => void handleOriginSearch(e.target.value)}
             placeholder={`Origin: ${originName}`}
-            className="w-44 bg-slate-950 border border-slate-700 rounded pl-2.5 pr-7 py-1.5 text-xs text-slate-100 placeholder-slate-400"
+            className="w-44 border border-eve-border bg-eve-bg pl-2.5 pr-7 py-1 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
           />
           {originSearch && (
             <button
@@ -240,14 +240,14 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
                 setOriginSearch('');
                 setOriginHits([]);
               }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-eve-muted hover:text-eve-text"
               title="Clear"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
           {originHits.length > 0 && (
-            <div className="absolute z-20 left-0 mt-1 w-56 bg-slate-950 border border-slate-700 rounded shadow-xl max-h-48 overflow-auto">
+            <div className="absolute z-20 left-0 mt-1 w-56 border border-eve-border-strong bg-eve-panel shadow-xl max-h-48 overflow-auto">
               {originHits.map((s) => (
                 <button
                   key={s.solarSystemId}
@@ -258,10 +258,10 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
                     setOriginSearch('');
                     setOriginHits([]);
                   }}
-                  className="w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-800 flex items-center justify-between"
+                  className="w-full text-left px-2.5 py-1.5 text-xs hover:bg-eve-elevated flex items-center justify-between"
                 >
-                  <span className="text-slate-200">{s.solarSystemName}</span>
-                  <span className={`font-mono ${getSecurityColorClass(s.security)}`}>
+                  <span className="text-eve-text">{s.solarSystemName}</span>
+                  <span className={`num-mono ${getSecurityColorClass(s.security)}`}>
                     {s.security.toFixed(1)}
                   </span>
                 </button>
@@ -279,10 +279,10 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
                 setOriginId(q.id);
                 setOriginName(q.name);
               }}
-              className={`px-2 py-1 rounded text-[11px] border ${
+              className={`px-2 py-1 text-[11px] border ${
                 originId === q.id
-                  ? 'bg-sky-500/20 border-sky-500/60 text-sky-200'
-                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent font-semibold'
+                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
               }`}
             >
               {q.name}
@@ -293,7 +293,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
         <select
           value={sourceFilter}
           onChange={(e) => setSourceFilter(e.target.value as 'all' | 'Thera' | 'Turnur')}
-          className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-200"
+          className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
         >
           <option value="all">Thera + Turnur</option>
           <option value="Thera">Thera Only</option>
@@ -303,7 +303,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
         <select
           value={shipFilter}
           onChange={(e) => setShipFilter(e.target.value)}
-          className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-200"
+          className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
         >
           <option value="all">Any Ship Size</option>
           <option value="small">Small</option>
@@ -315,7 +315,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
         <select
           value={spaceFilter}
           onChange={(e) => setSpaceFilter(e.target.value as 'all' | 'high' | 'low' | 'null' | 'wh')}
-          className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-200"
+          className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
         >
           <option value="all">All Space</option>
           <option value="high">Highsec</option>
@@ -325,19 +325,19 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
         </select>
 
         <div className="relative flex-1 min-w-[160px]">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-eve-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter system, region, sig..."
-            className="w-full bg-slate-950 border border-slate-700 rounded pl-8 pr-7 py-1.5 text-xs text-slate-100 placeholder-slate-500"
+            className="w-full border border-eve-border bg-eve-bg pl-8 pr-7 py-1 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-eve-muted hover:text-eve-text"
               title="Clear"
             >
               <X className="w-3.5 h-3.5" />
@@ -350,21 +350,21 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
         <div
           role="status"
           aria-live="polite"
-          className="px-3 py-1.5 rounded bg-sky-950/60 border border-sky-700/60 text-xs text-sky-200"
+          className="border border-eve-accent bg-eve-accent-muted px-3 py-1.5 text-xs text-eve-accent"
         >
           {destFeedback}
         </div>
       )}
 
       {error && (
-        <div className="px-3 py-2 rounded bg-rose-950/60 border border-rose-800/70 text-xs text-rose-200">
+        <div className="border border-eve-danger bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
           {error}
         </div>
       )}
 
-      <div className="flex-1 overflow-auto bg-slate-900/50 border border-slate-800 rounded-lg">
+      <div className="photon-panel flex-1 overflow-auto">
         <table className="w-full text-left border-collapse text-xs">
-          <thead className="sticky top-0 bg-slate-950/95 text-slate-400 uppercase text-[10px] border-b border-slate-800">
+          <thead className="sticky top-0 bg-eve-panel text-eve-muted uppercase text-[10px] border-b border-eve-border">
             <tr>
               <SortableHeader label="Hub" field="sourceSystem" activeField={sortKey} direction={sortDir} onSort={handleSort} />
               <th className="py-2 px-3">Out / In Sig</th>
@@ -379,64 +379,64 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
               <th className="py-2 px-3 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/60">
+          <tbody className="divide-y divide-eve-border">
             {loading && connections.length === 0 ? (
               <tr>
-                <td colSpan={11} className="py-10 text-center text-slate-400">
-                  <Loader2 className="w-4 h-4 animate-spin inline mr-2 text-sky-400" />
+                <td colSpan={11} className="py-10 text-center text-eve-muted">
+                  <Loader2 className="w-4 h-4 animate-spin inline mr-2 text-eve-accent" />
                   Loading EVE-Scout signatures...
                 </td>
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={11} className="py-8 text-center text-slate-500">
+                <td colSpan={11} className="py-8 text-center text-eve-muted">
                   No matching wormhole connections found.
                 </td>
               </tr>
             ) : (
               filtered.map((c) => (
-                <tr key={c.id} className="hover:bg-slate-800/40">
+                <tr key={c.id} className="hover:bg-eve-elevated">
                   <td className="py-2 px-3">
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                      className={`border px-1.5 py-0.5 text-[10px] font-medium ${
                         c.sourceSystem === 'Turnur'
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-sky-500/20 text-sky-300'
+                          ? 'border-eve-warning bg-amber-500/20 text-amber-300'
+                          : 'border-eve-accent bg-eve-accent-muted text-eve-accent'
                       }`}
                     >
                       {c.sourceSystem}
                     </span>
                   </td>
-                  <td className="py-2 px-3 font-mono text-slate-300 whitespace-nowrap">
+                  <td className="py-2 px-3 num-mono text-eve-text whitespace-nowrap">
                     {c.outSignature} ↔ {c.inSignature}
                   </td>
-                  <td className="py-2 px-3 font-mono text-slate-300">{c.whType}</td>
-                  <td className="py-2 px-3 capitalize text-slate-300">{c.maxShipSize}</td>
+                  <td className="py-2 px-3 num-mono text-eve-text">{c.whType}</td>
+                  <td className="py-2 px-3 capitalize text-eve-text">{c.maxShipSize}</td>
                   <td className="py-2 px-3 whitespace-nowrap">
-                    <span className="text-slate-100 font-medium">{c.inSystemName}</span>{' '}
+                    <span className="text-eve-text font-medium">{c.inSystemName}</span>{' '}
                     {c.security !== null && (
-                      <span className={`font-mono text-[11px] ${getSecurityColorClass(c.security)}`}>
+                      <span className={`num-mono text-[11px] ${getSecurityColorClass(c.security)}`}>
                         {c.security.toFixed(1)}
                       </span>
                     )}
                   </td>
-                  <td className="py-2 px-3 text-slate-400">
+                  <td className="py-2 px-3 text-eve-muted">
                     {c.inRegionName || c.inSystemClass.toUpperCase()}
                   </td>
-                  <td className="py-2 px-3 text-right font-mono text-sky-300">
+                  <td className="py-2 px-3 text-right num-mono text-eve-accent">
                     {c.jumpsFromOrigin !== null ? c.jumpsFromOrigin : '-'}
                   </td>
-                  <td className="py-2 px-3 text-right font-mono text-slate-400">
+                  <td className="py-2 px-3 text-right num-mono text-eve-muted">
                     {c.jumpsFromJita !== null ? c.jumpsFromJita : '-'}
                   </td>
                   <td
-                    className="py-2 px-3 text-right text-slate-400 whitespace-nowrap"
+                    className="py-2 px-3 text-right text-eve-muted whitespace-nowrap"
                     title={c.createdAt ? formatDate(c.createdAt, settings?.dateFormat, true) : undefined}
                   >
                     {formatAge(c.createdAt)}
                   </td>
                   <td
-                    className="py-2 px-3 text-right font-mono text-slate-300 whitespace-nowrap"
+                    className="py-2 px-3 text-right num-mono text-eve-text whitespace-nowrap"
                     title="Time To Live (estimated remaining hours before wormhole collapses)"
                   >
                     {c.remainingHours.toFixed(1)}h
@@ -446,7 +446,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
                       <button
                         type="button"
                         onClick={() => void window.eveLens.clipboard.writeText(`${c.outSignature} ${c.inSystemName}`)}
-                        className="p-1 rounded hover:bg-slate-700 text-slate-400 hover:text-slate-200"
+                        className="p-1 text-eve-muted hover:bg-eve-elevated hover:text-eve-text"
                         title="Copy signature & system"
                       >
                         <Copy className="w-3.5 h-3.5" />
@@ -454,7 +454,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
                       <button
                         type="button"
                         onClick={() => void handleSetDestination(c.inSystemId, c.inSystemName)}
-                        className="px-2 py-1 rounded bg-slate-800 hover:bg-sky-600 text-slate-200 hover:text-white text-[11px] inline-flex items-center gap-1"
+                        className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent hover:text-eve-accent inline-flex items-center gap-1"
                         title={
                           effectivePilotName
                             ? `Set Autopilot Destination for ${effectivePilotName}`

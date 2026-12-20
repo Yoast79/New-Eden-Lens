@@ -678,7 +678,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                                       name: k.victimShipName
                                     });
                                   }}
-                                  className="rounded p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
+                                  className="p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
                                   title={`Lookup ${k.victimShipName} in Killboard Lookup`}
                                 >
                                   <History className="h-3 w-3" />
@@ -693,7 +693,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                                         id: k.victimCharacterId!
                                       });
                                     }}
-                                    className="rounded p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
+                                    className="p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
                                     title="Lookup victim pilot in Killboard Lookup"
                                   >
                                     <User className="h-3 w-3" />
@@ -720,7 +720,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                                     name: k.solarSystemName
                                   });
                                 }}
-                                className="rounded p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
+                                className="p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
                                 title={`Lookup ${k.solarSystemName} in Killboard Lookup`}
                               >
                                 <History className="h-3 w-3" />
