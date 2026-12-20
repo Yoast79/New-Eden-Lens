@@ -25,6 +25,11 @@ import { TacticalMap3D } from './TacticalMap3D';
 import { TacticalMapEve2D, type Eve2DStatToggles } from './TacticalMapEve2D';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { getSecurityColorClass } from '@/core/utils/format';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 function readMapPref<T>(key: string, fallback: T): T {
   try {
@@ -152,6 +157,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
       setMapCharId(activeCharacterId ?? characters[0].characterId);
     }
   }, [mapCharId, characters, activeCharacterId]);
+
+  const effectiveMapCharId = resolveTargetPilotId(mapCharId, activeCharacterId, characters);
+  const effectiveMapPilotName = getPilotName(effectiveMapCharId, characters);
 
   const [lpFilter, setLpFilter] = useState<{ corpIds: number[]; itemName: string } | null>(() => {
     try {
@@ -1660,7 +1668,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   const handleZoomToMyLocation = async () => {
     const sysId = (await refreshMyLocation()) ?? currentSystemId;
     if (!sysId) {
-      setStatusMsg('Select an active pilot in the top bar to locate your ship.');
+      setStatusMsg('Select a pilot in the map toolbar to locate your ship.');
       return;
     }
     const hit = mapData.systems.find((s) => s.solarSystemId === sysId);
@@ -1757,21 +1765,39 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
 
   const handleAutopilot = async (sys: MapSystemDto, clearOthers: boolean) => {
     setContextMenu(null);
-    const targetCharId = mapCharId ?? activeCharacterId;
-    if (targetCharId === null) {
-      setStatusMsg('Select a character to set in-game autopilot.');
+    if (effectiveMapCharId === null) {
+      setStatusMsg('Select a pilot in the map toolbar to set in-game autopilot.');
       return;
     }
     try {
       await window.eveLens.nav.setAutopilotWaypoint(
-        targetCharId,
+        effectiveMapCharId,
         sys.solarSystemId,
         clearOthers,
         false
       );
-      setStatusMsg(`${clearOthers ? 'Destination set' : 'Waypoint added'}: ${sys.solarSystemName}`);
+      setStatusMsg(
+        formatAutopilotStatus(
+          clearOthers ? 'destination' : 'waypoint',
+          sys.solarSystemName,
+          effectiveMapPilotName
+        )
+      );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Autopilot ESI call failed');
+    }
+  };
+
+  const handleSetStationDest = async (stationId: number, stationName: string) => {
+    if (effectiveMapCharId === null) {
+      setStatusMsg('Select a pilot in the map toolbar to set in-game autopilot.');
+      return;
+    }
+    try {
+      await window.eveLens.nav.setAutopilotWaypoint(effectiveMapCharId, stationId, true, false);
+      setStatusMsg(formatAutopilotStatus('destination', stationName, effectiveMapPilotName));
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Failed to set station destination');
     }
   };
 
@@ -2374,6 +2400,12 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                   setSelectedRegionId(found.regionId);
                 }
               }}
+              onContextMenuSystem={(sysId, clientX, clientY) => {
+                const found = mapData.systems.find((x) => x.solarSystemId === sysId) ?? null;
+                if (!found) return;
+                selectSystemObj(found);
+                setContextMenu({ system: found, x: clientX, y: clientY });
+              }}
             />
           ) : mapStyle === '3d' ? (
             <TacticalMap3D
@@ -2643,7 +2675,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           )}
 
           {statusMsg && (
-            <div className="absolute bottom-12 right-3 z-20 border border-eve-border bg-eve-panel/90 px-3 py-1.5 text-xs text-eve-accent">
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute bottom-12 right-3 z-20 border border-eve-border bg-eve-panel/90 px-3 py-1.5 text-xs text-eve-accent"
+            >
               {statusMsg}
             </div>
           )}
@@ -2895,6 +2931,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               <button
                 type="button"
                 onClick={() => void handleAutopilot(selectedSystem, true)}
+                title={
+                  effectiveMapPilotName
+                    ? `Set autopilot destination for ${effectiveMapPilotName}`
+                    : 'Set Destination'
+                }
                 className="flex-1 border border-eve-accent/60 bg-eve-accent-muted py-1.5 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
               >
                 Set Destination
@@ -2902,6 +2943,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               <button
                 type="button"
                 onClick={() => void handleAutopilot(selectedSystem, false)}
+                title={
+                  effectiveMapPilotName
+                    ? `Add autopilot waypoint for ${effectiveMapPilotName}`
+                    : 'Add Waypoint'
+                }
                 className="flex-1 border border-eve-border bg-eve-bg py-1.5 text-[11px] text-eve-text hover:border-eve-accent"
               >
                 + Waypoint
@@ -2952,14 +2998,16 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                       <div key={st.id} className="border border-eve-border bg-eve-bg/60 p-1.5 text-[10px]">
                         <div className="flex items-start justify-between gap-2">
                           <div className="font-semibold text-eve-text">{st.name}</div>
-                          {activeCharacterId && (
+                          {effectiveMapCharId && (
                             <button
                               type="button"
-                              onClick={() =>
-                                void window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, st.id, true, false)
-                              }
+                              onClick={() => void handleSetStationDest(st.id, st.name)}
                               className="shrink-0 border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[9px] font-semibold text-eve-accent hover:bg-eve-accent/25"
-                              title={`Set in-game autopilot destination to ${st.name}`}
+                              title={
+                                effectiveMapPilotName
+                                  ? `Set autopilot destination to ${st.name} for ${effectiveMapPilotName}`
+                                  : `Set autopilot destination to ${st.name}`
+                              }
                             >
                               Set Dest
                             </button>

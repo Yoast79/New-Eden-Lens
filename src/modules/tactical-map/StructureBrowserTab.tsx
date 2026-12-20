@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Loader2, Navigation, RefreshCw, Search, X } from 'lucide-react';
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type { StationServiceInfoDto } from '@shared/types/modules-data';
 import { getSecurityColorClass } from '@/core/utils/format';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 const SERVICE_FILTERS: Array<{ id: string; label: string; match: string[] }> = [
   { id: 'all', label: 'All Services', match: [] },
@@ -41,7 +46,9 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
       setSelectedCharId(activeCharacterId);
     }
   }, [activeCharacterId, selectedCharId]);
-  const effectiveCharId = selectedCharId ?? activeCharacterId;
+  const effectiveCharId = resolveTargetPilotId(selectedCharId, activeCharacterId, characters);
+  const effectivePilotName = getPilotName(effectiveCharId, characters);
+  const destTimerRef = useRef<number | null>(null);
   const [regions, setRegions] = useState<Array<{ regionId: number; regionName: string }>>([]);
   const [selectedRegionId, setSelectedRegionId] = useState<number>(10000043); // Domain
   const [sysQuery, setSysQuery] = useState('');
@@ -92,7 +99,15 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
   }, [originSystemId, stations]);
   const [serviceFilter, setServiceFilter] = useState('all');
   const [textFilter, setTextFilter] = useState('');
-  const [destMsg, setDestMsg] = useState<string | null>(null);
+  const [destMsg, setDestMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (destTimerRef.current !== null) {
+        window.clearTimeout(destTimerRef.current);
+      }
+    };
+  }, []);
   const [maxJumps, setMaxJumps] = useState<number>(5);
 
   useEffect(() => {
@@ -126,7 +141,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
 
   const loadWithinJumps = async () => {
     if (!effectiveCharId) {
-      setDestMsg('Select an active pilot first to scan from your current location.');
+      setDestMsg({ text: 'Select an active pilot first to scan from your current location.', isError: true });
       return;
     }
     setLoading(true);
@@ -137,7 +152,7 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
       );
       const currentSysId = loc?.solar_system_id;
       if (!currentSysId) {
-        setDestMsg('Current pilot location is unavailable.');
+        setDestMsg({ text: 'Current pilot location is unavailable.', isError: true });
         return;
       }
       const data = await window.eveLens.nav.scanStationsWithinJumps(currentSysId, maxJumps);
@@ -163,12 +178,25 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
 
   const handleSetDest = async (systemId: number, name: string) => {
     if (!effectiveCharId) {
-      setDestMsg('Select an active pilot first to set autopilot destination.');
+      setDestMsg({ text: 'Link or select a pilot first to set autopilot destination.', isError: true });
       return;
     }
-    await window.eveLens.nav.setAutopilotWaypoint(effectiveCharId, systemId, true);
-    setDestMsg(`Autopilot destination set to ${name}`);
-    setTimeout(() => setDestMsg(null), 3000);
+    try {
+      await window.eveLens.nav.setAutopilotWaypoint(effectiveCharId, systemId, true);
+      setDestMsg({ text: formatAutopilotStatus('destination', name, effectivePilotName) });
+      if (destTimerRef.current !== null) {
+        window.clearTimeout(destTimerRef.current);
+      }
+      destTimerRef.current = window.setTimeout(() => {
+        destTimerRef.current = null;
+        setDestMsg(null);
+      }, 3500);
+    } catch (err) {
+      setDestMsg({
+        text: err instanceof Error ? err.message : 'Failed to set destination.',
+        isError: true
+      });
+    }
   };
 
   const filtered = useMemo(() => {
@@ -346,8 +374,16 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
       </div>
 
       {destMsg && (
-        <div className="rounded border border-sky-700/60 bg-sky-950/60 px-3 py-1.5 text-xs text-sky-200">
-          {destMsg}
+        <div
+          role="status"
+          aria-live="polite"
+          className={`rounded border px-3 py-1.5 text-xs ${
+            destMsg.isError
+              ? 'border-rose-800/70 bg-rose-950/60 text-rose-200'
+              : 'border-sky-700/60 bg-sky-950/60 text-sky-200'
+          }`}
+        >
+          {destMsg.text}
         </div>
       )}
 
@@ -453,6 +489,11 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
                     <button
                       type="button"
                       onClick={() => void handleSetDest(st.id, st.name)}
+                      title={
+                        effectivePilotName
+                          ? `Set autopilot destination to ${st.name} for ${effectivePilotName}`
+                          : `Set autopilot destination to ${st.name}`
+                      }
                       className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-sky-600 hover:text-white"
                     >
                       <Navigation className="h-3 w-3" />

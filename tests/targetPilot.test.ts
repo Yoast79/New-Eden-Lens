@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   formatAutopilotStatus,
@@ -41,5 +43,33 @@ describe('targetPilot helpers', () => {
     expect(formatAutopilotStatus('waypoint', 'Jita', null)).toBe(
       'Autopilot waypoint added: Jita.'
     );
+  });
+
+  it('prefers scoped or owner pilot over activeCharacterId when resolving autopilot target', () => {
+    const scopedId: number | null = 202;
+    const unselectedScope: number | null = null;
+    const ownerId = 101;
+    expect(resolveTargetPilotId(scopedId ?? ownerId, 101, PILOTS)).toBe(202);
+    expect(resolveTargetPilotId(unselectedScope ?? ownerId, 202, PILOTS)).toBe(101);
+  });
+
+  it('contains zero stale top-bar pilot selection instructions in src/', () => {
+    const srcRoot = path.resolve(__dirname, '../src');
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (/(?:in|from) the top bar/i.test(text)) {
+            offenders.push(path.relative(srcRoot, full));
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(offenders).toEqual([]);
   });
 });

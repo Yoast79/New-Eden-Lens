@@ -151,7 +151,7 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
 
   const handleSyncSkills = async () => {
     if (!selectedCharId) {
-      setStatusMsg('Select an active pilot in the top bar to sync skills.');
+      setStatusMsg('Select a pilot above to sync skills.');
       return;
     }
     try {
@@ -177,7 +177,7 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
 
   const handleUsePilotLocation = async () => {
     if (!selectedCharId) {
-      setStatusMsg('Select an active pilot in the top bar.');
+      setStatusMsg('Select a pilot above.');
       return;
     }
     try {

@@ -66,7 +66,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
   const [originName, setOriginName] = useState<string>('Jita');
   const [originSearch, setOriginSearch] = useState('');
   const [originHits, setOriginHits] = useState<SolarSystemRow[]>([]);
-  const [destFeedback, setDestFeedback] = useState<string | null>(null);
+  const [destFeedback, setDestFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const fetchConnections = useCallback(async (sysId: number) => {
     setLoading(true);
@@ -112,12 +112,12 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
 
   const handleSetDestination = async (systemId: number, systemName: string) => {
     if (!effectiveCharId) {
-      setDestFeedback('Link or select a pilot first to set autopilot destination.');
+      setDestFeedback({ text: 'Link or select a pilot first to set autopilot destination.', isError: true });
       return;
     }
     try {
       await window.eveLens.nav.setAutopilotWaypoint(effectiveCharId, systemId, true);
-      setDestFeedback(formatAutopilotStatus('destination', systemName, effectivePilotName));
+      setDestFeedback({ text: formatAutopilotStatus('destination', systemName, effectivePilotName) });
       if (destFeedbackTimerRef.current !== null) {
         window.clearTimeout(destFeedbackTimerRef.current);
       }
@@ -126,7 +126,10 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
         setDestFeedback(null);
       }, 3500);
     } catch (err) {
-      setDestFeedback(err instanceof Error ? err.message : 'Failed to set destination.');
+      setDestFeedback({
+        text: err instanceof Error ? err.message : 'Failed to set destination.',
+        isError: true
+      });
     }
   };
 
@@ -350,9 +353,13 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
         <div
           role="status"
           aria-live="polite"
-          className="px-3 py-1.5 rounded bg-sky-950/60 border border-sky-700/60 text-xs text-sky-200"
+          className={`px-3 py-1.5 rounded border text-xs ${
+            destFeedback.isError
+              ? 'bg-rose-950/60 border-rose-800/70 text-rose-200'
+              : 'bg-sky-950/60 border-sky-700/60 text-sky-200'
+          }`}
         >
-          {destFeedback}
+          {destFeedback.text}
         </div>
       )}
 
@@ -462,7 +469,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
                         }
                       >
                         <Navigation className="w-3 h-3" />
-                        Dest
+                        Set Dest
                       </button>
                     </div>
                   </td>
