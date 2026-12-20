@@ -1,4 +1,5 @@
-import type { AssetItemDto } from '@shared/types/modules-data';
+import type { AssetItemDto, AssetLocationCategory } from '@shared/types/modules-data';
+import { classifyAssetLocation } from '@shared/utils/assetTags';
 import type { LocalDatabase } from '../db/connection';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
 import type { EsiClient } from './esi-client';
@@ -35,6 +36,7 @@ export class AssetsService {
           location_flag: string;
           quantity: number;
           is_singleton: boolean;
+          is_blueprint_copy?: boolean;
         }>(`/characters/${cid}/assets`, { characterId: cid })
         .catch(() => null);
 
@@ -76,7 +78,8 @@ export class AssetsService {
             location_type: locType,
             location_flag: activeLoc?.station_id || activeLoc?.structure_id ? 'Hangar' : 'InSpace',
             quantity: 1,
-            is_singleton: true
+            is_singleton: true,
+            is_blueprint_copy: false
           });
         }
       }
@@ -85,8 +88,8 @@ export class AssetsService {
         raw.run('DELETE FROM character_assets WHERE character_id = ?', [cid]);
         const stmt = raw.prepare(
           `INSERT INTO character_assets (
-             character_id, item_id, type_id, location_id, location_type, location_flag, quantity, is_singleton, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             character_id, item_id, type_id, location_id, location_type, location_flag, quantity, is_singleton, is_blueprint_copy, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
         try {
           for (const a of mergedAssets) {
@@ -99,6 +102,7 @@ export class AssetsService {
               a.location_flag,
               a.quantity,
               a.is_singleton ? 1 : 0,
+              a.is_blueprint_copy ? 1 : 0,
               now
             ]);
           }
@@ -186,6 +190,7 @@ export class AssetsService {
             location_flag: string;
             quantity: number;
             is_singleton: boolean;
+            is_blueprint_copy?: boolean;
           }>(`/corporations/${ch.corporationId}/assets/`, { characterId: ch.characterId })
           .catch(() => null);
 
@@ -205,9 +210,11 @@ export class AssetsService {
         const seenCorpStructs = new Set<number>();
         for (const a of corpAssets) {
           let rootId = a.location_id;
+          const ancestorFlags: string[] = [];
           for (let hop = 0; hop < 5; hop++) {
             const parent = corpByItemId.get(rootId);
             if (!parent) break;
+            ancestorFlags.push(parent.location_flag);
             rootId = parent.location_id;
           }
           if (rootId >= 60_000_000 && rootId < 64_000_000) {
@@ -228,8 +235,8 @@ export class AssetsService {
         const corpDtos: AssetItemDto[] = corpAssets
           .filter((a) => !SKIP_CORP_WRAPPER_TYPES.has(a.type_id))
           .map((a) => {
-          const typeRow = this.db.get<{ type_name: string; group_name: string | null }>(
-            `SELECT t.type_name, g.group_name
+          const typeRow = this.db.get<{ type_name: string; group_name: string | null; category_id: number | null }>(
+            `SELECT t.type_name, g.group_name, g.category_id
              FROM sde_inv_types t
              LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
              WHERE t.type_id = ?`,
@@ -248,9 +255,11 @@ export class AssetsService {
             [a.type_id, a.type_id]
           );
           let rootId = a.location_id;
+          const ancestorFlags: string[] = [];
           for (let hop = 0; hop < 5; hop++) {
             const parent = corpByItemId.get(rootId);
             if (!parent) break;
+            ancestorFlags.push(parent.location_flag);
             rootId = parent.location_id;
           }
           const locCache = this.db.get<{ name: string }>(
@@ -271,7 +280,10 @@ export class AssetsService {
                 : rootId >= 60_000_000 && rootId < 64_000_000
                   ? `Station #${rootId}`
                   : `Location #${rootId}`);
-          const unitPrice = priceRow?.unit_price ?? 0;
+          const isBlueprint = typeRow?.category_id === 9;
+          const isShip = typeRow?.category_id === 6;
+          const isBlueprintCopy = Boolean(a.is_blueprint_copy);
+          const unitPrice = isBlueprintCopy ? 0 : (priceRow?.unit_price ?? 0);
           return {
             itemId: a.item_id,
             characterId: ch.characterId,
@@ -287,7 +299,15 @@ export class AssetsService {
             quantity: a.quantity,
             unitPrice,
             totalValue: unitPrice * a.quantity,
-            isCorp: true
+            isCorp: true,
+            isBlueprint,
+            isBlueprintCopy,
+            locationCategory: classifyAssetLocation({
+              rootId,
+              locationFlag: a.location_flag,
+              ancestorFlags
+            }),
+            isShip
           } as AssetItemDto;
         })
           .filter((x): x is AssetItemDto => x !== null);
@@ -394,13 +414,16 @@ export class AssetsService {
       location_id: number;
       location_flag: string;
       quantity: number;
+      is_blueprint_copy: number;
+      category_id: number | null;
       unit_price: number | null;
       sys_name: string | null;
       loc_name: string | null;
       custom_name: string | null;
     }>(
       `SELECT a.item_id, a.character_id, c.character_name, a.type_id, t.type_name, g.group_name,
-              a.location_id, a.location_flag, a.quantity,
+              a.location_id, a.location_flag, a.quantity, COALESCE(a.is_blueprint_copy, 0) AS is_blueprint_copy,
+              g.category_id,
               COALESCE(
                 (SELECT MIN(m.price) FROM market_orders_cache m
                  WHERE m.region_id IN (10000002, 19000001) AND m.type_id = a.type_id AND m.is_buy_order = 0),
@@ -420,7 +443,7 @@ export class AssetsService {
        LEFT JOIN character_asset_names an ON an.character_id = a.character_id AND an.item_id = a.item_id
        LEFT JOIN market_global_prices gp ON gp.type_id = a.type_id
        ${where}
-       ORDER BY (unit_price * a.quantity) DESC, t.type_name ASC`,
+       ORDER BY (CASE WHEN COALESCE(a.is_blueprint_copy, 0) = 1 THEN 0 ELSE unit_price * a.quantity END) DESC, t.type_name ASC`,
       characterId !== null ? [characterId] : undefined
     );
 
@@ -431,15 +454,17 @@ export class AssetsService {
 
     const resolveLocation = (
       row: (typeof rows)[number]
-    ): { name: string; destinationId: number | null } => {
+    ): { name: string; destinationId: number | null; locationCategory: AssetLocationCategory } => {
       let current = row;
       const chain: string[] = [];
+      const ancestorFlags: string[] = [];
       const visited = new Set<number>([row.item_id]);
 
       for (let hop = 0; hop < 5; hop++) {
         const parent = byItemId.get(current.location_id);
         if (!parent || visited.has(parent.item_id)) break;
         visited.add(parent.item_id);
+        ancestorFlags.push(parent.location_flag);
         const parentType = parent.type_name ?? `Type #${parent.type_id}`;
         const parentLabel =
           parent.custom_name && parent.custom_name !== parentType
@@ -472,11 +497,17 @@ export class AssetsService {
 
       const destinationId =
         rootId >= 30_000_000 && !byItemId.has(rootId) ? rootId : null;
+      const locationCategory = classifyAssetLocation({
+        rootId,
+        locationFlag: row.location_flag,
+        ancestorFlags,
+        isShipSlotFlag
+      });
 
       if (chain.length > 0) {
-        return { name: `${chain.join(' › ')} - ${rootName}`, destinationId };
+        return { name: `${chain.join(' › ')} - ${rootName}`, destinationId, locationCategory };
       }
-      return { name: rootName, destinationId };
+      return { name: rootName, destinationId, locationCategory };
     };
 
     const formatFlag = (flag: string): string => {
@@ -499,7 +530,10 @@ export class AssetsService {
     };
 
     const personal = rows.map((r) => {
-      const unitPrice = r.unit_price ?? 0;
+      const isBlueprint = r.category_id === 9;
+      const isShip = r.category_id === 6;
+      const isBlueprintCopy = r.is_blueprint_copy === 1;
+      const unitPrice = isBlueprintCopy ? 0 : (r.unit_price ?? 0);
       const displayType =
         r.custom_name && r.custom_name !== r.type_name
           ? `${r.custom_name} (${r.type_name ?? `Type #${r.type_id}`})`
@@ -521,7 +555,11 @@ export class AssetsService {
         quantity: r.quantity,
         unitPrice,
         totalValue: unitPrice * r.quantity,
-        isCorp: false
+        isCorp: false,
+        isBlueprint,
+        isBlueprintCopy,
+        locationCategory: loc.locationCategory,
+        isShip
       };
     });
 

@@ -196,6 +196,7 @@ export class AnalyticsService {
              LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
              LEFT JOIN market_global_prices gp ON gp.type_id = a.type_id
              WHERE a.character_id IN (${targetIds.map(() => '?').join(',')})
+               AND COALESCE(a.is_blueprint_copy, 0) = 0
              GROUP BY a.character_id, a.type_id`,
           targetIds
         )
@@ -982,6 +983,7 @@ export class AnalyticsService {
           location_flag: string;
           quantity: number;
           is_singleton: boolean;
+          is_blueprint_copy?: boolean;
         }>(`/characters/${characterId}/assets`, { characterId })
         .catch(() => null),
       this.esiClient
@@ -1063,7 +1065,8 @@ export class AnalyticsService {
             location_type: locType,
             location_flag: activeLoc?.station_id || activeLoc?.structure_id ? 'Hangar' : 'InSpace',
             quantity: 1,
-            is_singleton: true
+            is_singleton: true,
+            is_blueprint_copy: false
           });
         }
       }
@@ -1072,8 +1075,8 @@ export class AnalyticsService {
         raw.run('DELETE FROM character_assets WHERE character_id = ?', [characterId]);
         const stmt = raw.prepare(
           `INSERT INTO character_assets (
-             character_id, item_id, type_id, location_id, location_type, location_flag, quantity, is_singleton, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             character_id, item_id, type_id, location_id, location_type, location_flag, quantity, is_singleton, is_blueprint_copy, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
         try {
           for (const a of mergedAssets) {
@@ -1086,6 +1089,7 @@ export class AnalyticsService {
               a.location_flag,
               a.quantity,
               a.is_singleton ? 1 : 0,
+              a.is_blueprint_copy ? 1 : 0,
               now
             ]);
           }

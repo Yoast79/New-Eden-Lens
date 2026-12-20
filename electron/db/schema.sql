@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS character_assets (
   location_flag TEXT NOT NULL,
   quantity INTEGER NOT NULL,
   is_singleton INTEGER NOT NULL,
+  is_blueprint_copy INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (character_id, item_id)
 );
