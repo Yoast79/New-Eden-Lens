@@ -6,8 +6,7 @@ import {
   FolderOpen,
   HardDrive,
   Info,
-  Rocket,
-  X
+  Rocket
 } from 'lucide-react';
 import type { SdeImportProgress, SdeStatusSnapshot } from '@shared/types/esi';
 import { useAccounts } from '@/core/contexts/AccountContext';
@@ -15,6 +14,7 @@ import { useTheme } from '@/core/contexts/ThemeContext';
 import { EveIcon } from './EveIcon';
 import { setGlobalEveLogsFolder } from '@/core/utils/eveLogs';
 import { EveLoginButton } from './EveLoginButton';
+import { ModalShell } from './ModalShell';
 
 interface QuickSetupModalProps {
   sdeStatus: SdeStatusSnapshot | null;
@@ -82,25 +82,22 @@ export function QuickSetupModal({ sdeStatus, onSdeUpdated, onClose }: QuickSetup
   const charReady = characters.length > 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="photon-panel flex max-h-[90vh] w-full max-w-2xl flex-col shadow-2xl">
-        <div className="photon-header flex items-center justify-between px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Rocket className="h-4 w-4 text-eve-accent" />
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              New Eden Lens - Quick Setup
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleFinish()}
-            className="text-eve-muted hover:text-eve-text"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+    <ModalShell
+      onClose={() => void handleFinish()}
+      title="New Eden Lens - Quick Setup"
+      icon={<Rocket className="h-4 w-4 text-eve-accent" />}
+      maxWidthClass="max-w-2xl"
+      bodyClassName="space-y-4 p-4 text-xs"
+      footer={
+        <button
+          type="button"
+          onClick={() => void handleFinish()}
+          className="border border-eve-accent/60 bg-eve-accent-muted px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25"
+        >
+          Finish Quick Setup
+        </button>
+      }
+    >
           {/* Step 1: Local SDE */}
           <section className="space-y-2.5 border border-eve-border bg-eve-bg/60 p-3.5">
             <div className="flex items-center justify-between">
@@ -264,18 +261,6 @@ export function QuickSetupModal({ sdeStatus, onSdeUpdated, onClose }: QuickSetup
               </button>
             </div>
           </section>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-eve-border px-4 py-2.5">
-          <button
-            type="button"
-            onClick={() => void handleFinish()}
-            className="border border-eve-accent/60 bg-eve-accent-muted px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25"
-          >
-            Finish Quick Setup
-          </button>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

@@ -103,6 +103,10 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   const [sortBy, setSortBy] = useState<'typeName' | 'quantity' | 'buyPrice' | 'currentSellPrice' | 'netProfit'>('netProfit');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [confirmDeleteInvId, setConfirmDeleteInvId] = useState<number | null>(null);
+  const [pendingRemoveBookmark, setPendingRemoveBookmark] = useState<{
+    typeId: number;
+    typeName: string;
+  } | null>(null);
 
   const handleSort = (field: 'typeName' | 'quantity' | 'buyPrice' | 'currentSellPrice' | 'netProfit') => {
     if (sortBy === field) setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
@@ -1136,7 +1140,9 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleRemoveTrackedItem(item.typeId)}
+                    onClick={() =>
+                      setPendingRemoveBookmark({ typeId: item.typeId, typeName: item.typeName })
+                    }
                     className="shrink-0 border border-eve-border p-1 text-eve-muted hover:text-eve-danger"
                     title="Remove bookmark"
                   >
@@ -1158,6 +1164,24 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
             await loadInvestments();
           }
           setConfirmDeleteInvId(null);
+        }}
+      />
+      <ConfirmModal
+        open={pendingRemoveBookmark !== null}
+        title="Remove Market Bookmark"
+        message={
+          pendingRemoveBookmark
+            ? `Remove "${pendingRemoveBookmark.typeName}" from your tracked market items?`
+            : ''
+        }
+        confirmLabel="Remove"
+        variant="danger"
+        onCancel={() => setPendingRemoveBookmark(null)}
+        onConfirm={() => {
+          if (pendingRemoveBookmark) {
+            handleRemoveTrackedItem(pendingRemoveBookmark.typeId);
+          }
+          setPendingRemoveBookmark(null);
         }}
       />
         </>

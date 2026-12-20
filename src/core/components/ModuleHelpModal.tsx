@@ -1,4 +1,5 @@
-import { X, HelpCircle } from 'lucide-react';
+import { HelpCircle } from 'lucide-react';
+import { ModalShell } from './ModalShell';
 
 export interface ModuleHelpEntry {
   title: string;
@@ -283,47 +284,31 @@ export function ModuleHelpModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalShell
+      onClose={onClose}
+      title={`${entry.title} : Help & Tutorial`}
+      icon={<HelpCircle className="h-4 w-4" />}
+      titleClassName="text-eve-accent"
+      maxWidthClass="max-w-2xl"
+      bodyClassName="space-y-3 p-4"
+      footer={
+        <button
+          type="button"
+          onClick={onClose}
+          className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+        >
+          Got it
+        </button>
+      }
     >
-      <div className="photon-panel flex max-h-[85vh] w-full max-w-2xl flex-col shadow-2xl">
-        <div className="flex items-center justify-between border-b border-eve-border px-4 py-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-eve-accent">
-            <HelpCircle className="h-4 w-4" />
-            <span>{entry.title} : Help &amp; Tutorial</span>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-eve-muted hover:text-eve-text"
-            aria-label="Close help"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="space-y-3 overflow-y-auto p-4">
-          <p className="text-xs leading-relaxed text-eve-text">{entry.summary}</p>
-          <ol className="list-decimal space-y-2 pl-4 text-xs text-eve-muted">
-            {entry.steps.map((step, i) => (
-              <li key={i} className="leading-relaxed text-eve-text">
-                {step}
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className="flex justify-end border-t border-eve-border px-4 py-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
-          >
-            Got it
-          </button>
-        </div>
-      </div>
-    </div>
+      <p className="text-xs leading-relaxed text-eve-text">{entry.summary}</p>
+      <ol className="list-decimal space-y-2 pl-4 text-xs text-eve-muted">
+        {entry.steps.map((step, i) => (
+          <li key={i} className="leading-relaxed text-eve-text">
+            {step}
+          </li>
+        ))}
+      </ol>
+    </ModalShell>
   );
 }

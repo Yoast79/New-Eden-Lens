@@ -16,8 +16,10 @@ import {
 import type { ModuleProps } from '@shared/types/module';
 import type { StandingEntryDto, StandingsOverviewDto } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { EveIcon } from '@/core/components/EveIcon';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
+import { ModalShell } from '@/core/components/ModalShell';
 
 type ScopeTab = 'character' | 'corporation' | 'alliance' | 'npc' | 'manual';
 type StandingTier = 'all' | 'excellent' | 'good' | 'neutral' | 'bad' | 'terrible';
@@ -212,6 +214,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
   const [overview, setOverview] = useState<StandingsOverviewDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDeleteEntry, setPendingDeleteEntry] = useState<StandingEntryDto | null>(null);
 
   const [scopeTab, setScopeTab] = useState<ScopeTab>(() => {
     try {
@@ -932,7 +935,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                         {canDelete && (
                           <button
                             type="button"
-                            onClick={() => void handleDeleteEntry(entry)}
+                            onClick={() => setPendingDeleteEntry(entry)}
                             className="border border-eve-border p-1 text-eve-muted hover:border-eve-danger/50 hover:text-eve-danger"
                             title={
                               entry.source === 'manual'
@@ -954,23 +957,14 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
       </div>
 
       {/* Add / Write Standing Modal */}
-      {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
-                Set Standing
-              </span>
-              <button
-                type="button"
-                onClick={() => setAddOpen(false)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={(e) => void handleSaveStanding(e)} className="space-y-2.5 text-xs">
+      <ModalShell
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title="Set Standing"
+        maxWidthClass="max-w-md"
+        bodyClassName="p-4"
+      >
+        <form onSubmit={(e) => void handleSaveStanding(e)} className="space-y-2.5 text-xs">
               <label className="relative block space-y-1">
                 <span className="text-[10px] uppercase text-eve-muted">
                   Target (Pilot / Corp / Alliance Name) *
@@ -1092,27 +1086,21 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </ModalShell>
 
       {/* Edit Note Modal */}
-      {editingEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
-                {editingEntry.source === 'manual' ? 'Edit In-App Standing' : 'Note'}: {editingEntry.targetName}
-              </span>
-              <button
-                type="button"
-                onClick={() => setEditingEntry(null)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            {editingEntry.source === 'manual' && (
+      <ModalShell
+        open={Boolean(editingEntry)}
+        onClose={() => setEditingEntry(null)}
+        title={
+          editingEntry
+            ? `${editingEntry.source === 'manual' ? 'Edit In-App Standing' : 'Note'}: ${editingEntry.targetName}`
+            : ''
+        }
+        maxWidthClass="max-w-sm"
+        bodyClassName="space-y-3 p-4"
+      >
+            {editingEntry?.source === 'manual' && (
               <>
                 <label className="relative block space-y-1">
                   <span className="text-[10px] uppercase text-eve-muted">Pilot / Corp / Alliance Name</span>
@@ -1187,9 +1175,31 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                 Save
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </ModalShell>
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteEntry)}
+        title={
+          pendingDeleteEntry?.source === 'manual'
+            ? 'Delete In-App Standing'
+            : 'Remove Contact in EVE Online'
+        }
+        message={
+          pendingDeleteEntry
+            ? pendingDeleteEntry.source === 'manual'
+              ? `Delete the in-app standing for ${pendingDeleteEntry.targetName}?`
+              : `Permanently remove ${pendingDeleteEntry.targetName} from ${pendingDeleteEntry.ownerName}'s EVE Online contacts via ESI?`
+            : ''
+        }
+        confirmLabel={pendingDeleteEntry?.source === 'manual' ? 'Delete' : 'Remove Contact'}
+        variant="danger"
+        onConfirm={() => {
+          const target = pendingDeleteEntry;
+          setPendingDeleteEntry(null);
+          if (target) void handleDeleteEntry(target);
+        }}
+        onCancel={() => setPendingDeleteEntry(null)}
+      />
     </div>
   );
 }

@@ -29,6 +29,7 @@ import { useTheme } from '@/core/contexts/ThemeContext';
 import { EveIcon } from './EveIcon';
 import { EveLoginButton } from './EveLoginButton';
 import { ConfirmModal } from './ConfirmModal';
+import { useModalEscape } from './ModalShell';
 
 const PKCE_CALLBACK = 'http://127.0.0.1:14580/callback';
 const CHAR_COLORS = ['#00F0FF', '#E5A93C', '#2EE59D', '#E8683C', '#A855F7', '#F43F5E', ''];
@@ -330,6 +331,14 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
     }
   }, [omegaDates, omegaWarn7d]);
 
+  useModalEscape(true, () => {
+    if (addPopupAccountId !== undefined) {
+      setAddPopupAccountId(undefined);
+      return;
+    }
+    onClose();
+  });
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
@@ -337,7 +346,11 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="photon-panel relative flex h-[88vh] w-full max-w-5xl flex-col shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="photon-panel relative flex h-[88vh] w-full max-w-5xl flex-col shadow-2xl"
+      >
         {/* Header */}
         <div className="photon-header flex items-center justify-between px-4 py-2.5">
           <div className="flex items-center gap-2">
@@ -363,7 +376,12 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
               </label>
             </span>
           </div>
-          <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="text-eve-muted hover:text-eve-text"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -1315,6 +1333,13 @@ function CharacterRow({
                 <div className="flex items-center justify-between gap-1.5 bg-eve-danger/10 px-3 py-1.5">
                   <button
                     type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text hover:border-eve-border-strong"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       onRemove();
                       setMenuOpen(false);
@@ -1323,13 +1348,6 @@ function CharacterRow({
                     className="flex-1 border border-eve-danger bg-eve-danger px-2 py-1 text-[11px] font-semibold text-white"
                   >
                     Confirm Delete
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="border border-eve-border bg-eve-panel px-2 py-1 text-[11px] text-eve-text"
-                  >
-                    Cancel
                   </button>
                 </div>
               )}

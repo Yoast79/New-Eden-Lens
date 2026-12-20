@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Plus, RefreshCw, Syringe, Trash2 } from 'lucide-react';
 import type { SkillCatalogEntryDto } from '@shared/types/modules-data';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { useAccounts } from '@/core/contexts/AccountContext';
 
 const FARMERS_KEY = 'eveLens:spFarmerIds';
@@ -110,6 +111,10 @@ export function SkillFarmingTab() {
   const [addCharId, setAddCharId] = useState<string>('');
   const [pilotData, setPilotData] = useState<Record<number, FarmerPilotData>>({});
   const [loading, setLoading] = useState(false);
+  const [pendingRemoveFarmer, setPendingRemoveFarmer] = useState<{
+    characterId: number;
+    characterName: string;
+  } | null>(null);
 
   const [omegaDates, setOmegaDates] = useState<Record<string, string>>(() => {
     try {
@@ -789,7 +794,12 @@ export function SkillFarmingTab() {
                           )}
                           <button
                             type="button"
-                            onClick={() => setFarmerIds((prev) => prev.filter((x) => x !== p.characterId))}
+                            onClick={() =>
+                              setPendingRemoveFarmer({
+                                characterId: p.characterId,
+                                characterName: p.characterName
+                              })
+                            }
                             title="Remove from Skill Farmers"
                             className="text-eve-muted hover:text-eve-danger"
                           >
@@ -1149,6 +1159,26 @@ export function SkillFarmingTab() {
           </div>
         );
       })()}
+
+      <ConfirmModal
+        open={Boolean(pendingRemoveFarmer)}
+        title="Remove Skill Farmer"
+        message={
+          pendingRemoveFarmer
+            ? `Remove ${pendingRemoveFarmer.characterName} from your Skill Farmers list?`
+            : ''
+        }
+        confirmLabel="Remove"
+        variant="danger"
+        onConfirm={() => {
+          const target = pendingRemoveFarmer;
+          setPendingRemoveFarmer(null);
+          if (target) {
+            setFarmerIds((prev) => prev.filter((x) => x !== target.characterId));
+          }
+        }}
+        onCancel={() => setPendingRemoveFarmer(null)}
+      />
     </div>
   );
 }

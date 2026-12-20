@@ -114,7 +114,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
     legs: Array<{ systemId: number; distAu: number; legSeconds: number }>;
   } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<
-    { kind: 'route' | 'gate'; id: number } | { kind: 'clear' } | null
+    { kind: 'route'; id: number } | { kind: 'gate'; id: number } | { kind: 'clear' } | { kind: 'avoid' } | null
   >(null);
 
   // Jump Gates state
@@ -1095,7 +1095,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               ))}
               <button
                 type="button"
-                onClick={() => setAvoidSystems([])}
+                onClick={() => setConfirmDelete({ kind: 'avoid' })}
                 className="ml-auto text-[11px] text-eve-muted hover:text-eve-danger"
               >
                 Clear All
@@ -1750,14 +1750,18 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
         title={
           confirmDelete?.kind === 'clear'
             ? 'Clear Route'
-            : confirmDelete?.kind === 'gate'
-              ? 'Delete Jump Gate'
-              : 'Delete Saved Route'
+            : confirmDelete?.kind === 'avoid'
+              ? 'Clear Avoid List'
+              : confirmDelete?.kind === 'gate'
+                ? 'Delete Jump Gate'
+                : 'Delete Saved Route'
         }
         message={
           confirmDelete?.kind === 'clear'
             ? 'Are you sure you want to clear the current calculated route?'
-            : undefined
+            : confirmDelete?.kind === 'avoid'
+              ? `Remove all ${avoidSystems.length} system(s) from the avoid list?`
+              : undefined
         }
         onCancel={() => setConfirmDelete(null)}
         onConfirm={async () => {
@@ -1767,6 +1771,8 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
             setWaypoints([]);
             setWaypointsDirty(false);
             setStatusMsg(null);
+          } else if (confirmDelete.kind === 'avoid') {
+            setAvoidSystems([]);
           } else if (confirmDelete.kind === 'gate') {
             setJumpGates(await window.eveLens.nav.deleteJumpGate(confirmDelete.id));
           } else {

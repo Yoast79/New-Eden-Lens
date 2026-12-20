@@ -11,6 +11,7 @@ import { ModuleErrorBoundary } from './core/components/ModuleErrorBoundary';
 import { AccountManagerModal } from './core/components/AccountManagerModal';
 import { DonationModal } from './core/components/DonationModal';
 import { HelpModal } from './core/components/HelpModal';
+import { ModalShell } from './core/components/ModalShell';
 import { ModuleHelpModal } from './core/components/ModuleHelpModal';
 import { MotdModal } from './core/components/MotdModal';
 import { ModuleManagerModal } from './core/components/ModuleManagerModal';
@@ -19,6 +20,7 @@ import { NewEdenLensLogo } from './core/components/NewEdenLensLogo';
 import { PopoutOverlay } from './core/components/PopoutOverlay';
 import { QuickSetupModal } from './core/components/QuickSetupModal';
 import { SafeRichText } from './core/components/SafeRichText';
+import { SdeWizardModal } from './core/components/SdeWizardModal';
 import { SettingsModal } from './core/components/SettingsModal';
 import { TopBar } from './core/components/TopBar';
 import { useTheme } from './core/contexts/ThemeContext';
@@ -61,6 +63,7 @@ function LensWorkspace() {
   const [moduleHelpOpen, setModuleHelpOpen] = useState(false);
   const [donateOpen, setDonateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sdeWizardOpen, setSdeWizardOpen] = useState(false);
   const [sdeStatus, setSdeStatus] = useState<SdeStatusSnapshot | null>(null);
   const [sdeRevision, setSdeRevision] = useState(0);
   const [esiStatus, setEsiStatus] = useState<EsiStatusSnapshot | null>(null);
@@ -329,19 +332,19 @@ function LensWorkspace() {
       {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
       {!updatePrompt && !sdeUpdatePrompt && <MotdModal />}
       {!updatePrompt && sdeUpdatePrompt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="photon-panel w-full max-w-md border border-eve-border-strong bg-eve-panel p-5 shadow-2xl">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-eve-accent">
-              New SDE Available
-            </h2>
-            <p className="mt-2 text-xs text-eve-text">
-              A newer Static Data Export (SDE) is available from Fuzzwork ({sdeUpdatePrompt.remoteTag}).
-              Updating ensures new ships, modules, and event items show their proper names.
-            </p>
-            {sdeUpdatePrompt.error && (
-              <p className="mt-2 text-xs text-eve-danger">{sdeUpdatePrompt.error}</p>
-            )}
-            <div className="mt-4 flex justify-end gap-2">
+        <ModalShell
+          open
+          onClose={() => {
+            if (!sdeUpdatePrompt.downloading) setSdeUpdatePrompt(null);
+          }}
+          title="New SDE Available"
+          titleClassName="text-eve-accent"
+          maxWidthClass="max-w-md"
+          bodyClassName="p-4"
+          closeOnBackdrop={!sdeUpdatePrompt.downloading}
+          closeOnEscape={!sdeUpdatePrompt.downloading}
+          footer={
+            <>
               <button
                 type="button"
                 disabled={sdeUpdatePrompt.downloading}
@@ -383,9 +386,17 @@ function LensWorkspace() {
               >
                 {sdeUpdatePrompt.downloading ? 'Downloading SDE...' : 'Download SDE'}
               </button>
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        >
+          <p className="text-xs text-eve-text">
+            A newer Static Data Export (SDE) is available from Fuzzwork ({sdeUpdatePrompt.remoteTag}).
+            Updating ensures new ships, modules, and event items show their proper names.
+          </p>
+          {sdeUpdatePrompt.error && (
+            <p className="mt-2 text-xs text-eve-danger">{sdeUpdatePrompt.error}</p>
+          )}
+        </ModalShell>
       )}
       {moduleHelpOpen && activeModule && (
         <ModuleHelpModal
@@ -412,25 +423,33 @@ function LensWorkspace() {
         <SettingsModal
           onClose={() => setSettingsOpen(false)}
           onOpenQuickSetup={() => setQuickSetupOpen(true)}
+          onOpenSdeWizard={() => setSdeWizardOpen(true)}
+        />
+      )}
+      {sdeWizardOpen && (
+        <SdeWizardModal
+          sdeStatus={sdeStatus}
+          onUpdated={(next) => {
+            setSdeStatus(next);
+            if (next.installed) {
+              setSdeRevision((r) => r + 1);
+              setVisitedModuleIds(activeModule ? new Set([activeModule.definition.id]) : new Set());
+            }
+          }}
+          onClose={() => setSdeWizardOpen(false)}
         />
       )}
       {updatePrompt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-lg border border-eve-accent/60 bg-eve-panel shadow-2xl">
-            <div className="photon-header flex items-center justify-between px-4 py-2.5">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
-                <Download className="h-4 w-4" />
-                Update Available
-              </div>
-              <button
-                type="button"
-                onClick={() => setUpdatePrompt(null)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-3 p-4 text-xs">
+        <ModalShell
+          open
+          onClose={() => setUpdatePrompt(null)}
+          title="Update Available"
+          icon={<Download className="h-4 w-4" />}
+          titleClassName="text-eve-accent"
+          maxWidthClass="max-w-lg"
+          panelClassName="border-eve-accent/60"
+          bodyClassName="space-y-3 p-4 text-xs"
+        >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm font-bold text-eve-text">{updatePrompt.title}</div>
                 <div className="num-mono border border-eve-success/50 bg-eve-success/10 px-2 py-0.5 text-[11px] font-semibold text-eve-success">
@@ -491,9 +510,7 @@ function LensWorkspace() {
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
       <CalendarReminderOverlay />
     </div>

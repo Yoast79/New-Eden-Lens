@@ -4,6 +4,7 @@ import { TRADE_HUBS } from '@shared/constants/eve';
 import type { ModuleProps } from '@shared/types/module';
 import type { CharacterLpBalanceDto, LpOfferDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { formatIsk } from '@/core/utils/format';
@@ -847,37 +848,18 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
           </tbody>
         </table>
       </div>
-      {confirmTop50Open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-amber-300">Scan All Wallet LP Stores?</h3>
-            <p className="mt-2 text-xs text-slate-300">
-              You are about to fetch LP offers and market prices for{' '}
-              {balances.filter((b) => b.loyaltyPoints > 0).length || 8} stores. This is a large batch of data
-              and can take a while on the first run (cached for 5 minutes afterward).
-            </p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmTop50Open(false)}
-                className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmTop50Open(false);
-                  void loadTop50();
-                }}
-                className="rounded border border-amber-500/60 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
-              >
-                Continue
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={confirmTop50Open}
+        title="Scan All Wallet LP Stores?"
+        message={`You are about to fetch LP offers and market prices for ${balances.filter((b) => b.loyaltyPoints > 0).length || 8} stores. This is a large batch of data and can take a while on the first run (cached for 5 minutes afterward).`}
+        confirmLabel="Continue"
+        variant="warning"
+        onCancel={() => setConfirmTop50Open(false)}
+        onConfirm={() => {
+          setConfirmTop50Open(false);
+          void loadTop50();
+        }}
+      />
     </div>
   );
 }
