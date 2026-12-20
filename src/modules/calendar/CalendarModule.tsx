@@ -18,6 +18,7 @@ import type {
   CalendarSummaryDto
 } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import {
   isWeeklyFreeSpClaimedThisWeek,
   loadCalendarNotificationSettings,
@@ -255,18 +256,13 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            value={charScope === null ? 'all' : String(charScope)}
-            onChange={(e) => setCharScope(e.target.value === 'all' ? null : Number(e.target.value))}
-            className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-          >
-            <option value="all">All Registered Characters</option>
-            {characters.map((c) => (
-              <option key={c.characterId} value={c.characterId}>
-                {c.characterName}
-              </option>
-            ))}
-          </select>
+          <PilotSelector
+            characters={characters}
+            value={charScope}
+            onChange={setCharScope}
+            label="Pilot"
+            allLabel="All Characters"
+          />
 
           <button
             type="button"
@@ -731,9 +727,11 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
                     }
                     className="w-full border border-eve-border bg-eve-bg px-2 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
                   >
-                    <option value="all">All Pilots</option>
+                    <option value="all" className="bg-eve-bg text-eve-text">
+                      All Characters
+                    </option>
                     {characters.map((c) => (
-                      <option key={c.characterId} value={c.characterId}>
+                      <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
                         {c.characterName}
                       </option>
                     ))}

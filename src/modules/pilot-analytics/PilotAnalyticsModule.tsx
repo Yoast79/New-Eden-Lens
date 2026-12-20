@@ -32,6 +32,7 @@ import type { CorpAllianceDetailDto, PilotAnalyticsDto } from '@shared/types/mod
 import { AllPilotsOverviewTab } from './AllPilotsOverviewTab';
 import { EveIcon } from '@/core/components/EveIcon';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { useLoadingDiagnostics } from '@/core/hooks/useLoadingDiagnostics';
 import { formatDate, formatIsk } from '@/core/utils/format';
@@ -475,28 +476,25 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {activeTab !== 'all' && characters.length > 0 && (
-            <select
-              value={selectedCharId ?? ''}
-              onChange={(e) => setSelectedCharId(Number(e.target.value))}
-              className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-            >
-              {characters.map((c) => (
-                <option key={c.characterId} value={c.characterId}>
-                  {c.characterName}
-                </option>
-              ))}
-            </select>
+          {activeTab !== 'all' && activeTab !== 'overview' && (
+            <PilotSelector
+              characters={characters}
+              value={selectedCharId}
+              onChange={setSelectedCharId}
+              label="Pilot"
+            />
           )}
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void loadAnalytics()}
-            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Sync ESI
-          </button>
+          {activeTab !== 'overview' && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void loadAnalytics()}
+              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Sync ESI
+            </button>
+          )}
         </div>
       </div>
 

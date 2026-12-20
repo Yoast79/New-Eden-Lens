@@ -1223,11 +1223,17 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
               aria-label="Select pilot for solo session"
               className="w-full border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text outline-none focus:border-eve-accent disabled:opacity-60"
             >
-              {characters.map((c) => (
-                <option key={c.characterId} value={c.characterId}>
-                  {c.characterName}
-                </option>
-              ))}
+              {[...characters]
+                .sort((a, b) =>
+                  a.characterName.localeCompare(b.characterName, undefined, {
+                    sensitivity: 'base'
+                  })
+                )
+                .map((c) => (
+                  <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
+                    {c.characterName}
+                  </option>
+                ))}
             </select>
           )}
           <input

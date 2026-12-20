@@ -4,6 +4,7 @@ import { TRADE_HUBS } from '@shared/constants/eve';
 import type { ModuleProps } from '@shared/types/module';
 import type { CharacterLpBalanceDto, LpOfferDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { formatIsk } from '@/core/utils/format';
@@ -444,20 +445,12 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex items-center gap-2">
-          {characters.length > 0 && (
-            <select
-              value={effectiveCharId ?? ''}
-              onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
-              aria-label="Select character"
-              className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text"
-            >
-              {characters.map((c) => (
-                <option key={c.characterId} value={c.characterId}>
-                  {c.characterName}
-                </option>
-              ))}
-            </select>
-          )}
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setSelectedCharId}
+            label="Pilot"
+          />
           <button
             type="button"
             onClick={() => void loadOffers(corpId, regionId)}

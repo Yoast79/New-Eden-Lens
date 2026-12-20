@@ -18,6 +18,7 @@ import type { StandingEntryDto, StandingsOverviewDto } from '@shared/types/modul
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { EveIcon } from '@/core/components/EveIcon';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
+import { PilotSelector } from '@/core/components/PilotSelector';
 
 type ScopeTab = 'character' | 'corporation' | 'alliance' | 'npc' | 'manual';
 type StandingTier = 'all' | 'excellent' | 'good' | 'neutral' | 'bad' | 'terrible';
@@ -665,21 +666,15 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
             <Plus className="h-3.5 w-3.5" />
             Set Standing
           </button>
-          <select
-            value={selectedOwnerId}
-            onChange={(e) => {
-              const v = e.target.value;
-              setSelectedOwnerId(v === 'all' ? 'all' : Number(v));
-            }}
-            className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-          >
-            <option value="all">All Characters</option>
-            {characters.map((c) => (
-              <option key={c.characterId} value={c.characterId}>
-                {c.characterName}
-              </option>
-            ))}
-          </select>
+          {(scopeTab === 'character' || scopeTab === 'npc') && (
+            <PilotSelector
+              characters={characters}
+              value={selectedOwnerId === 'all' ? null : selectedOwnerId}
+              onChange={(id) => setSelectedOwnerId(id === null ? 'all' : id)}
+              label="Pilot"
+              allLabel="All Characters"
+            />
+          )}
           <button
             type="button"
             disabled={loading}
@@ -700,23 +695,6 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
 
       {/* Filter Bar */}
       <div className="photon-panel flex flex-wrap items-center gap-2 px-4 py-2 text-xs">
-        {(scopeTab === 'character' || scopeTab === 'npc') && (overview?.characters.length ?? 0) > 0 && (
-          <select
-            value={selectedOwnerId === 'all' ? 'all' : String(selectedOwnerId)}
-            onChange={(e) =>
-              setSelectedOwnerId(e.target.value === 'all' ? 'all' : Number(e.target.value))
-            }
-            className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
-          >
-            <option value="all">All Registered Characters</option>
-            {overview?.characters.map((c) => (
-              <option key={c.characterId} value={c.characterId}>
-                {c.characterName}
-              </option>
-            ))}
-          </select>
-        )}
-
         {scopeTab === 'corporation' && (overview?.corporations.length ?? 0) > 0 && (
           <select
             value={selectedOwnerId === 'all' ? 'all' : String(selectedOwnerId)}
@@ -725,12 +703,20 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
             }
             className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
           >
-            <option value="all">All Corporations</option>
-            {overview?.corporations.map((c) => (
-              <option key={c.corporationId} value={c.corporationId}>
-                {c.corporationName}
-              </option>
-            ))}
+            <option value="all" className="bg-eve-bg text-eve-text">
+              All Corporations
+            </option>
+            {[...(overview?.corporations ?? [])]
+              .sort((a, b) =>
+                a.corporationName.localeCompare(b.corporationName, undefined, {
+                  sensitivity: 'base'
+                })
+              )
+              .map((c) => (
+                <option key={c.corporationId} value={c.corporationId} className="bg-eve-bg text-eve-text">
+                  {c.corporationName}
+                </option>
+              ))}
           </select>
         )}
 
@@ -742,12 +728,20 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
             }
             className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
           >
-            <option value="all">All Alliances</option>
-            {overview?.alliances.map((a) => (
-              <option key={a.allianceId} value={a.allianceId}>
-                {a.allianceName}
-              </option>
-            ))}
+            <option value="all" className="bg-eve-bg text-eve-text">
+              All Alliances
+            </option>
+            {[...(overview?.alliances ?? [])]
+              .sort((a, b) =>
+                a.allianceName.localeCompare(b.allianceName, undefined, {
+                  sensitivity: 'base'
+                })
+              )
+              .map((a) => (
+                <option key={a.allianceId} value={a.allianceId} className="bg-eve-bg text-eve-text">
+                  {a.allianceName}
+                </option>
+              ))}
           </select>
         )}
 

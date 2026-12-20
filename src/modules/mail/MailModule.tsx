@@ -16,6 +16,7 @@ import {
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { EveIcon } from '@/core/components/EveIcon';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { useLoadingDiagnostics } from '@/core/hooks/useLoadingDiagnostics';
 import {
   COMM_CATEGORY_LIST,
@@ -838,30 +839,24 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            value={charScope === null ? 'all' : String(charScope)}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v === 'all') {
+          <PilotSelector
+            characters={characters}
+            value={charScope}
+            onChange={(next) => {
+              if (next === null) {
                 setCharScope(null);
                 if (!allCharsConfirmed) {
                   setShowSingleCharPicker(false);
                   setAllCharsPromptOpen(true);
                 }
               } else {
-                setCharScope(Number(v));
+                setCharScope(next);
                 setAllCharsPromptOpen(false);
               }
             }}
-            className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-          >
-            <option value="all">All Registered Characters</option>
-            {characters.map((c) => (
-              <option key={c.characterId} value={c.characterId}>
-                {c.characterName}
-              </option>
-            ))}
-          </select>
+            label="Pilot"
+            allLabel="All Characters"
+          />
 
           <button
             type="button"

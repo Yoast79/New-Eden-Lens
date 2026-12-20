@@ -29,6 +29,7 @@ import type {
   SavedRouteRow
 } from '@shared/types/modules-data';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { getSecurityColorClass } from '@/core/utils/format';
 
@@ -169,14 +170,15 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
 
   // Live location tracker: remove entered system from route, handle diversions & loops safely
   const lastSeenSystemIdRef = useRef<number | null>(null);
+  const gpsCharId = pushTargetCharId ?? activeCharacterId;
   useEffect(() => {
-    if (!gpsFollow || !activeCharacterId || !route || route.jumps.length === 0) return;
+    if (!gpsFollow || !gpsCharId || !route || route.jumps.length === 0) return;
     let cancelled = false;
     const poll = async () => {
       try {
         const loc = await window.eveLens.esi.request<{ solar_system_id: number }>(
-          `/characters/${activeCharacterId}/location`,
-          { characterId: activeCharacterId }
+          `/characters/${gpsCharId}/location`,
+          { characterId: gpsCharId }
         );
         if (cancelled || !loc?.solar_system_id) return;
         const sysId = loc.solar_system_id;
@@ -202,7 +204,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [gpsFollow, activeCharacterId, route, setRoute]);
+  }, [gpsFollow, gpsCharId, route, setRoute]);
 
   const loadSavedAndGates = useCallback(async () => {
     const [routesList, gatesList] = await Promise.all([
@@ -918,22 +920,13 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 <Send className="h-3 w-3" />
                 Push to...
               </button>
-              <select
-                value={pushTargetCharId === null ? '' : String(pushTargetCharId)}
-                onChange={(e) => setPushTargetCharId(e.target.value ? Number(e.target.value) : null)}
-                disabled={characters.length === 0}
-                className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text outline-none focus:border-eve-accent disabled:opacity-40"
-              >
-                {characters.length === 0 ? (
-                  <option value="">No characters</option>
-                ) : (
-                  characters.map((c) => (
-                    <option key={c.characterId} value={String(c.characterId)}>
-                      {c.characterName}
-                    </option>
-                  ))
-                )}
-              </select>
+              <PilotSelector
+                characters={characters}
+                value={pushTargetCharId}
+                onChange={setPushTargetCharId}
+                label="Pilot"
+                emptyText="No characters"
+              />
             </div>
           </div>
           {route && route.jumps.length > 0 && (
