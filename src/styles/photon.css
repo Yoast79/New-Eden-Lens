@@ -126,6 +126,12 @@
   .num-mono {
     font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  textarea.num-mono,
+  pre.num-mono {
+    white-space: pre-wrap;
   }
 }
 
