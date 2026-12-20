@@ -1370,8 +1370,12 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         </div>
       </div>
 
-      {false && statusMsg && (
-        <div className="flex items-center justify-between border border-eve-accent/40 bg-eve-accent-muted/30 px-3 py-1 text-[11px] text-eve-accent">
+      {statusMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between border border-eve-accent/40 bg-eve-accent-muted/30 px-3 py-1 text-[11px] text-eve-accent"
+        >
           <span>{statusMsg}</span>
           <button type="button" onClick={() => setStatusMsg(null)} className="underline">
             Dismiss

@@ -15,6 +15,7 @@ interface TacticalMap3DProps {
   selectedSystemId: number | null;
   focusSystemId?: number | null;
   focusNonce?: number;
+  resetNonce?: number;
   currentSystemId: number | null;
   activeRouteSystemIds: number[];
   fleetBySystem: Map<number, FleetMemberDto[]>;
@@ -49,6 +50,7 @@ export function TacticalMap3D({
   selectedSystemId,
   focusSystemId = null,
   focusNonce = 0,
+  resetNonce = 0,
   currentSystemId,
   activeRouteSystemIds,
   fleetBySystem,
@@ -65,6 +67,16 @@ export function TacticalMap3D({
   });
   const labelDistRef = useRef(labelDist);
   labelDistRef.current = labelDist;
+
+  useEffect(() => {
+    if (!resetNonce) return;
+    const st = stateRef.current;
+    if (!st) return;
+    st.camera.position.set(0, 140, 220);
+    st.controls.target.set(0, 0, 0);
+    st.controls.update();
+    st.needsRender = true;
+  }, [resetNonce]);
 
   const stateRef = useRef<{
     scene: THREE.Scene;
@@ -485,7 +497,7 @@ export function TacticalMap3D({
         }}
         className="absolute inset-0 h-full w-full cursor-grab active:cursor-grabbing"
       />
-      <div className="absolute left-3 top-3 z-10 flex items-center gap-2">
+      <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2">
         <button
           type="button"
           onClick={() => {

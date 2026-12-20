@@ -25,6 +25,7 @@ import { TacticalMap3D } from './TacticalMap3D';
 import { TacticalMapEve2D, type Eve2DStatToggles } from './TacticalMapEve2D';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { getSecurityColorClass } from '@/core/utils/format';
+import { computeSystemJumps, sortStationsByJumps } from './mapJumpUtils';
 
 function readMapPref<T>(key: string, fallback: T): T {
   try {
@@ -350,6 +351,18 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const [currentSystemId, setCurrentSystemId] = useState<number | null>(null);
+  const [mapResetNonce, setMapResetNonce] = useState(0);
+
+  const lpOriginSystemId = currentSystemId ?? 30000142;
+  const lpJumpMap = useMemo(() => {
+    if (!lpFilter || lpStations.length === 0) return new Map<number, number>();
+    return computeSystemJumps(lpOriginSystemId, mapData.edges);
+  }, [lpFilter, lpStations.length, lpOriginSystemId, mapData.edges]);
+
+  const displayedLpStations = useMemo(
+    () => sortStationsByJumps(lpStations, lpJumpMap, lpSortByDist),
+    [lpStations, lpJumpMap, lpSortByDist]
+  );
   const [gpsFollow, setGpsFollow] = useState<boolean>(() => readMapPref('gpsFollow', false));
   const [hoveredSystem, setHoveredSystem] = useState<{
     sys: MapSystemDto;
@@ -2049,7 +2062,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           </button>
           <button
             type="button"
-            onClick={() => setView({ offsetX: 0, offsetY: 0, zoom: 1 })}
+            onClick={() => {
+              setView({ offsetX: 0, offsetY: 0, zoom: 1 });
+              setMapResetNonce((n) => n + 1);
+            }}
             className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-muted hover:text-eve-text"
             title="Reset zoom & pan"
           >
@@ -2367,6 +2383,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               stats={eve2dStats}
               labelZoomThreshold={eve2dLabelZoom}
               focusRequest={eve2dFocusRequest}
+              resetNonce={mapResetNonce}
               onSelectSystem={(sysId) => {
                 const found = mapData.systems.find((x) => x.solarSystemId === sysId) ?? null;
                 setSelectedSystem(found);
@@ -2379,6 +2396,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <TacticalMap3D
               systems={visibleSystems}
               edges={mapData.edges}
+              resetNonce={mapResetNonce}
               getSystemColor={(sys) => {
                 if (overlay === 'shipKills') return heatHex(sys.shipKills, projected.maxHeat);
                 if (overlay === 'podKills') return heatHex(sys.podKills, projected.maxHeat);
@@ -3024,7 +3042,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                       <th className="px-2.5 py-2">System</th>
                       <th className="px-2.5 py-2 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          <span>Jumps</span>
+                          <span>Jumps ({currentSystemId ? 'Pilot' : 'Jita'})</span>
                           <button
                             type="button"
                             onClick={() => setLpSortByDist((v) => !v)}
@@ -3041,13 +3059,15 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-eve-border/50">
-                    {lpStations.map((st) => (
+                    {displayedLpStations.map((st) => (
                       <tr key={st.stationId} className="hover:bg-eve-bg/50">
                         <td className="px-2.5 py-1.5 text-eve-text">{st.stationName}</td>
                         <td className="px-2.5 py-1.5 text-eve-accent">
                           {st.solarSystemName} ({showTrueSec ? st.security.toFixed(2) : st.security.toFixed(1)})
                         </td>
-                        <td className="px-2.5 py-1.5 text-right font-mono text-eve-muted">&mdash;</td>
+                        <td className="num-mono px-2.5 py-1.5 text-right text-eve-muted">
+                          {st.jumps !== null ? st.jumps : '-'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

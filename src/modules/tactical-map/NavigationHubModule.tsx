@@ -15,6 +15,9 @@ export function NavigationHubModule(props: ModuleProps) {
   const { pendingMapTarget } = useNavigationState();
   const [tab, setTab] = useState<'map' | 'route' | 'cyno' | 'thera' | 'wormhole' | 'structures' | 'agents' | 'tour'>(() => {
     try {
+      if (window.localStorage.getItem('nel:structuresLpFilter')) {
+        return 'map';
+      }
       const saved = localStorage.getItem('eveLens:navHubTab');
       if (
         saved === 'map' ||
@@ -53,6 +56,17 @@ export function NavigationHubModule(props: ModuleProps) {
       setTab('map');
     }
   }, [pendingMapTarget]);
+
+  useEffect(() => {
+    const onOpenStructuresForLp = (e: Event) => {
+      const detail = (e as CustomEvent<{ corpIds?: number[]; itemName?: string }>).detail;
+      if (detail?.corpIds?.length) {
+        setTab('map');
+      }
+    };
+    window.addEventListener('eveLens:openStructuresForLp', onOpenStructuresForLp);
+    return () => window.removeEventListener('eveLens:openStructuresForLp', onOpenStructuresForLp);
+  }, []);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
