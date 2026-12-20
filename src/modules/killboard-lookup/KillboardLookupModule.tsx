@@ -513,17 +513,17 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
                               </div>
                               <div className="flex items-center gap-1 mt-0.5">
                                 {k.isSolo && (
-                                  <span className="px-1 py-0.2 rounded bg-sky-500/20 text-sky-300 text-[9px]">
+                                  <span className="px-1 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[9px]">
                                     SOLO
                                   </span>
                                 )}
                                 {k.isNpc && (
-                                  <span className="px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[9px]">
+                                  <span className="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px]">
                                     NPC
                                   </span>
                                 )}
                                 {k.isAwox && (
-                                  <span className="px-1 py-0.2 rounded bg-rose-500/20 text-rose-300 text-[9px]">
+                                  <span className="px-1 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px]">
                                     AWOX
                                   </span>
                                 )}

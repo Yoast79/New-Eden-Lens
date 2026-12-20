@@ -1060,7 +1060,7 @@ function CharacterRow({
               {char.characterName}
             </span>
             {char.isMain && (
-              <span className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.2 text-[10px] font-bold uppercase tracking-wider text-eve-accent">
+              <span className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-eve-accent">
                 <Crown className="h-2.5 w-2.5" />
                 Main
               </span>

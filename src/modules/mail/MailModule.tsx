@@ -1437,7 +1437,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
                         {selectedHeader.recipients.map((r) => (
                           <span
                             key={`${r.recipientType}-${r.recipientId}`}
-                            className="border border-eve-border/70 bg-eve-bg px-1.5 py-0.2 text-eve-text"
+                            className="border border-eve-border/70 bg-eve-bg px-1.5 py-0.5 text-eve-text"
                           >
                             [{r.recipientType.replace('_', ' ')}] {r.name ?? `#${r.recipientId}`}
                           </span>

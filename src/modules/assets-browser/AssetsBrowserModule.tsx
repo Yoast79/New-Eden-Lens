@@ -390,7 +390,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                             <div className="font-medium text-eve-text">
                               {a.typeName}
                               {childCount > 0 && (
-                                <span className="ml-1.5 rounded bg-eve-accent-muted/40 px-1.5 py-0.2 text-[10px] text-eve-accent">
+                                <span className="ml-1.5 rounded bg-eve-accent-muted/40 px-1.5 py-0.5 text-[10px] text-eve-accent">
                                   {childCount} inside
                                 </span>
                               )}

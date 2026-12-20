@@ -1170,7 +1170,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                 type="button"
                 onClick={() => setRunsCount((r) => r + 1)}
                 title="Add completed site / run"
-                className="w-6 border border-eve-accent/60 bg-eve-accent-muted py-0.2 text-center text-[10px] font-bold text-eve-accent hover:bg-eve-accent/25"
+                className="w-6 border border-eve-accent/60 bg-eve-accent-muted py-0.5 text-center text-[10px] font-bold text-eve-accent hover:bg-eve-accent/25"
               >
                 +
               </button>
@@ -1178,7 +1178,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                 type="button"
                 onClick={() => setRunsCount((r) => Math.max(0, r - 1))}
                 title="Remove 1 site / run"
-                className="w-6 border border-eve-danger/60 bg-eve-danger/15 py-0.2 text-center text-[10px] font-bold text-eve-danger hover:bg-eve-danger/25"
+                className="w-6 border border-eve-danger/60 bg-eve-danger/15 py-0.5 text-center text-[10px] font-bold text-eve-danger hover:bg-eve-danger/25"
               >
                 -
               </button>

@@ -682,7 +682,7 @@ function CompactLocalDScan({
                 <div className="flex shrink-0 items-center gap-1.5 text-[10px]">
                   {st !== null && (
                     <span
-                      className={`num-mono border px-1 py-0.2 font-bold ${
+                      className={`num-mono border px-1 py-0.5 font-bold ${
                         st > 0
                           ? 'border-sky-400/50 bg-sky-500/15 text-sky-300'
                           : st < 0

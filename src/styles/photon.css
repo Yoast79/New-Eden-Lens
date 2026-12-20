@@ -16,6 +16,18 @@
   --eve-success: #10b981;
   --eve-text: #e2e8f0;
   --eve-text-muted: #8b9bb4;
+  --eve-bg-rgb: 11 14 20;
+  --eve-panel-rgb: 19 24 34;
+  --eve-panel-elevated-rgb: 26 33 48;
+  --eve-border-rgb: 35 45 63;
+  --eve-border-strong-rgb: 51 67 92;
+  --eve-accent-rgb: 0 240 255;
+  --eve-accent-muted-alpha: 0.14;
+  --eve-warning-rgb: 245 158 11;
+  --eve-danger-rgb: 239 68 68;
+  --eve-success-rgb: 16 185 129;
+  --eve-text-rgb: 226 232 240;
+  --eve-text-muted-rgb: 139 155 180;
 }
 
 [data-theme='caldari'] {
@@ -31,6 +43,18 @@
   --eve-success: #34d399;
   --eve-text: #e6f0fa;
   --eve-text-muted: #84a0bd;
+  --eve-bg-rgb: 8 13 20;
+  --eve-panel-rgb: 16 25 37;
+  --eve-panel-elevated-rgb: 22 35 52;
+  --eve-border-rgb: 34 53 76;
+  --eve-border-strong-rgb: 54 86 122;
+  --eve-accent-rgb: 76 195 255;
+  --eve-accent-muted-alpha: 0.16;
+  --eve-warning-rgb: 245 158 11;
+  --eve-danger-rgb: 248 113 113;
+  --eve-success-rgb: 52 211 153;
+  --eve-text-rgb: 230 240 250;
+  --eve-text-muted-rgb: 132 160 189;
 }
 
 [data-theme='amarr'] {
@@ -46,6 +70,18 @@
   --eve-success: #4ade80;
   --eve-text: #f3ead8;
   --eve-text-muted: #a69577;
+  --eve-bg-rgb: 14 11 7;
+  --eve-panel-rgb: 25 20 13;
+  --eve-panel-elevated-rgb: 36 28 18;
+  --eve-border-rgb: 60 47 28;
+  --eve-border-strong-rgb: 97 75 42;
+  --eve-accent-rgb: 229 169 60;
+  --eve-accent-muted-alpha: 0.16;
+  --eve-warning-rgb: 251 191 36;
+  --eve-danger-rgb: 239 68 68;
+  --eve-success-rgb: 74 222 128;
+  --eve-text-rgb: 243 234 216;
+  --eve-text-muted-rgb: 166 149 119;
 }
 
 [data-theme='gallente'] {
@@ -61,6 +97,18 @@
   --eve-success: #34d399;
   --eve-text: #e2f5ef;
   --eve-text-muted: #7ea89c;
+  --eve-bg-rgb: 7 17 15;
+  --eve-panel-rgb: 14 29 25;
+  --eve-panel-elevated-rgb: 20 41 36;
+  --eve-border-rgb: 30 61 53;
+  --eve-border-strong-rgb: 46 93 81;
+  --eve-accent-rgb: 46 229 157;
+  --eve-accent-muted-alpha: 0.15;
+  --eve-warning-rgb: 245 158 11;
+  --eve-danger-rgb: 248 113 113;
+  --eve-success-rgb: 52 211 153;
+  --eve-text-rgb: 226 245 239;
+  --eve-text-muted-rgb: 126 168 156;
 }
 
 [data-theme='minmatar'] {
@@ -76,6 +124,18 @@
   --eve-success: #4ade80;
   --eve-text: #f5e6e2;
   --eve-text-muted: #ae8a82;
+  --eve-bg-rgb: 18 11 9;
+  --eve-panel-rgb: 29 18 16;
+  --eve-panel-elevated-rgb: 41 25 22;
+  --eve-border-rgb: 66 37 31;
+  --eve-border-strong-rgb: 105 59 49;
+  --eve-accent-rgb: 232 104 60;
+  --eve-accent-muted-alpha: 0.17;
+  --eve-warning-rgb: 245 158 11;
+  --eve-danger-rgb: 239 68 68;
+  --eve-success-rgb: 74 222 128;
+  --eve-text-rgb: 245 230 226;
+  --eve-text-muted-rgb: 174 138 130;
 }
 
 [data-theme='triglavian'] {
@@ -91,6 +151,18 @@
   --eve-success: #2dd4bf;
   --eve-text: #f6e4e8;
   --eve-text-muted: #a67d87;
+  --eve-bg-rgb: 12 7 9;
+  --eve-panel-rgb: 23 13 17;
+  --eve-panel-elevated-rgb: 34 18 24;
+  --eve-border-rgb: 66 25 37;
+  --eve-border-strong-rgb: 110 38 59;
+  --eve-accent-rgb: 255 42 75;
+  --eve-accent-muted-alpha: 0.17;
+  --eve-warning-rgb: 245 158 11;
+  --eve-danger-rgb: 255 71 100;
+  --eve-success-rgb: 45 212 191;
+  --eve-text-rgb: 246 228 232;
+  --eve-text-muted-rgb: 166 125 135;
 }
 
 [data-theme='soe'] {
@@ -106,6 +178,18 @@
   --eve-success: #34d399;
   --eve-text: #edf5fa;
   --eve-text-muted: #8ea7b8;
+  --eve-bg-rgb: 10 16 20;
+  --eve-panel-rgb: 19 28 35;
+  --eve-panel-elevated-rgb: 27 40 51;
+  --eve-border-rgb: 42 60 74;
+  --eve-border-strong-rgb: 65 94 115;
+  --eve-accent-rgb: 122 224 255;
+  --eve-accent-muted-alpha: 0.16;
+  --eve-warning-rgb: 251 191 36;
+  --eve-danger-rgb: 248 113 113;
+  --eve-success-rgb: 52 211 153;
+  --eve-text-rgb: 237 245 250;
+  --eve-text-muted-rgb: 142 167 184;
 }
 
 @layer utilities {

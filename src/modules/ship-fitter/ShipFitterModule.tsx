@@ -1670,7 +1670,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                         )}
                         <span className="truncate">Hardware</span>
                       </span>
-                      <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.2 num-mono text-[10px] text-eve-accent">
+                      <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.5 num-mono text-[10px] text-eve-accent">
                         {groupedBrowser.reduce((s, c) => s + c.totalCount, 0)}
                       </span>
                     </button>
@@ -1700,7 +1700,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                             )}
                             <span className="truncate">{cat}</span>
                           </span>
-                          <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.2 num-mono text-[10px] text-eve-accent">
+                          <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.5 num-mono text-[10px] text-eve-accent">
                             {totalCount}
                           </span>
                         </button>

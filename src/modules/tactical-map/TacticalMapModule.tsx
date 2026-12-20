@@ -2976,7 +2976,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                                     ? `NPC LP Store: ${st.ownerName ?? st.name.split(' - ').pop() ?? 'NPC Corp'}`
                                     : undefined
                                 }
-                                className="border border-eve-border bg-eve-panel px-1 py-0.2 text-[9px] text-sky-300"
+                                className="border border-eve-border bg-eve-panel px-1 py-0.5 text-[9px] text-sky-300"
                               >
                                 {svcLabels[sv]}
                               </span>

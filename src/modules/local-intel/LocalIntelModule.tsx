@@ -461,7 +461,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-eve-text">{g.groupName}</span>
                         <span
-                          className={`border px-1.5 py-0.2 text-[10px] font-semibold uppercase ${
+                          className={`border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
                             THREAT_BADGE_STYLES[g.threatTag]
                           }`}
                         >
@@ -608,7 +608,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                           {pilot.threatBadges.map((badge) => (
                             <span
                               key={badge}
-                              className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/10 px-1.5 py-0.2 text-[10px] font-semibold text-eve-danger"
+                              className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/10 px-1.5 py-0.5 text-[10px] font-semibold text-eve-danger"
                             >
                               <ShieldAlert className="h-2.5 w-2.5" />
                               {badge}
