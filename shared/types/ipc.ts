@@ -521,8 +521,16 @@ export interface ElectronBridgeApi {
       researchMe: number;
       researchTe: number;
     }>;
-    listOwnedBlueprints: (characterId: number | null, includeCorp?: boolean) => Promise<OwnedBlueprintDto[]>;
-    listCharacterJobs: (characterId: number | null) => Promise<CharacterIndustryJobDto[]>;
+    listOwnedBlueprints: (
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => Promise<OwnedBlueprintDto[]>;
+    listCharacterJobs: (
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => Promise<CharacterIndustryJobDto[]>;
   };
   planetary: {
     getOverview: (

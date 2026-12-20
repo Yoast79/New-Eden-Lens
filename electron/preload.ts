@@ -325,10 +325,16 @@ const bridgeApi: ElectronBridgeApi = {
     calculate: (req: IndustryCalculationRequest) => ipcRenderer.invoke('industry:calculate', req),
     getSystemCostIndex: (solarSystemId: number) =>
       ipcRenderer.invoke('industry:getSystemCostIndex', solarSystemId),
-    listOwnedBlueprints: (characterId: number | null, includeCorp?: boolean) =>
-      ipcRenderer.invoke('industry:listOwnedBlueprints', characterId, includeCorp),
-    listCharacterJobs: (characterId: number | null) =>
-      ipcRenderer.invoke('industry:listCharacterJobs', characterId)
+    listOwnedBlueprints: (
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => ipcRenderer.invoke('industry:listOwnedBlueprints', characterId, includeCorp, options),
+    listCharacterJobs: (
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => ipcRenderer.invoke('industry:listCharacterJobs', characterId, includeCorp, options)
   },
   planetary: {
     getOverview: (characterId: number | null, regionId: number, pocoTaxPct: number) =>

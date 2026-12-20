@@ -1008,11 +1008,23 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('industry:getSystemCostIndex', (_e, solarSystemId: number) =>
     deps.industryService.getSystemCostIndex(solarSystemId)
   );
-  ipcMain.handle('industry:listOwnedBlueprints', (_e, characterId: number | null, includeCorp?: boolean) =>
-    deps.industryService.listOwnedBlueprints(characterId, includeCorp)
+  ipcMain.handle(
+    'industry:listOwnedBlueprints',
+    (
+      _e,
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => deps.industryService.listOwnedBlueprints(characterId, includeCorp, options)
   );
-  ipcMain.handle('industry:listCharacterJobs', (_e, characterId: number | null) =>
-    deps.industryService.listCharacterJobs(characterId)
+  ipcMain.handle(
+    'industry:listCharacterJobs',
+    (
+      _e,
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => deps.industryService.listCharacterJobs(characterId, includeCorp, options)
   );
   ipcMain.handle(
     'planetary:getOverview',
