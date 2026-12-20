@@ -20,6 +20,8 @@ import type {
   HistoricalKillboardResultDto
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { PilotSelector } from '@/core/components/PilotSelector';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatIsk, getSecurityColorClass } from '@/core/utils/format';
 
@@ -43,6 +45,22 @@ interface KillboardLookupProps extends ModuleProps {
 }
 
 export function KillboardLookupModule({ activeCharacterId, initialTarget }: KillboardLookupProps) {
+  const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) {
+      setSelectedCharId(activeCharacterId);
+    } else if (
+      selectedCharId !== null &&
+      characters.length > 0 &&
+      !characters.some((c) => c.characterId === selectedCharId)
+    ) {
+      setSelectedCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
+  const selectedPilotName =
+    characters.find((c) => c.characterId === effectiveCharId)?.characterName ?? null;
   const { settings } = useTheme();
   const [kind, setKind] = useState<HistoricalKillEntityKind>('character');
   const [query, setQuery] = useState('');
@@ -242,19 +260,27 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
           </p>
         </div>
 
-        {activeCharacterId && (
-          <button
-            type="button"
-            onClick={() => {
-              setKind('character');
-              void loadEntity('character', activeCharacterId, mode, 1, pageSize);
-            }}
-            className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5"
-          >
-            <User className="w-3.5 h-3.5 text-sky-400" />
-            Load Active Pilot
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setSelectedCharId}
+            label="Pilot"
+          />
+          {effectiveCharId && (
+            <button
+              type="button"
+              onClick={() => {
+                setKind('character');
+                void loadEntity('character', effectiveCharId, mode, 1, pageSize);
+              }}
+              className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5"
+            >
+              <User className="w-3.5 h-3.5 text-sky-400" />
+              {selectedPilotName ? `Load ${selectedPilotName}` : 'Load Pilot'}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Search Bar */}

@@ -4,6 +4,8 @@ import type { ModuleProps } from '@shared/types/module';
 import type { FleetCompositionDto, FleetMemberDto, SavedFittingRow } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { PilotSelector } from '@/core/components/PilotSelector';
+import { useAccounts } from '@/core/contexts/AccountContext';
 
 const FLEET_ROLES = [
   'FC',
@@ -57,6 +59,20 @@ function getFleetLabelClass(label: string): string {
 }
 
 export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) {
+      setSelectedCharId(activeCharacterId);
+    } else if (
+      selectedCharId !== null &&
+      characters.length > 0 &&
+      !characters.some((c) => c.characterId === selectedCharId)
+    ) {
+      setSelectedCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
   const [fleets, setFleets] = useState<FleetCompositionDto[]>([]);
   const [selectedFleetId, setSelectedFleetId] = useState<number | null>(null);
   const [savedFits, setSavedFits] = useState<SavedFittingRow[]>([]);
@@ -93,11 +109,11 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
   const [importingFleet, setImportingFleet] = useState(false);
 
   const handleImportCurrentFleet = async () => {
-    if (!activeFleet || activeCharacterId === null) return;
+    if (!activeFleet || effectiveCharId === null) return;
     setImportingFleet(true);
     setFleetImportMsg(null);
     try {
-      const res = await window.eveLens.nav.getFleetLocations(activeCharacterId);
+      const res = await window.eveLens.nav.getFleetLocations(effectiveCharId);
       if (res.error) {
         setFleetImportMsg(res.error);
         return;
@@ -138,17 +154,22 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
   const refresh = useCallback(async () => {
     const [fleetList, fitsList] = await Promise.all([
       window.eveLens.fleets.list(),
-      window.eveLens.fitting.list(activeCharacterId)
+      window.eveLens.fitting.list(effectiveCharId)
     ]);
     setFleets(fleetList);
     setSavedFits(fitsList);
     if (fleetList.length > 0 && selectedFleetId === null) {
       setSelectedFleetId(fleetList[0].id);
     }
-    if (fitsList.length > 0 && !selectedFitId) {
+    if (
+      fitsList.length > 0 &&
+      (!selectedFitId || !fitsList.some((f) => String(f.id) === selectedFitId))
+    ) {
       setSelectedFitId(String(fitsList[0].id));
+    } else if (fitsList.length === 0 && selectedFitId) {
+      setSelectedFitId('');
     }
-  }, [activeCharacterId, selectedFleetId, selectedFitId]);
+  }, [effectiveCharId, selectedFleetId, selectedFitId]);
 
   useEffect(() => {
     void refresh();
@@ -267,6 +288,14 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
           <Plus className="h-3.5 w-3.5" />
           Create Fleet
         </button>
+        <div className="ml-auto">
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setSelectedCharId}
+            label="Pilot"
+          />
+        </div>
       </form>
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
@@ -342,7 +371,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
             </span>
             {activeFleet && (
               <div className="flex items-center gap-1.5 font-normal normal-case">
-                {activeCharacterId !== null && (
+                {effectiveCharId !== null && (
                   <button
                     type="button"
                     disabled={importingFleet}
