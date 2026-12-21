@@ -179,6 +179,9 @@ const bridgeApi: ElectronBridgeApi = {
     getCorpAllianceDetail: (characterId) =>
       ipcRenderer.invoke('analytics:getCorpAllianceDetail', characterId),
     getAllCorporations: () => ipcRenderer.invoke('analytics:getAllCorporations'),
+    listAccessibleCorpWallets: () => ipcRenderer.invoke('analytics:listAccessibleCorpWallets'),
+    getCorpWalletJournal: (corporationId, characterId, division) =>
+      ipcRenderer.invoke('analytics:getCorpWalletJournal', corporationId, characterId, division),
     onProgress: (cb) => {
       const listener = (
         _e: unknown,

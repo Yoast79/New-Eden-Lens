@@ -65,7 +65,9 @@ import type {
   CalendarEventDto,
   StandingsOverviewDto,
   OrgSummaryDto,
-  CorpAllianceDetailDto
+  CorpAllianceDetailDto,
+  AccessibleCorpWalletDto,
+  CorpWalletDivisionJournalDto
 } from './modules-data';
 
 export type DateFormatOption = 'dd/mm/yyyy' | 'mm/dd/yyyy' | 'yyyy-mm-dd' | 'locale';
@@ -341,6 +343,12 @@ export interface ElectronBridgeApi {
     getOrgSummaries: () => Promise<OrgSummaryDto[]>;
     getCorpAllianceDetail: (characterId: number | null) => Promise<CorpAllianceDetailDto>;
     getAllCorporations: () => Promise<Array<NonNullable<CorpAllianceDetailDto['corporation']>>>;
+    listAccessibleCorpWallets: () => Promise<AccessibleCorpWalletDto[]>;
+    getCorpWalletJournal: (
+      corporationId: number,
+      characterId: number,
+      division: number
+    ) => Promise<CorpWalletDivisionJournalDto>;
     onProgress: (
       cb: (progress: { pct: number; label: string; scope?: 'pilot' | 'org' }) => void
     ) => () => void;
