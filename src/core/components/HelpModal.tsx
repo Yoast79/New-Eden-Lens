@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Bug, Download, Globe, Lightbulb, MessageSquare, ShieldCheck, X } from 'lucide-react';
+import { BookOpen, Bug, Download, Globe, Lightbulb, MessageSquare, ShieldCheck } from 'lucide-react';
 import { MODULE_REGISTRY } from '@/modules/registry';
 import { sanitizeDownloadUrl } from '@shared/utils/urlValidation';
 import { MODULE_HELP } from './ModuleHelpModal';
+import { ModalShell } from './ModalShell';
 import { checkLatestVersion } from '../utils/versionCheck';
 
 export const APP_VERSION = 'v0.9.3';
@@ -68,27 +69,21 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalShell
+      onClose={onClose}
+      title={
+        <span className="flex items-center gap-2">
+          <span>Help &amp; Walkthroughs</span>
+          <span className="num-mono border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-accent">
+            {APP_VERSION}
+          </span>
+        </span>
+      }
+      icon={<BookOpen className="h-4 w-4 text-eve-accent" />}
+      maxWidthClass="max-w-3xl"
+      panelClassName="max-h-[88vh]"
+      bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden"
     >
-      <div className="photon-panel flex max-h-[88vh] w-full max-w-3xl flex-col shadow-2xl">
-        <div className="photon-header flex items-center justify-between px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-eve-accent" />
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              Help &amp; Walkthroughs
-            </span>
-            <span className="num-mono border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-accent">
-              {APP_VERSION}
-            </span>
-          </div>
-          <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
 
         {/* Top Tab Bar + Community Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border bg-eve-panel/70 px-4 py-2">
@@ -378,7 +373,6 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </ModalShell>
   );
 }

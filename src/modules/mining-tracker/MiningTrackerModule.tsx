@@ -175,11 +175,9 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
     }
   });
   const [shipWeightsOpen, setShipWeightsOpen] = useState(false);
-  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
-    kind: 'mining' | 'payout';
-    id: string;
-    name: string;
-  } | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<
+    { kind: 'mining' | 'payout'; id: string; name: string } | { kind: 'clearFleet' } | null
+  >(null);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -1271,10 +1269,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
                 {fleetMembers.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setFleetMembers([]);
-                      setFleetImportError(null);
-                    }}
+                    onClick={() => setConfirmDeleteTarget({ kind: 'clearFleet' })}
                     className="border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] text-eve-muted hover:text-eve-text"
                   >
                     Clear
@@ -1890,14 +1885,25 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
       <ConfirmModal
         open={confirmDeleteTarget !== null}
         title={
-          confirmDeleteTarget?.kind === 'mining'
-            ? `Delete "${confirmDeleteTarget.name}"?`
-            : `Delete "${confirmDeleteTarget?.name ?? 'Payout Session'}"?`
+          confirmDeleteTarget?.kind === 'clearFleet'
+            ? 'Clear Fleet Splits?'
+            : confirmDeleteTarget?.kind === 'mining'
+              ? `Delete "${confirmDeleteTarget.name}"?`
+              : `Delete "${confirmDeleteTarget?.name ?? 'Payout Session'}"?`
         }
+        message={
+          confirmDeleteTarget?.kind === 'clearFleet'
+            ? `Remove all ${fleetMembers.length} member(s) from the current fleet split?`
+            : undefined
+        }
+        confirmLabel={confirmDeleteTarget?.kind === 'clearFleet' ? 'Clear Fleet' : undefined}
         onCancel={() => setConfirmDeleteTarget(null)}
         onConfirm={() => {
           if (!confirmDeleteTarget) return;
-          if (confirmDeleteTarget.kind === 'mining') {
+          if (confirmDeleteTarget.kind === 'clearFleet') {
+            setFleetMembers([]);
+            setFleetImportError(null);
+          } else if (confirmDeleteTarget.kind === 'mining') {
             const next = miningSessions.filter((x) => x.id !== confirmDeleteTarget.id);
             setMiningSessions(next);
             localStorage.setItem('eveLens:miningSessions', JSON.stringify(next));

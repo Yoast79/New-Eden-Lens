@@ -30,6 +30,8 @@ import type {
   SavedFittingRow
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { ModalShell } from '@/core/components/ModalShell';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 import { formatIsk } from '@/core/utils/format';
 
@@ -2574,57 +2576,35 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
       </div>
 
       {/* Confirm Ship / Saved Fit Switch Modal */}
-      {pendingShipSelect && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Switch Fitting?
-              </span>
-              <button type="button" onClick={() => setPendingShipSelect(null)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-300">
-              Are you sure you want to load <strong className="text-eve-text">{pendingShipSelect.label}</strong>? Your current fitted modules will be replaced.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingShipSelect(null)}
-                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShipTypeId(pendingShipSelect.shipTypeId);
-                  setFitName(pendingShipSelect.fitName);
-                  setItems(pendingShipSelect.items);
-                  setPendingShipSelect(null);
-                }}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
-              >
-                Yes, Load
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={pendingShipSelect !== null}
+        title="Switch Fitting?"
+        message={
+          pendingShipSelect
+            ? `Are you sure you want to load ${pendingShipSelect.label}? Your current fitted modules will be replaced.`
+            : ''
+        }
+        confirmLabel="Yes, Load"
+        variant="accent"
+        onCancel={() => setPendingShipSelect(null)}
+        onConfirm={() => {
+          if (pendingShipSelect) {
+            setShipTypeId(pendingShipSelect.shipTypeId);
+            setFitName(pendingShipSelect.fitName);
+            setItems(pendingShipSelect.items);
+          }
+          setPendingShipSelect(null);
+        }}
+      />
 
       {/* Compare Fittings Modal */}
       {compareOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-5xl space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Compare Fittings
-              </span>
-              <button type="button" onClick={() => setCompareOpen(false)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+        <ModalShell
+          onClose={() => setCompareOpen(false)}
+          title="Compare Fittings"
+          maxWidthClass="max-w-5xl"
+          bodyClassName="p-4"
+        >
 
             {compareTabStats.length < 2 ? (
               <div className="py-10 text-center text-xs text-eve-muted">
@@ -2695,100 +2675,65 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 </div>
               </div>
             )}
-          </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Confirm Strip Fit Modal */}
-      {stripConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Strip Current Fitting?
-              </span>
-              <button type="button" onClick={() => setStripConfirmOpen(false)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-300">
-              Are you sure you want to remove all modules, drones, and cargo from this ship?
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setStripConfirmOpen(false)}
-                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setItems([]);
-                  setFitName('New Fit');
-                  setStripConfirmOpen(false);
-                }}
-                className="border border-eve-danger/60 bg-eve-danger/15 px-3 py-1.5 text-xs font-semibold text-eve-danger"
-              >
-                Yes, Strip Fit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={stripConfirmOpen}
+        title="Strip Current Fitting?"
+        message="Are you sure you want to remove all modules, drones, and cargo from this ship?"
+        confirmLabel="Yes, Strip Fit"
+        variant="danger"
+        onCancel={() => setStripConfirmOpen(false)}
+        onConfirm={() => {
+          setItems([]);
+          setFitName('New Fit');
+          setStripConfirmOpen(false);
+        }}
+      />
 
       {/* Confirm Load EFT Modal */}
-      {pendingEftRaw && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Replace Current Fitting?
-              </span>
-              <button type="button" onClick={() => setPendingEftRaw(null)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-300">
-              Are you sure you want to load this EFT fitting? Your current fitted modules will be replaced.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingEftRaw(null)}
-                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const raw = pendingEftRaw;
-                  setPendingEftRaw(null);
-                  await executeImportEft(raw);
-                }}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
-              >
-                Yes, Load Fit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={pendingEftRaw !== null}
+        title="Replace Current Fitting?"
+        message="Are you sure you want to load this EFT fitting? Your current fitted modules will be replaced."
+        confirmLabel="Yes, Load Fit"
+        variant="accent"
+        onCancel={() => setPendingEftRaw(null)}
+        onConfirm={() => {
+          const raw = pendingEftRaw;
+          setPendingEftRaw(null);
+          if (raw) void executeImportEft(raw);
+        }}
+      />
 
       {/* Save Fitting Modal */}
       {saveModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Save Fitting
-              </span>
-              <button type="button" onClick={() => setSaveModalOpen(false)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
+        <ModalShell
+          onClose={() => setSaveModalOpen(false)}
+          title="Save Fitting"
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-3 p-4"
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setSaveModalOpen(false)}
+                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
+              >
+                Cancel
               </button>
-            </div>
+              <button
+                type="button"
+                onClick={() => void handleSaveLocal()}
+                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
+              >
+                Save Fitting
+              </button>
+            </>
+          }
+        >
             <div className="space-y-2 text-xs">
               <div>
                 <label className="mb-1 block text-[10px] uppercase tracking-wider text-eve-muted">
@@ -2836,24 +2781,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSaveModalOpen(false)}
-                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSaveLocal()}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
-              >
-                Save Fitting
-              </button>
-            </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Buy All (Multibuy) Modal */}

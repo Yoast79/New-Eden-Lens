@@ -8,6 +8,7 @@ import type {
   ImplantDetailDto,
   SkillRequirementNode
 } from '@shared/types/modules-data';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { EveIcon } from '@/core/components/EveIcon';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
@@ -53,6 +54,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
   });
   const [sortBy, setSortBy] = useState<'skillName' | 'rank' | 'currentSp' | 'missingSp'>('missingSp');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [confirmClearTreeOpen, setConfirmClearTreeOpen] = useState(false);
 
   const handleSort = (field: 'skillName' | 'rank' | 'currentSp' | 'missingSp') => {
     if (sortBy === field) setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
@@ -426,12 +428,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setNodes([]);
-                  setEftText('');
-                  setLastSource(null);
-                  localStorage.removeItem('eveLens:skillPlannerLast');
-                }}
+                onClick={() => setConfirmClearTreeOpen(true)}
                 className="border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-muted hover:border-rose-400 hover:text-rose-300"
               >
                 Clear Tree
@@ -488,6 +485,22 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={confirmClearTreeOpen}
+        title="Clear Skill Tree"
+        message="Clear the current skill requirement tree and saved planner source?"
+        confirmLabel="Clear Tree"
+        variant="danger"
+        onConfirm={() => {
+          setNodes([]);
+          setEftText('');
+          setLastSource(null);
+          localStorage.removeItem('eveLens:skillPlannerLast');
+          setConfirmClearTreeOpen(false);
+        }}
+        onCancel={() => setConfirmClearTreeOpen(false)}
+      />
     </div>
   );
 }

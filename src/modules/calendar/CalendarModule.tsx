@@ -19,6 +19,8 @@ import type {
 } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { ModalShell } from '@/core/components/ModalShell';
 import {
   isWeeklyFreeSpClaimedThisWeek,
   loadCalendarNotificationSettings,
@@ -96,6 +98,7 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
   );
   const [newNotes, setNewNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pendingDeleteEvent, setPendingDeleteEvent] = useState<CalendarEventDto | null>(null);
 
   // Notification settings modal state
   const [notifModalOpen, setNotifModalOpen] = useState(false);
@@ -423,7 +426,7 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
                     ev={ev}
                     onDelete={
                       ev.source === 'app' && ev.appEventId
-                        ? () => void handleDeleteAppEvent(ev.appEventId!)
+                        ? () => setPendingDeleteEvent(ev)
                         : undefined
                     }
                   />
@@ -446,7 +449,7 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
                     ev={ev}
                     onDelete={
                       ev.source === 'app' && ev.appEventId
-                        ? () => void handleDeleteAppEvent(ev.appEventId!)
+                        ? () => setPendingDeleteEvent(ev)
                         : undefined
                     }
                   />
@@ -651,22 +654,13 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
       )}
 
       {/* Add In-App Event Modal */}
-      {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
-                Add Calendar Event
-              </span>
-              <button
-                type="button"
-                onClick={() => setAddOpen(false)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      <ModalShell
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title="Add Calendar Event"
+        maxWidthClass="max-w-md"
+        bodyClassName="p-4"
+      >
             <form onSubmit={(e) => void handleAddEvent(e)} className="space-y-2.5 text-xs">
               <label className="block space-y-1">
                 <span className="text-[10px] uppercase text-eve-muted">Title *</span>
@@ -778,9 +772,25 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </ModalShell>
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteEvent)}
+        title="Delete Calendar Event"
+        message={
+          pendingDeleteEvent
+            ? `Delete in-app calendar event "${pendingDeleteEvent.title}"?`
+            : ''
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={() => {
+          const target = pendingDeleteEvent;
+          setPendingDeleteEvent(null);
+          if (target?.appEventId) void handleDeleteAppEvent(target.appEventId);
+        }}
+        onCancel={() => setPendingDeleteEvent(null)}
+      />
     </div>
   );
 }

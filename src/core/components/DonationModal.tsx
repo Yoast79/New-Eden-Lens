@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Check, Coins, Copy, ExternalLink, Heart, Sparkles, X } from 'lucide-react';
+import { Check, Coins, Copy, ExternalLink, Heart, Sparkles } from 'lucide-react';
+import { ModalShell } from './ModalShell';
 
 const RECRUIT_URL =
   'https://www.eveonline.com/signup?invc=1d722c89-d13f-4c71-928b-d2e0f05aa5a0';
@@ -15,26 +16,13 @@ export function DonationModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalShell
+      onClose={onClose}
+      title="Thank You"
+      icon={<Heart className="h-4 w-4 text-eve-accent" />}
+      maxWidthClass="max-w-md"
+      bodyClassName="space-y-4 p-4 text-xs"
     >
-      <div className="photon-panel w-full max-w-md shadow-2xl">
-        <div className="photon-header flex items-center justify-between px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Heart className="h-4 w-4 text-eve-accent" />
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              Thank You
-            </span>
-          </div>
-          <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="space-y-4 p-4 text-xs">
           <p className="leading-relaxed text-eve-muted">
             New Eden Lens is 100% free and local-first - no real-money paywalls or subscriptions. If
             it saves your fleet time or ISK, voluntary in-game ISK donations are always appreciated!
@@ -78,8 +66,6 @@ export function DonationModal({ onClose }: { onClose: () => void }) {
               Claim 1,000,000 Free Skill Points
             </button>
           </div>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

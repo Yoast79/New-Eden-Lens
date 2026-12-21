@@ -5,10 +5,12 @@ import {
   Layers,
   Pencil,
   RotateCcw,
-  X
+  ShieldAlert,
+  ShieldCheck
 } from 'lucide-react';
 import { useModules } from '@/core/contexts/ModuleContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
+import { ModalShell } from './ModalShell';
 
 export const MODULE_COLORS_STORAGE_KEY = 'eveLens:moduleColors';
 export const MODULE_COLORS_UPDATED_EVENT = 'eveLens:moduleColorsUpdated';
@@ -118,40 +120,33 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="photon-panel flex max-h-[85vh] w-full max-w-2xl flex-col shadow-2xl">
-        <div className="photon-header flex items-center justify-between px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-eve-accent" />
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              Sidebar Settings ({modules.length})
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                void resetModuleOrder();
-                void updateSettings({
-                  moduleCustomNames: {}
-                });
-                clearModuleColors();
-                setModuleColors({});
-                setColorPopover(null);
-                setEditingId(null);
-              }}
-              className="inline-flex items-center gap-1 text-[11px] text-eve-muted hover:text-eve-accent"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Reset to Default
-            </button>
-            <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 space-y-1.5 overflow-y-auto p-4">
+    <ModalShell
+      onClose={onClose}
+      title={`Sidebar Settings (${modules.length})`}
+      icon={<Layers className="h-4 w-4 text-eve-accent" />}
+      maxWidthClass="max-w-2xl"
+      panelClassName="max-h-[85vh]"
+      bodyClassName="space-y-1.5 p-4"
+      headerRight={
+        <button
+          type="button"
+          onClick={() => {
+            void resetModuleOrder();
+            void updateSettings({
+              moduleCustomNames: {}
+            });
+            clearModuleColors();
+            setModuleColors({});
+            setColorPopover(null);
+            setEditingId(null);
+          }}
+          className="inline-flex items-center gap-1 text-[11px] text-eve-muted hover:text-eve-accent"
+        >
+          <RotateCcw className="h-3 w-3" />
+          Reset to Default
+        </button>
+      }
+    >
           {displayedModules.map(({ definition, config }) => {
               const Icon = definition.icon;
 
@@ -335,8 +330,6 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
                 </div>
               );
             })}
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

@@ -19,6 +19,7 @@ import type {
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { ModalShell } from '@/core/components/ModalShell';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 
@@ -725,29 +726,26 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Click-Pilot Standing & Note Modal */}
       {editingPilot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <div className="flex items-center gap-2">
-                {editingPilot.characterId && (
-                  <EveIcon
-                    path={`characters/${editingPilot.characterId}/portrait?size=64`}
-                    size={24}
-                    alt={editingPilot.name}
-                  />
-                )}
-                <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                  {editingPilot.name}
-                </span>
+        <ModalShell
+          onClose={() => setEditingPilot(null)}
+          title={editingPilot.name}
+          icon={
+            editingPilot.characterId ? (
+              <EveIcon
+                path={`characters/${editingPilot.characterId}/portrait?size=64`}
+                size={20}
+                alt={editingPilot.name}
+              />
+            ) : undefined
+          }
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-3 p-4"
+        >
+            {standError && (
+              <div className="border border-eve-danger/60 bg-eve-danger/10 px-2.5 py-1.5 text-[11px] text-eve-danger">
+                {standError}
               </div>
-              <button
-                type="button"
-                onClick={() => setEditingPilot(null)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <label className="block space-y-1">
@@ -816,77 +814,52 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                 <button
                   type="button"
                   onClick={() => setEditingPilot(null)}
-                  className="border border-eve-border bg-eve-panel px-3 py-1 text-xs text-eve-muted"
+                  className="border border-eve-border bg-eve-bg px-3 py-1 text-xs text-eve-muted hover:text-eve-text"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={() => void savePilotModal()}
-                  className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent"
+                  className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
                 >
                   Save Standing &amp; Note
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
-      {/* zKillboard External Browser Confirmation */}
-      {zkillTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Open zKillboard
-              </span>
-              <button
-                type="button"
-                onClick={() => setZkillTarget(null)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-eve-text">
-              This will open zKill in your default browser for{' '}
-              <strong className="text-eve-accent">{zkillTarget.name}</strong>. Okay?
-            </p>
-            <label className="flex items-center gap-2 text-xs text-eve-muted">
-              <input
-                type="checkbox"
-                checked={zkillDontShow}
-                onChange={(e) => setZkillDontShow(e.target.checked)}
-              />
-              Don&apos;t show again
-            </label>
-            <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
-              <button
-                type="button"
-                onClick={() => setZkillTarget(null)}
-                className="border border-eve-border bg-eve-panel px-3 py-1 text-xs text-eve-muted"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (zkillDontShow) localStorage.setItem('nel:zkillConfirmSkip', '1');
-                  if (zkillTarget.characterId) {
-                    void window.eveLens.app.openExternal(
-                      `https://zkillboard.com/character/${zkillTarget.characterId}/`
-                    );
-                  }
-                  setZkillTarget(null);
-                }}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent"
-              >
-                Okay
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={zkillTarget !== null}
+        title="Open zKillboard"
+        message={
+          zkillTarget
+            ? `This will open zKill in your default browser for ${zkillTarget.name}. Okay?`
+            : ''
+        }
+        confirmLabel="Okay"
+        variant="accent"
+        onCancel={() => setZkillTarget(null)}
+        onConfirm={() => {
+          if (zkillDontShow) localStorage.setItem('nel:zkillConfirmSkip', '1');
+          if (zkillTarget?.characterId) {
+            void window.eveLens.app.openExternal(
+              `https://zkillboard.com/character/${zkillTarget.characterId}/`
+            );
+          }
+          setZkillTarget(null);
+        }}
+      >
+        <label className="flex items-center gap-2 text-xs text-eve-muted">
+          <input
+            type="checkbox"
+            checked={zkillDontShow}
+            onChange={(e) => setZkillDontShow(e.target.checked)}
+            className="accent-[var(--eve-accent)]"
+          />
+          Don&apos;t show again
+        </label>
+      </ConfirmModal>
 
       <ConfirmModal
         open={confirmDeleteStandingId !== null}

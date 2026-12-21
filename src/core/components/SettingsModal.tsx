@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Rocket, Settings, X } from 'lucide-react';
+import { Rocket, Settings } from 'lucide-react';
 import { FACTION_THEMES } from '@shared/constants/eve';
 import type { DateFormatOption } from '@shared/types/ipc';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { checkLatestVersion } from '../utils/versionCheck';
 import { sanitizeDownloadUrl } from '@shared/utils/urlValidation';
 import { APP_VERSION } from './HelpModal';
+import { ModalShell } from './ModalShell';
 import { getEveLogsRoot, setGlobalEveLogsFolder, subscribeEveLogsRoot } from '@/core/utils/eveLogs';
 
 const DATE_FORMAT_OPTIONS: Array<{ value: DateFormatOption; label: string }> = [
@@ -26,10 +27,12 @@ const FONT_SIZE_OPTIONS = [
 
 export function SettingsModal({
   onClose,
-  onOpenQuickSetup
+  onOpenQuickSetup,
+  onOpenSdeWizard
 }: {
   onClose: () => void;
   onOpenQuickSetup: () => void;
+  onOpenSdeWizard?: () => void;
 }) {
   const { settings, theme, setTheme, updateSettings } = useTheme();
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -74,21 +77,13 @@ export function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="photon-panel w-full max-w-xl shadow-2xl">
-        <div className="photon-header flex items-center justify-between px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Settings className="h-4 w-4 text-eve-accent" />
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              Application Settings
-            </span>
-          </div>
-          <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="space-y-4 p-4">
+    <ModalShell
+      onClose={onClose}
+      title="Application Settings"
+      icon={<Settings className="h-4 w-4 text-eve-accent" />}
+      maxWidthClass="max-w-xl"
+      bodyClassName="space-y-4 p-4"
+    >
           {/* Window & Behavior Options */}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="flex cursor-pointer items-center justify-between border border-eve-border bg-eve-bg px-3 py-2 text-xs text-eve-text">
@@ -96,7 +91,11 @@ export function SettingsModal({
               <input
                 type="checkbox"
                 checked={closeToTray}
-                onChange={(e) => setCloseToTray(e.target.checked)}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setCloseToTray(next);
+                  void updateSettings({ closeToTray: next });
+                }}
                 className="accent-[var(--eve-accent)]"
               />
             </label>
@@ -211,6 +210,7 @@ export function SettingsModal({
                 localStorage.setItem('eveLens:reverseMapZoom', String(next));
                 window.dispatchEvent(new Event('nel:reverse-map-zoom'));
               }}
+              className="accent-[var(--eve-accent)]"
             />
           </label>
 
@@ -321,7 +321,8 @@ export function SettingsModal({
                 type="button"
                 onClick={() => {
                   onClose();
-                  onOpenQuickSetup();
+                  if (onOpenSdeWizard) onOpenSdeWizard();
+                  else onOpenQuickSetup();
                 }}
                 className="inline-flex items-center gap-1.5 border border-eve-border-strong bg-eve-elevated px-3 py-1.5 text-xs text-eve-text hover:border-eve-accent"
               >
@@ -333,11 +334,9 @@ export function SettingsModal({
               onClick={() => void handleSave()}
               className="border border-eve-accent/60 bg-eve-accent-muted px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25"
             >
-              Save Settings
+              Save &amp; Close
             </button>
           </div>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

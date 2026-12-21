@@ -707,51 +707,37 @@ function CompactLocalDScan({
         )}
       </div>
 
-      {zkillTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
-          <div className="photon-panel w-full max-w-xs space-y-2.5 p-3 shadow-2xl">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-eve-text">
-              Open zKillboard
-            </div>
-            <p className="text-[11px] text-eve-text">
-              This will open zKill in your default browser for{' '}
-              <strong className="text-eve-accent">{zkillTarget.name}</strong>. Okay?
-            </p>
-            <label className="flex items-center gap-1.5 text-[11px] text-eve-muted">
-              <input
-                type="checkbox"
-                checked={zkillDontShow}
-                onChange={(e) => setZkillDontShow(e.target.checked)}
-              />
-              Don&apos;t show again
-            </label>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setZkillTarget(null)}
-                className="border border-eve-border bg-eve-panel px-2.5 py-1 text-[11px] text-eve-muted"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (zkillDontShow) localStorage.setItem('nel:zkillConfirmSkip', '1');
-                  if (zkillTarget.characterId) {
-                    void window.eveLens.app.openExternal(
-                      `https://zkillboard.com/character/${zkillTarget.characterId}/`
-                    );
-                  }
-                  setZkillTarget(null);
-                }}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] font-semibold text-eve-accent"
-              >
-                Okay
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={zkillTarget !== null}
+        title="Open zKillboard"
+        message={
+          zkillTarget
+            ? `This will open zKill in your default browser for ${zkillTarget.name}. Okay?`
+            : ''
+        }
+        confirmLabel="Okay"
+        variant="accent"
+        onCancel={() => setZkillTarget(null)}
+        onConfirm={() => {
+          if (zkillDontShow) localStorage.setItem('nel:zkillConfirmSkip', '1');
+          if (zkillTarget?.characterId) {
+            void window.eveLens.app.openExternal(
+              `https://zkillboard.com/character/${zkillTarget.characterId}/`
+            );
+          }
+          setZkillTarget(null);
+        }}
+      >
+        <label className="flex items-center gap-1.5 text-[11px] text-eve-muted">
+          <input
+            type="checkbox"
+            checked={zkillDontShow}
+            onChange={(e) => setZkillDontShow(e.target.checked)}
+            className="accent-[var(--eve-accent)]"
+          />
+          Don&apos;t show again
+        </label>
+      </ConfirmModal>
     </div>
   );
 }

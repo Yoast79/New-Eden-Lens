@@ -263,6 +263,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
   const [groups, setGroups] = useState<KillTrackerGroupDto[]>([]);
   const [allRegions, setAllRegions] = useState<Array<{ regionId: number; regionName: string }>>([]);
   const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<number | null>(null);
+  const [confirmClearKillsOpen, setConfirmClearKillsOpen] = useState(false);
 
   // Setup Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -623,7 +624,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
               {visibleKills.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => clearAllKillboardKills()}
+                  onClick={() => setConfirmClearKillsOpen(true)}
                   className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] font-semibold normal-case text-eve-muted hover:border-eve-danger/60 hover:text-eve-danger"
                 >
                   Clear
@@ -1473,6 +1474,19 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
           }
           setConfirmDeleteGroupId(null);
         }}
+      />
+
+      <ConfirmModal
+        open={confirmClearKillsOpen}
+        title="Clear Killboard Feed"
+        message={`Dismiss all ${visibleKills.length} visible killmail(s) from the Killboard feed?`}
+        confirmLabel="Clear Feed"
+        variant="danger"
+        onConfirm={() => {
+          clearAllKillboardKills();
+          setConfirmClearKillsOpen(false);
+        }}
+        onCancel={() => setConfirmClearKillsOpen(false)}
       />
     </div>
   );

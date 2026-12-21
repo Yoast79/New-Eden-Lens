@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Megaphone } from 'lucide-react';
+import { ModalShell } from './ModalShell';
 import { SafeRichText } from './SafeRichText';
 
 interface MotdPayload {
@@ -35,17 +36,15 @@ export function MotdModal() {
   if (!motd) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
-          <Megaphone className="h-4 w-4" />
-          <span>{motd.title || 'Message of the Day'}</span>
-        </div>
-        <SafeRichText
-          html={motd.message}
-          className="whitespace-pre-wrap text-xs leading-relaxed text-eve-text [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-4"
-        />
-        <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
+    <ModalShell
+      onClose={() => setMotd(null)}
+      title={motd.title || 'Message of the Day'}
+      icon={<Megaphone className="h-4 w-4" />}
+      titleClassName="text-eve-accent"
+      maxWidthClass="max-w-md"
+      bodyClassName="p-4"
+      footer={
+        <>
           <button
             type="button"
             onClick={() => {
@@ -63,8 +62,13 @@ export function MotdModal() {
           >
             Okay
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      <SafeRichText
+        html={motd.message}
+        className="whitespace-pre-wrap text-xs leading-relaxed text-eve-text [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-4"
+      />
+    </ModalShell>
   );
 }
