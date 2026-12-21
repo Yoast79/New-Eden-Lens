@@ -81,7 +81,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
       if (small > 0) parts.push(`${small} Small`);
       summary = `D-Scan (${total} ships): ${parts.join(', ')}`;
     }
-    navigator.clipboard.writeText(summary);
+    void window.eveLens.clipboard.writeText(summary);
     setCopiedSummary(true);
     setTimeout(() => setCopiedSummary(false), 1500);
   };
@@ -347,7 +347,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
               type="button"
               disabled={loading || !rawText.trim()}
               onClick={() => void analyzeInput(rawText)}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
             >
               {loading ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5" />}
               Analyze

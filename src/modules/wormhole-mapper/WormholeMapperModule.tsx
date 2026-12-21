@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LocateFixed, RefreshCw, Trash2 } from 'lucide-react';
+import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import {
   clearWhChain,
@@ -237,7 +237,7 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
             }}
             className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
           >
-            <LocateFixed className="h-3 w-3" />
+            <RotateCcw className="h-3 w-3" />
             Reset View
           </button>
           <button

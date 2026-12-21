@@ -405,28 +405,30 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                 ))}
               </select>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (activeTab === 'wallet') setWalletRefreshNonce((n) => n + 1);
-                else if (activeTab === 'orders') void loadOrders(true);
-                else if (activeTab === 'contracts') void loadContracts(true);
-                else if (activeTab === 'journal') void loadJournal();
-              }}
-              disabled={ordersLoading || contractsLoading || journalLoading}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${ordersLoading || contractsLoading || journalLoading ? 'animate-spin' : ''}`}
-              />
-              {activeTab === 'wallet'
-                ? 'Sync Wallet'
-                : activeTab === 'orders'
-                  ? 'Sync Orders'
-                  : activeTab === 'contracts'
-                    ? 'Sync Contracts'
-                    : 'Sync Market'}
-            </button>
+            {activeTab !== 'corpWallet' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab === 'wallet') setWalletRefreshNonce((n) => n + 1);
+                  else if (activeTab === 'orders') void loadOrders(true);
+                  else if (activeTab === 'contracts') void loadContracts(true);
+                  else if (activeTab === 'journal') void loadJournal();
+                }}
+                disabled={ordersLoading || contractsLoading || journalLoading}
+                className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${ordersLoading || contractsLoading || journalLoading ? 'animate-spin' : ''}`}
+                />
+                {activeTab === 'wallet'
+                  ? 'Sync Wallet'
+                  : activeTab === 'orders'
+                    ? 'Sync Orders'
+                    : activeTab === 'contracts'
+                      ? 'Sync Contracts'
+                      : 'Sync Journal'}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1117,7 +1119,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
           <div className="flex-1 overflow-auto divide-y divide-eve-border/50">
             {trackedItems.length === 0 ? (
               <div className="flex h-full items-center justify-center p-4 text-center text-xs text-eve-muted">
-                Select an item and click &quot;Track Item&quot; to bookmark it here for quick reference.
+                Select an item and click &quot;Track Investment&quot; to bookmark it here for quick reference.
               </div>
             ) : (
               trackedItems.map((item) => (
@@ -1178,15 +1180,6 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                 className="w-56 border border-eve-border bg-eve-bg px-2 py-1 text-xs outline-none focus:border-eve-accent"
               />
             </div>
-            <button
-              type="button"
-              disabled={journalLoading}
-              onClick={() => void loadJournal()}
-              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3 w-3 ${journalLoading ? 'animate-spin' : ''}`} />
-              Sync Journal
-            </button>
           </div>
           <div className="flex-1 overflow-auto">
             <table className="w-full border-collapse text-left text-xs">

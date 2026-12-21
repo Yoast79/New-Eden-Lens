@@ -1286,7 +1286,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             }}
             className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-eve-muted hover:text-eve-text"
           >
-            <Plus className="h-3 w-3" />
+            <Trash2 className="h-3 w-3" />
             Strip
           </button>
           <button

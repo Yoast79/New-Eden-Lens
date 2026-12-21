@@ -667,7 +667,7 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
                 type="button"
                 onClick={() => {
                   const cynoSystems = routeHops.slice(1).map((h) => h.solarSystemName).join('\n');
-                  void navigator.clipboard.writeText(cynoSystems);
+                  void window.eveLens.clipboard.writeText(cynoSystems);
                   setCopiedType('list');
                 }}
                 className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs font-medium text-eve-text hover:border-eve-accent"
@@ -689,7 +689,7 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
                         `${i + 1}. <url=showinfo:5//${h.solarSystemId}>${h.solarSystemName}</url> [${h.security.toFixed(1)}] - ${h.distanceLy.toFixed(2)} LY`
                     )
                   ];
-                  void navigator.clipboard.writeText(lines.join('\n'));
+                  void window.eveLens.clipboard.writeText(lines.join('\n'));
                   setCopiedType('chat');
                 }}
                 className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"

@@ -30,7 +30,7 @@ export function HaulingCalculatorTab() {
   };
 
   const handleCopySuggested = () => {
-    navigator.clipboard.writeText(String(suggestedRewardIsk));
+    void window.eveLens.clipboard.writeText(String(suggestedRewardIsk));
     setCopiedReward(true);
     setTimeout(() => setCopiedReward(false), 1500);
   };

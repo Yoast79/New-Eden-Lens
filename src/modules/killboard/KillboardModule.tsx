@@ -604,7 +604,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25"
+            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
           >
             <Plus className="h-3.5 w-3.5" />
             Add New
@@ -768,13 +768,6 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
         <div className="photon-panel flex min-h-0 flex-col lg:col-span-4">
           <div className="photon-header flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wider">
             <span>Tracker Groups ({groups.length})</span>
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="text-[11px] text-eve-accent hover:underline"
-            >
-              + Add New
-            </button>
           </div>
           <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs">
             {groups.length === 0 ? (

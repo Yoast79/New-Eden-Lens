@@ -475,7 +475,7 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {activeTab !== 'all' && characters.length > 0 && (
+          {activeTab !== 'all' && activeTab !== 'overview' && characters.length > 0 && (
             <select
               value={selectedCharId ?? ''}
               onChange={(e) => setSelectedCharId(Number(e.target.value))}
@@ -488,15 +488,17 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
               ))}
             </select>
           )}
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void loadAnalytics()}
-            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Sync ESI
-          </button>
+          {activeTab !== 'overview' && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void loadAnalytics()}
+              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Sync ESI
+            </button>
+          )}
         </div>
       </div>
 

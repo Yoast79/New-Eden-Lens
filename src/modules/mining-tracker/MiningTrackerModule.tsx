@@ -501,7 +501,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
         return `- ${m.name} (${m.role}, ${m.weight}x): ${formatIsk(share)}`;
       })
     ];
-    void navigator.clipboard.writeText(lines.join('\n'));
+    void window.eveLens.clipboard.writeText(lines.join('\n'));
     setCopiedSplit(true);
     setTimeout(() => setCopiedSplit(false), 1800);
   };
@@ -657,7 +657,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
               </div>
             ) : filteredEntries.length === 0 ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-                No mining ledger entries found for this period. Click Sync Ledger to fetch from ESI.
+                No mining ledger entries found for this period. Click Sync Mining to fetch from ESI.
               </div>
             ) : (
               <table className="w-full border-collapse text-left text-xs">
