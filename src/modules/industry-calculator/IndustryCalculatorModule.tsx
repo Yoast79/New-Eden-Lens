@@ -670,7 +670,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
       .filter((m) => m.quantity > 0 && m.acquireMode === 'buy')
       .map((m) => `${m.typeName} ${m.quantity}`)
       .join('\n');
-    void navigator.clipboard.writeText(text);
+    void window.eveLens.clipboard.writeText(text);
     setCopiedMultibuy(true);
     setTimeout(() => setCopiedMultibuy(false), 1800);
   };

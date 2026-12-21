@@ -405,7 +405,7 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
           <div className="flex-1 overflow-auto">
             {myStructures.length === 0 ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-                No corporation structures found for the active character. Ensure your character has corp structure permissions and click Sync ESI Structures.
+                No corporation structures found for the active character. Ensure your character has corp structure permissions and click Sync Structures.
               </div>
             ) : (
               <table className="w-full border-collapse text-left text-xs">

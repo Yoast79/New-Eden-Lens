@@ -270,7 +270,7 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
           <button
             type="button"
             onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+            className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text hover:border-eve-accent hover:text-eve-accent"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Event

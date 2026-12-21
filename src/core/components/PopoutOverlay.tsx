@@ -579,7 +579,7 @@ function CompactLocalDScan({
       if (small > 0) parts.push(`${small} Small`);
       summary = `D-Scan (${total} ships): ${parts.join(', ')}`;
     }
-    navigator.clipboard.writeText(summary);
+    void window.eveLens.clipboard.writeText(summary);
     setCopiedSummary(true);
     setTimeout(() => setCopiedSummary(false), 1500);
   };
@@ -1429,7 +1429,7 @@ function CompactFarming() {
 
   const handlePasteLootClick = async () => {
     try {
-      const clip = await navigator.clipboard.readText();
+      const clip = await window.eveLens.clipboard.readText();
       if (clip && clip.trim()) {
         dispatchPasteLoot(clip);
         return;

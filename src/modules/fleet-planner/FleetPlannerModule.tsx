@@ -242,7 +242,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
     const text = `${activeFleet.name}: ${activeFleet.members
       .map((m) => `${m.quantity}x ${m.shipName} (${m.roleLabel})`)
       .join(', ')}`;
-    navigator.clipboard.writeText(text);
+    void window.eveLens.clipboard.writeText(text);
     setCopiedKind('ships');
     setTimeout(() => setCopiedKind(null), 1500);
   };
@@ -252,7 +252,7 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
     const text = activeFleet.members
       .map((m) => `<url=showinfo:${m.shipTypeId}>${m.shipName}</url> x${m.quantity} (${m.roleLabel})`)
       .join(' | ');
-    navigator.clipboard.writeText(text);
+    void window.eveLens.clipboard.writeText(text);
     setCopiedKind('links');
     setTimeout(() => setCopiedKind(null), 1500);
   };

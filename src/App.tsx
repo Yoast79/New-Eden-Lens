@@ -517,11 +517,35 @@ function LensWorkspace() {
   );
 }
 
+function hasBuiltInClearButton(input: HTMLInputElement, rect: DOMRect): boolean {
+  if (input.hasAttribute('data-no-global-clear')) return true;
+  const parent = input.parentElement;
+  if (!parent) return false;
+  const buttons = parent.querySelectorAll('button');
+  for (const btn of buttons) {
+    if (window.getComputedStyle(btn).position !== 'absolute') continue;
+    const bRect = btn.getBoundingClientRect();
+    if (
+      bRect.width > 0 &&
+      bRect.height > 0 &&
+      bRect.left >= rect.right - 40 &&
+      bRect.right <= rect.right + 4 &&
+      bRect.bottom >= rect.top - 4 &&
+      bRect.top <= rect.bottom + 4
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function GlobalInputClearOverlay() {
   const [targetRect, setTargetRect] = useState<{ top: number; left: number; height: number } | null>(null);
   const [activeInput, setActiveInput] = useState<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    let timerId: number | null = null;
+
     const update = () => {
       const el = document.activeElement;
       if (
@@ -532,7 +556,7 @@ function GlobalInputClearOverlay() {
         el.value.length > 0
       ) {
         const rect = el.getBoundingClientRect();
-        if (rect.width > 40 && rect.height > 12) {
+        if (rect.width > 40 && rect.height > 12 && !hasBuiltInClearButton(el, rect)) {
           setActiveInput(el);
           setTargetRect({ top: rect.top, left: rect.right - 20, height: rect.height });
           return;
@@ -542,15 +566,38 @@ function GlobalInputClearOverlay() {
       setTargetRect(null);
     };
 
-    document.addEventListener('focusin', update, true);
-    document.addEventListener('focusout', update, true);
-    document.addEventListener('input', update, true);
+    const scheduleUpdate = () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+      const el = document.activeElement;
+      const eligible =
+        el instanceof HTMLInputElement &&
+        (el.type === 'text' || el.type === 'search' || el.type === '') &&
+        !el.readOnly &&
+        !el.disabled &&
+        el.value.length > 0;
+      if (!eligible) {
+        update();
+        return;
+      }
+      timerId = window.setTimeout(() => {
+        timerId = null;
+        update();
+      }, 0);
+    };
+
+    document.addEventListener('focusin', scheduleUpdate, true);
+    document.addEventListener('focusout', scheduleUpdate, true);
+    document.addEventListener('input', scheduleUpdate, true);
     window.addEventListener('scroll', update, true);
     window.addEventListener('resize', update);
     return () => {
-      document.removeEventListener('focusin', update, true);
-      document.removeEventListener('focusout', update, true);
-      document.removeEventListener('input', update, true);
+      if (timerId !== null) window.clearTimeout(timerId);
+      document.removeEventListener('focusin', scheduleUpdate, true);
+      document.removeEventListener('focusout', scheduleUpdate, true);
+      document.removeEventListener('input', scheduleUpdate, true);
       window.removeEventListener('scroll', update, true);
       window.removeEventListener('resize', update);
     };

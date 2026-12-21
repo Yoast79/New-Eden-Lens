@@ -508,7 +508,7 @@ export function HitDetectorTab() {
 
       {selectedChars.length === 0 ? (
         <div className="photon-panel flex flex-1 items-center justify-center p-8 text-xs text-eve-muted">
-          Select one or more characters above to monitor them in the Hit Detector grid (also shown on the Overlay).
+          Select one or more characters above to monitor them in the Multibox Monitor (also shown on the Overlay).
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">

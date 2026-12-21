@@ -664,7 +664,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
               setWriteCharId(activeCharacterId ?? characters[0]?.characterId ?? 0);
               setAddOpen(true);
             }}
-            className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+            className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text hover:border-eve-accent hover:text-eve-accent"
           >
             <Plus className="h-3.5 w-3.5" />
             Set Standing
@@ -680,11 +680,17 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
           )}
           <button
             type="button"
-            disabled={loading}
-            onClick={() => void loadStandings(true)}
+            disabled={loading || npcLoading}
+            onClick={() => {
+              if (scopeTab === 'npc') {
+                void loadNpcStandings();
+              } else {
+                void loadStandings(true);
+              }
+            }}
             className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading || npcLoading ? 'animate-spin' : ''}`} />
             Sync Standings
           </button>
         </div>

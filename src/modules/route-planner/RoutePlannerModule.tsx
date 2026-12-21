@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Ban,
+  ClipboardPaste,
   Clock,
   Compass,
   Copy,
@@ -787,7 +788,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               type="button"
               disabled={loading || (!originQuery.trim() && !originSystem) || (!destQuery.trim() && !destSystem)}
               onClick={() => void handleCalculateFromOriginDest()}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-4 py-1 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-4 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
             >
               <Navigation className="h-3.5 w-3.5" />
               {loading ? 'Calculating...' : 'Calculate Route'}
@@ -810,10 +811,10 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 if (!pasteInput.trim()) setPasteInput(txt);
                 void parseAndLoadPastedSystems(txt);
               }}
-              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-0.5 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+              className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-0.5 text-[11px] font-medium text-eve-text hover:border-eve-accent hover:text-eve-accent"
             >
-              <Navigation className="h-3 w-3" />
-              Calculate Route
+              <ClipboardPaste className="h-3 w-3" />
+              Load Pasted Route
             </button>
           </div>
 

@@ -399,7 +399,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
         <div className="flex-1 overflow-auto">
           {filtered.length === 0 ? (
             <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-              Click Sync ESI Assets to load your characters&apos; hangars and items.
+              Click Sync Assets to load your characters&apos; hangars and items.
             </div>
           ) : (
             <table className="w-full border-collapse text-left text-xs">
