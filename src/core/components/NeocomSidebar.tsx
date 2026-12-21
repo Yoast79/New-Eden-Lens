@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { checkLatestVersion } from '../utils/versionCheck';
 import {
   ChevronRight,
   Heart,
   HelpCircle,
   Layers,
+  Menu,
   PictureInPicture2,
   Settings,
   Users
@@ -24,8 +24,6 @@ import {
   mailItemKey,
   playMailNotificationSound
 } from '@/modules/mail/mailNotificationSettings';
-import { EveIcon } from './EveIcon';
-import { NewEdenLensLogo } from './NewEdenLensLogo';
 
 export interface NeocomUtilityItemMeta {
   id: string;
@@ -120,15 +118,10 @@ export function NeocomSidebar({
       window.clearInterval(mTimer);
     };
   }, []);
-  const { activeCharacter, characters } = useAccounts();
+  const { characters } = useAccounts();
   const { settings, updateSettings } = useTheme();
   const [unreadMailCount, setUnreadMailCount] = useState(0);
   const [unreadCommCount, setUnreadCommCount] = useState(0);
-  const [hasAppUpdate, setHasAppUpdate] = useState(false);
-
-  useEffect(() => {
-    void checkLatestVersion().then((res) => setHasAppUpdate(res.hasUpdate));
-  }, []);
   const [notifSettings, setNotifSettings] = useState(() => loadMailNotificationSettings());
   const seenMailIdsRef = useRef<Set<string> | null>(null);
   const seenCommIdsRef = useRef<Set<string> | null>(null);
@@ -305,13 +298,9 @@ export function NeocomSidebar({
         }`}
       >
         <div className="flex items-center gap-2.5 overflow-hidden">
-          <div className="flex h-[28px] w-[28px] shrink-0 items-center justify-center">
-            <img
-              src={new URL('../../../resources/Logo Transparent.png', import.meta.url).href}
-              alt="New Eden Lens"
-              className="h-6 w-6 object-contain"
-            />
-          </div>
+          {!expanded && (
+            <Menu className="h-4 w-4 shrink-0 text-eve-accent" />
+          )}
           {expanded && (
             <span className="truncate text-xs font-bold uppercase tracking-[0.16em] text-eve-text">
               MODULES

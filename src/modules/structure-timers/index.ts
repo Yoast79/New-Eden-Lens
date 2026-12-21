@@ -11,7 +11,7 @@ export const structureTimersModule: ModuleDefinition = {
   requiredEsiScopes: ['esi-corporations.read_structures.v1', 'esi-ui.write_waypoint.v1'],
   acceptedClipboardFormats: [],
   defaultEnabled: true,
-  defaultOrder: 11,
+  defaultOrder: 10,
   component: StructureTimersModule
 };
 

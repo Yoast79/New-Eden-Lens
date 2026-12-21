@@ -17,7 +17,7 @@ export const tacticalMapModule: ModuleDefinition = {
   ],
   acceptedClipboardFormats: ['route'],
   defaultEnabled: true,
-  defaultOrder: 2,
+  defaultOrder: 1,
   component: NavigationHubModule
 };
 

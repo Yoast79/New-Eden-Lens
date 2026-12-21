@@ -18,6 +18,6 @@ export const intelHubModule: ModuleDefinition = {
   ],
   acceptedClipboardFormats: ['local', 'dscan'],
   defaultEnabled: true,
-  defaultOrder: 3,
+  defaultOrder: 2,
   component: IntelHubModule
 };

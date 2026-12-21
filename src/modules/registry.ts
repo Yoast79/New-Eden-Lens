@@ -17,20 +17,20 @@ import { calendarModule } from './calendar';
 
 export const MODULE_REGISTRY: readonly ModuleDefinition[] = Object.freeze([
   tacticalMapModule,          // 1. Navigation & Maps
-  intelHubModule,             // 2. Intel (Local & D-scan, Live Chatlog Intel, Killboard, Standings)
+  intelHubModule,             // 2. Intel
   skillPlannerModule,         // 3. Skills & Training
-  marketTrackerModule,
-  farmingTrackerModule,        // 7. Finance
-  pilotAnalyticsModule,       // 8. Statistics
-  mailModule,                 // 9. Eve Mail
-  calendarModule,             // 10. Calendar
-  assetsBrowserModule,        // 11. Asset Browser
-  structureTimersModule,      // 12. Structures
-  shipFitterModule,           // 13. Ship Fitter
-  fleetPlannerModule,         // 14. Fleet Composer
-  industryCalculatorModule,   // 15. Industry Calculator
-  miningTrackerModule,        // 16. Mining Tracker
-  planetaryInteractionModule  // 17. Planetary Interaction
+  marketTrackerModule,        // 4. Finance
+  farmingTrackerModule,       // 5. Farming Tracker
+  pilotAnalyticsModule,       // 6. Statistics
+  mailModule,                 // 7. EVE Mail
+  calendarModule,             // 8. Calendar
+  assetsBrowserModule,        // 9. Assets Browser
+  structureTimersModule,      // 10. Structures
+  shipFitterModule,           // 11. Ship Fitter
+  fleetPlannerModule,         // 12. Fleet Composer
+  industryCalculatorModule,   // 13. Industry
+  miningTrackerModule,        // 14. Mining
+  planetaryInteractionModule  // 15. Planetary Interaction
 ]);
 
 export function getModuleById(id: string): ModuleDefinition | undefined {

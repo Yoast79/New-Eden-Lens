@@ -11,7 +11,7 @@ export const assetsBrowserModule: ModuleDefinition = {
   requiredEsiScopes: ['esi-assets.read_assets.v1'],
   acceptedClipboardFormats: [],
   defaultEnabled: true,
-  defaultOrder: 13,
+  defaultOrder: 9,
   component: AssetsBrowserModule
 };
 
