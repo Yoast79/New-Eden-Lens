@@ -461,16 +461,16 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                             <div className="flex items-center gap-1.5 font-medium text-eve-text">
                               <span>{a.typeName}</span>
                               {a.isBlueprintCopy ? (
-                                <span className="border border-eve-warning/60 bg-eve-warning/10 px-1 py-0.2 text-[9px] font-semibold uppercase text-eve-warning">
+                                <span className="border border-eve-warning/60 bg-eve-warning/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-warning">
                                   BPC
                                 </span>
                               ) : a.isBlueprint ? (
-                                <span className="border border-eve-accent/60 bg-eve-accent-muted px-1 py-0.2 text-[9px] font-semibold uppercase text-eve-accent">
+                                <span className="border border-eve-accent/60 bg-eve-accent-muted px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-accent">
                                   BPO
                                 </span>
                               ) : null}
                               {childCount > 0 && (
-                                <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.2 text-[10px] text-eve-accent">
+                                <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.5 text-[10px] text-eve-accent">
                                   {childCount} inside
                                 </span>
                               )}
@@ -488,21 +488,21 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                             const locCat = getAssetLocationCategory(a);
                             if (locCat === 'player_structure') {
                               return (
-                                <span className="border border-eve-warning/50 bg-eve-warning/10 px-1 py-0.2 text-[9px] font-semibold uppercase text-eve-warning">
+                                <span className="border border-eve-warning/50 bg-eve-warning/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-warning">
                                   PLAYER
                                 </span>
                               );
                             }
                             if (locCat === 'npc_station') {
                               return (
-                                <span className="border border-eve-success/40 bg-eve-success/10 px-1 py-0.2 text-[9px] font-semibold uppercase text-eve-success">
+                                <span className="border border-eve-success/40 bg-eve-success/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-success">
                                   NPC
                                 </span>
                               );
                             }
                             if (locCat === 'asset_safety') {
                               return (
-                                <span className="border border-eve-danger/50 bg-eve-danger/10 px-1 py-0.2 text-[9px] font-semibold uppercase text-eve-danger">
+                                <span className="border border-eve-danger/50 bg-eve-danger/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-danger">
                                   SAFETY
                                 </span>
                               );

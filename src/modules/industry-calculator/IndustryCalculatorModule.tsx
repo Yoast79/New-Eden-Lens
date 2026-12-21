@@ -1458,7 +1458,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                       <td className="px-3 py-2 text-eve-muted">
                         <div className="flex items-center gap-1.5">
                           {b.isCorp && (
-                            <span className="border border-eve-accent/50 bg-eve-accent-muted px-1 py-0.2 text-[9px] font-semibold uppercase text-eve-accent">
+                            <span className="border border-eve-accent/50 bg-eve-accent-muted px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-accent">
                               CORP
                             </span>
                           )}
@@ -1645,7 +1645,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                       <td className="px-3 py-2 text-eve-muted">
                         <div className="flex items-center gap-1.5">
                           {j.isCorp && (
-                            <span className="border border-eve-accent/50 bg-eve-accent-muted px-1 py-0.2 text-[9px] font-semibold uppercase text-eve-accent">
+                            <span className="border border-eve-accent/50 bg-eve-accent-muted px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-accent">
                               CORP
                             </span>
                           )}
