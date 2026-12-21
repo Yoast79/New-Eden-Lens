@@ -1,17 +1,168 @@
+import type { CharacterRecord } from '@shared/types/esi';
 import type { AssetItemDto, AssetLocationCategory } from '@shared/types/modules-data';
 import { classifyAssetLocation } from '@shared/utils/assetTags';
 import type { LocalDatabase } from '../db/connection';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
 import type { EsiClient } from './esi-client';
 
-export class AssetsService {
-  private corpAssetsCache = new Map<number, AssetItemDto[]>();
+interface EsiCorpAsset {
+  item_id: number;
+  type_id: number;
+  location_id: number;
+  location_type: string;
+  location_flag: string;
+  quantity: number;
+  is_singleton: boolean;
+  is_blueprint_copy?: boolean;
+}
 
+const SKIP_CORP_WRAPPER_TYPES = new Set([26, 27, 30]); // Station Services, Office, Alliance
+const SKIP_CORP_TYPE_NAMES = new Set(['Office', 'Station Services', 'Alliance', 'System', 'Corporation']);
+
+function isShipSlotFlagName(flag: string): boolean {
+  return (
+    flag.startsWith('HiSlot') ||
+    flag.startsWith('MedSlot') ||
+    flag.startsWith('LoSlot') ||
+    flag.startsWith('RigSlot') ||
+    flag.startsWith('SubSystemSlot') ||
+    flag === 'DroneBay' ||
+    flag === 'Cargo' ||
+    flag === 'FleetHangar'
+  );
+}
+
+export class AssetsService {
   constructor(
     private readonly db: LocalDatabase,
     private readonly characterRepo: CharacterRepository,
     private readonly esiClient: EsiClient
   ) {}
+
+  async syncCorpAssets(corporationId: number | null = null): Promise<AssetItemDto[]> {
+    const now = Date.now();
+    await this.ensureGlobalPricesSynced(now);
+    await this.syncCorpAssetsForIds(corporationId !== null ? [corporationId] : null, now);
+    return this.listAssets(null, true);
+  }
+
+  private async findCorpAssetCandidates(candidates: CharacterRecord[]): Promise<CharacterRecord[]> {
+    const scoped = candidates.filter((c) => c.scopes.includes('esi-assets.read_corporation_assets.v1'));
+    const fallback: CharacterRecord[] = [];
+
+    for (const c of scoped) {
+      if (c.scopes.includes('esi-characters.read_corporation_roles.v1')) {
+        const res = await this.esiClient
+          .request<{ roles?: string[] }>(`/characters/${c.characterId}/roles/`, {
+            characterId: c.characterId
+          })
+          .catch(() => null);
+        if (Array.isArray(res?.roles)) {
+          if (res.roles.includes('Director')) {
+            return [c];
+          }
+          continue;
+        }
+      }
+      fallback.push(c);
+    }
+
+    return fallback;
+  }
+
+  private async syncCorpAssetsForIds(targetCorpIds: number[] | null, now: number): Promise<void> {
+    const allChars = this.characterRepo.listCharacters();
+    const byCorp = new Map<number, CharacterRecord[]>();
+    for (const ch of allChars) {
+      if (!ch.corporationId || ch.corporationId < 98_000_000) continue;
+      if (targetCorpIds !== null && !targetCorpIds.includes(ch.corporationId)) continue;
+      const list = byCorp.get(ch.corporationId) ?? [];
+      list.push(ch);
+      byCorp.set(ch.corporationId, list);
+    }
+
+    for (const [corpId, corpChars] of byCorp.entries()) {
+      const candidates = await this.findCorpAssetCandidates(corpChars);
+      let corpAssets: EsiCorpAsset[] | null = null;
+      let syncChar: CharacterRecord | null = null;
+
+      for (const ch of candidates) {
+        const res = await this.esiClient
+          .requestAllPages<EsiCorpAsset>(`/corporations/${corpId}/assets/`, {
+            characterId: ch.characterId
+          })
+          .catch(() => null);
+        if (res !== null) {
+          corpAssets = res;
+          syncChar = ch;
+          break;
+        }
+      }
+
+      if (corpAssets === null || !syncChar) {
+        continue;
+      }
+
+      const corpInfo = await this.esiClient
+        .request<{ name?: string; ticker?: string }>(`/corporations/${corpId}/`)
+        .catch(() => null);
+      const corpLabel = corpInfo?.ticker ? `Corp [${corpInfo.ticker}]` : `Corp #${corpId}`;
+
+      const corpByItemId = new Map(corpAssets.map((a) => [a.item_id, a]));
+      const corpStationIds = new Set<number>();
+      const corpStructureTargets: Array<{ structureId: number; cid: number }> = [];
+      const seenCorpStructs = new Set<number>();
+      for (const a of corpAssets) {
+        let rootId = a.location_id;
+        for (let hop = 0; hop < 5; hop++) {
+          const parent = corpByItemId.get(rootId);
+          if (!parent) break;
+          rootId = parent.location_id;
+        }
+        if (rootId >= 60_000_000 && rootId < 64_000_000) {
+          corpStationIds.add(rootId);
+        } else if (rootId >= 1_000_000_000_000 && !seenCorpStructs.has(rootId)) {
+          seenCorpStructs.add(rootId);
+          corpStructureTargets.push({ structureId: rootId, cid: syncChar.characterId });
+        }
+      }
+      await this.resolveStationAndStructureNames(
+        Array.from(corpStationIds),
+        corpStructureTargets,
+        now
+      );
+
+      this.db.transaction((raw) => {
+        raw.run('DELETE FROM corporation_assets WHERE corporation_id = ?', [corpId]);
+        const stmt = raw.prepare(
+          `INSERT INTO corporation_assets (
+             corporation_id, character_id, corp_label, item_id, type_id, location_id,
+             location_type, location_flag, quantity, is_singleton, is_blueprint_copy, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        );
+        try {
+          for (const a of corpAssets) {
+            stmt.run([
+              corpId,
+              syncChar.characterId,
+              corpLabel,
+              a.item_id,
+              a.type_id,
+              a.location_id,
+              a.location_type,
+              a.location_flag,
+              a.quantity,
+              a.is_singleton ? 1 : 0,
+              a.is_blueprint_copy ? 1 : 0,
+              now
+            ]);
+          }
+        } finally {
+          stmt.free();
+        }
+      });
+    }
+  }
 
   async syncAssets(characterId: number | null, includeCorp = false): Promise<AssetItemDto[]> {
     const targets =
@@ -169,150 +320,17 @@ export class AssetsService {
     await this.resolveStationAndStructureNames(Array.from(allStationIds), structureTargets, now);
 
     if (includeCorp) {
-      const allChars = this.characterRepo.listCharacters();
-      const targetChars =
-        characterId !== null
-          ? allChars.filter((c) => c.characterId === characterId)
-          : allChars;
-      const seenCorps = new Set<number>();
-
-      for (const ch of targetChars) {
-        if (!ch.corporationId || ch.corporationId < 98_000_000 || seenCorps.has(ch.corporationId)) continue;
-        if (!ch.scopes.includes('esi-assets.read_corporation_assets.v1')) continue;
-        seenCorps.add(ch.corporationId);
-
-        const corpAssets = await this.esiClient
-          .requestAllPages<{
-            item_id: number;
-            type_id: number;
-            location_id: number;
-            location_type: string;
-            location_flag: string;
-            quantity: number;
-            is_singleton: boolean;
-            is_blueprint_copy?: boolean;
-          }>(`/corporations/${ch.corporationId}/assets/`, { characterId: ch.characterId })
-          .catch(() => null);
-
-        if (!corpAssets || corpAssets.length === 0) {
-          this.corpAssetsCache.delete(ch.corporationId);
-          continue;
+      let targetCorpIds: number[] | null = null;
+      if (characterId !== null) {
+        const ch = this.characterRepo.listCharacters().find((c) => c.characterId === characterId);
+        if (ch?.corporationId && ch.corporationId >= 98_000_000) {
+          targetCorpIds = [ch.corporationId];
+        } else {
+          targetCorpIds = [];
         }
-
-        const corpInfo = await this.esiClient
-          .request<{ name?: string; ticker?: string }>(`/corporations/${ch.corporationId}/`)
-          .catch(() => null);
-        const corpLabel = corpInfo?.ticker ? `Corp [${corpInfo.ticker}]` : `Corp #${ch.corporationId}`;
-
-        const corpByItemId = new Map(corpAssets.map((a) => [a.item_id, a]));
-        const corpStationIds = new Set<number>();
-        const corpStructureTargets: Array<{ structureId: number; cid: number }> = [];
-        const seenCorpStructs = new Set<number>();
-        for (const a of corpAssets) {
-          let rootId = a.location_id;
-          const ancestorFlags: string[] = [];
-          for (let hop = 0; hop < 5; hop++) {
-            const parent = corpByItemId.get(rootId);
-            if (!parent) break;
-            ancestorFlags.push(parent.location_flag);
-            rootId = parent.location_id;
-          }
-          if (rootId >= 60_000_000 && rootId < 64_000_000) {
-            corpStationIds.add(rootId);
-          } else if (rootId >= 1_000_000_000_000 && !seenCorpStructs.has(rootId)) {
-            seenCorpStructs.add(rootId);
-            corpStructureTargets.push({ structureId: rootId, cid: ch.characterId });
-          }
-        }
-        await this.resolveStationAndStructureNames(
-          Array.from(corpStationIds),
-          corpStructureTargets,
-          now
-        );
-
-        const SKIP_CORP_WRAPPER_TYPES = new Set([26, 27, 30]); // Station Services, Office, Alliance
-        const SKIP_CORP_TYPE_NAMES = new Set(['Office', 'Station Services', 'Alliance', 'System', 'Corporation']);
-        const corpDtos: AssetItemDto[] = corpAssets
-          .filter((a) => !SKIP_CORP_WRAPPER_TYPES.has(a.type_id))
-          .map((a) => {
-          const typeRow = this.db.get<{ type_name: string; group_name: string | null; category_id: number | null }>(
-            `SELECT t.type_name, g.group_name, g.category_id
-             FROM sde_inv_types t
-             LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
-             WHERE t.type_id = ?`,
-            [a.type_id]
-          );
-          if (typeRow?.type_name && SKIP_CORP_TYPE_NAMES.has(typeRow.type_name)) {
-            return null;
-          }
-          const priceRow = this.db.get<{ unit_price: number }>(
-            `SELECT COALESCE(
-               (SELECT MIN(m.price) FROM market_orders_cache m
-                WHERE m.region_id IN (10000002, 19000001) AND m.type_id = ? AND m.is_buy_order = 0),
-               NULLIF((SELECT average_price FROM market_global_prices WHERE type_id = ?), 0),
-               0
-             ) AS unit_price`,
-            [a.type_id, a.type_id]
-          );
-          let rootId = a.location_id;
-          const ancestorFlags: string[] = [];
-          for (let hop = 0; hop < 5; hop++) {
-            const parent = corpByItemId.get(rootId);
-            if (!parent) break;
-            ancestorFlags.push(parent.location_flag);
-            rootId = parent.location_id;
-          }
-          const locCache = this.db.get<{ name: string }>(
-            'SELECT name FROM location_names_cache WHERE location_id = ?',
-            [rootId]
-          );
-          const sysRow = this.db.get<{ solar_system_name: string }>(
-            'SELECT solar_system_name FROM sde_solar_systems WHERE solar_system_id = ?',
-            [rootId]
-          );
-          const locName =
-            locCache?.name ??
-            sysRow?.solar_system_name ??
-            (rootId === 3007
-              ? 'Alliance Office'
-              : rootId >= 1_000_000_000_000
-                ? `Structure #${rootId}`
-                : rootId >= 60_000_000 && rootId < 64_000_000
-                  ? `Station #${rootId}`
-                  : `Location #${rootId}`);
-          const isBlueprint = typeRow?.category_id === 9;
-          const isShip = typeRow?.category_id === 6;
-          const isBlueprintCopy = Boolean(a.is_blueprint_copy);
-          const unitPrice = isBlueprintCopy ? 0 : (priceRow?.unit_price ?? 0);
-          return {
-            itemId: a.item_id,
-            characterId: ch.characterId,
-            characterName: corpLabel,
-            typeId: a.type_id,
-            typeName: typeRow?.type_name ?? `Type #${a.type_id}`,
-            groupName: typeRow?.group_name ?? 'Corp Asset',
-            locationId: a.location_id,
-            locationName: locName,
-            locationFlag: a.location_flag,
-            parentItemId: corpByItemId.has(a.location_id) ? a.location_id : null,
-            destinationId: rootId >= 30_000_000 && !corpByItemId.has(rootId) ? rootId : null,
-            quantity: a.quantity,
-            unitPrice,
-            totalValue: unitPrice * a.quantity,
-            isCorp: true,
-            isBlueprint,
-            isBlueprintCopy,
-            locationCategory: classifyAssetLocation({
-              rootId,
-              locationFlag: a.location_flag,
-              ancestorFlags
-            }),
-            isShip
-          } as AssetItemDto;
-        })
-          .filter((x): x is AssetItemDto => x !== null);
-
-        this.corpAssetsCache.set(ch.corporationId, corpDtos);
+      }
+      if (targetCorpIds === null || targetCorpIds.length > 0) {
+        await this.syncCorpAssetsForIds(targetCorpIds, now);
       }
     }
 
@@ -411,6 +429,7 @@ export class AssetsService {
       type_id: number;
       type_name: string | null;
       group_name: string | null;
+      category_id: number | null;
       location_id: number;
       location_flag: string;
       quantity: number;
@@ -475,28 +494,20 @@ export class AssetsService {
       }
 
       const rootId = current.location_id;
-      const isShipSlotFlag =
-        current.location_flag.startsWith('HiSlot') ||
-        current.location_flag.startsWith('MedSlot') ||
-        current.location_flag.startsWith('LoSlot') ||
-        current.location_flag.startsWith('RigSlot') ||
-        current.location_flag.startsWith('SubSystemSlot') ||
-        current.location_flag === 'DroneBay' ||
-        current.location_flag === 'Cargo' ||
-        current.location_flag === 'FleetHangar';
+      const isShipSlotFlag = isShipSlotFlagName(current.location_flag);
       const rootName =
         current.loc_name ??
         current.sys_name ??
         (rootId >= 60_000_000 && rootId < 64_000_000
           ? `Station #${rootId}`
-          : rootId >= 1_000_000_000_000
-            ? isShipSlotFlag
-              ? `Ship #${rootId}`
-              : `Upwell Structure #${rootId}`
-            : `Location #${rootId}`);
+          : isShipSlotFlag
+            ? `Ship #${rootId}`
+            : rootId >= 1_000_000_000_000
+              ? `Upwell Structure #${rootId}`
+              : `Location #${rootId}`);
 
       const destinationId =
-        rootId >= 30_000_000 && !byItemId.has(rootId) ? rootId : null;
+        !isShipSlotFlag && rootId >= 30_000_000 && !byItemId.has(rootId) ? rootId : null;
       const locationCategory = classifyAssetLocation({
         rootId,
         locationFlag: row.location_flag,
@@ -565,18 +576,140 @@ export class AssetsService {
 
     if (!includeCorp) return personal;
 
-    const allChars = this.characterRepo.listCharacters();
-    const targetChars =
-      characterId !== null
-        ? allChars.filter((c) => c.characterId === characterId)
-        : allChars;
-    const seenCorps = new Set<number>();
+    let corpFilterSql = '';
+    let corpFilterParams: number[] | undefined;
+    if (characterId !== null) {
+      const ch = this.characterRepo.listCharacters().find((c) => c.characterId === characterId);
+      if (!ch?.corporationId || ch.corporationId < 98_000_000) {
+        return personal;
+      }
+      corpFilterSql = 'WHERE ca.corporation_id = ?';
+      corpFilterParams = [ch.corporationId];
+    }
+
+    const corpRows = this.db.all<{
+      corporation_id: number;
+      character_id: number;
+      corp_label: string;
+      item_id: number;
+      type_id: number;
+      type_name: string | null;
+      group_name: string | null;
+      category_id: number | null;
+      location_id: number;
+      location_flag: string;
+      quantity: number;
+      is_blueprint_copy: number;
+      unit_price: number | null;
+      sys_name: string | null;
+      loc_name: string | null;
+    }>(
+      `SELECT ca.corporation_id, ca.character_id, ca.corp_label, ca.item_id, ca.type_id,
+              t.type_name, g.group_name, g.category_id, ca.location_id, ca.location_flag, ca.quantity,
+              COALESCE(ca.is_blueprint_copy, 0) AS is_blueprint_copy,
+              COALESCE(
+                (SELECT MIN(m.price) FROM market_orders_cache m
+                 WHERE m.region_id IN (10000002, 19000001) AND m.type_id = ca.type_id AND m.is_buy_order = 0),
+                NULLIF(gp.average_price, 0),
+                NULLIF(gp.adjusted_price, 0),
+                0
+              ) AS unit_price,
+              s.solar_system_name AS sys_name,
+              ln.name AS loc_name
+       FROM corporation_assets ca
+       LEFT JOIN sde_inv_types t ON t.type_id = ca.type_id
+       LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
+       LEFT JOIN sde_solar_systems s ON s.solar_system_id = ca.location_id
+       LEFT JOIN location_names_cache ln ON ln.location_id = ca.location_id
+       LEFT JOIN market_global_prices gp ON gp.type_id = ca.type_id
+       ${corpFilterSql}
+       ORDER BY (CASE WHEN COALESCE(ca.is_blueprint_copy, 0) = 1 THEN 0 ELSE unit_price * ca.quantity END) DESC, t.type_name ASC`,
+      corpFilterParams
+    );
+
+    const corpByCorpAndItem = new Map<number, Map<number, (typeof corpRows)[number]>>();
+    for (const r of corpRows) {
+      let itemMap = corpByCorpAndItem.get(r.corporation_id);
+      if (!itemMap) {
+        itemMap = new Map();
+        corpByCorpAndItem.set(r.corporation_id, itemMap);
+      }
+      itemMap.set(r.item_id, r);
+    }
+
+    const isSkippedCorpWrapper = (row: (typeof corpRows)[number]): boolean =>
+      SKIP_CORP_WRAPPER_TYPES.has(row.type_id) ||
+      Boolean(row.type_name && SKIP_CORP_TYPE_NAMES.has(row.type_name));
+
     const corpItems: AssetItemDto[] = [];
-    for (const ch of targetChars) {
-      if (!ch.corporationId || seenCorps.has(ch.corporationId)) continue;
-      seenCorps.add(ch.corporationId);
-      const cached = this.corpAssetsCache.get(ch.corporationId);
-      if (cached) corpItems.push(...cached);
+    for (const r of corpRows) {
+      if (isSkippedCorpWrapper(r)) continue;
+      const itemMap = corpByCorpAndItem.get(r.corporation_id)!;
+
+      let current = r;
+      const visited = new Set<number>([r.item_id]);
+      const ancestorFlags: string[] = [];
+      for (let hop = 0; hop < 5; hop++) {
+        const parent = itemMap.get(current.location_id);
+        if (!parent || visited.has(parent.item_id)) break;
+        visited.add(parent.item_id);
+        ancestorFlags.push(parent.location_flag);
+        current = parent;
+      }
+
+      const rootId = current.location_id;
+      const isShipSlotFlag = isShipSlotFlagName(current.location_flag);
+      const locName =
+        current.loc_name ??
+        current.sys_name ??
+        (rootId === 3007
+          ? 'Alliance Office'
+          : rootId >= 60_000_000 && rootId < 64_000_000
+            ? `Station #${rootId}`
+            : isShipSlotFlag
+              ? `Ship #${rootId}`
+              : rootId >= 1_000_000_000_000
+                ? `Structure #${rootId}`
+                : `Location #${rootId}`);
+
+      const directParent = itemMap.get(r.location_id);
+      const parentItemId =
+        directParent && !isSkippedCorpWrapper(directParent) ? r.location_id : null;
+      const destinationId =
+        !isShipSlotFlag && rootId >= 30_000_000 && !itemMap.has(rootId) ? rootId : null;
+
+      const isBlueprint = r.category_id === 9;
+      const isShip = r.category_id === 6;
+      const isBlueprintCopy = r.is_blueprint_copy === 1;
+      const unitPrice = isBlueprintCopy ? 0 : (r.unit_price ?? 0);
+      const locationCategory = classifyAssetLocation({
+        rootId,
+        locationFlag: r.location_flag,
+        ancestorFlags,
+        isShipSlotFlag
+      });
+
+      corpItems.push({
+        itemId: r.item_id,
+        characterId: r.character_id,
+        characterName: r.corp_label,
+        typeId: r.type_id,
+        typeName: r.type_name ?? `Type #${r.type_id}`,
+        groupName: r.group_name ?? 'Corp Asset',
+        locationId: r.location_id,
+        locationName: locName,
+        locationFlag: r.location_flag,
+        parentItemId,
+        destinationId,
+        quantity: r.quantity,
+        unitPrice,
+        totalValue: unitPrice * r.quantity,
+        isCorp: true,
+        isBlueprint,
+        isBlueprintCopy,
+        locationCategory,
+        isShip
+      });
     }
 
     return [...personal, ...corpItems];

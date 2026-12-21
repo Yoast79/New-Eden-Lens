@@ -82,10 +82,9 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
       }
       setLoading(true);
       try {
-        const synced = await window.eveLens.assets.sync(
-          nextParams.corpOnly ? null : nextParams.characterId,
-          true
-        );
+        const synced = nextParams.corpOnly
+          ? await window.eveLens.assets.syncCorp(nextParams.corporationId)
+          : await window.eveLens.assets.sync(nextParams.characterId, true);
         setAssets(synced);
       } finally {
         setLoading(false);
@@ -96,10 +95,9 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const handleSync = async () => {
     setLoading(true);
     try {
-      const list = await window.eveLens.assets.sync(
-        scopeParams.corpOnly ? null : scopeParams.characterId,
-        scopeParams.includeCorp
-      );
+      const list = scopeParams.corpOnly
+        ? await window.eveLens.assets.syncCorp(scopeParams.corporationId)
+        : await window.eveLens.assets.sync(scopeParams.characterId, scopeParams.includeCorp);
       setAssets(list);
     } finally {
       setLoading(false);
