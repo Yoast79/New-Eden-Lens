@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Monitor, Pin, Play, ShieldAlert, Square, Volume2 } from 'lucide-react';
+import { Monitor, Pin, Play, ShieldAlert, Square, Volume2, X } from 'lucide-react';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { EveIcon } from '@/core/components/EveIcon';
 import { getGamelogsDir } from '@/core/utils/eveLogs';
 import { useAccounts } from '@/core/contexts/AccountContext';
@@ -263,6 +264,11 @@ export function HitDetectorTab() {
   const [pendingBox, setPendingBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [areaName, setAreaName] = useState('');
   const [areaDesc, setAreaDesc] = useState('');
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'char'; charId: number; name: string }
+    | { kind: 'area'; charId: number; areaId: string; name: string }
+    | null
+  >(null);
   const [savedAreasByChar, setSavedAreasByChar] = useState<Record<number, SavedPreviewArea[]>>(() => {
     try {
       const raw = localStorage.getItem(SAVED_AREAS_KEY);
@@ -502,7 +508,7 @@ export function HitDetectorTab() {
 
       {selectedChars.length === 0 ? (
         <div className="photon-panel flex flex-1 items-center justify-center p-8 text-xs text-eve-muted">
-          Select one or more characters above to monitor them in the Hit Detector grid (also shown on the Overlay).
+          Select one or more characters above to monitor them in the Multibox Monitor (also shown on the Overlay).
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -635,11 +641,14 @@ export function HitDetectorTab() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSelectedIds((prev) => prev.filter((id) => id !== c.characterId))}
+                    onClick={() =>
+                      setConfirmAction({ kind: 'char', charId: c.characterId, name: c.characterName })
+                    }
                     title="Remove from grid"
-                    className="text-xs text-eve-muted hover:text-eve-danger"
+                    aria-label="Remove from grid"
+                    className="text-eve-muted hover:text-eve-danger"
                   >
-                    ×
+                    <X className="h-3 w-3" />
                   </button>
                 </div>
                 <div
@@ -931,15 +940,18 @@ export function HitDetectorTab() {
                       <button
                         type="button"
                         onClick={() =>
-                          saveAreasForChar(
-                            cropPicker.charId,
-                            (savedAreasByChar[cropPicker.charId] ?? []).filter((item) => item.id !== a.id)
-                          )
+                          setConfirmAction({
+                            kind: 'area',
+                            charId: cropPicker.charId,
+                            areaId: a.id,
+                            name: a.name
+                          })
                         }
-                        className="text-[10px] text-eve-muted hover:text-eve-danger"
+                        className="text-eve-muted hover:text-eve-danger"
                         title="Delete saved area"
+                        aria-label="Delete saved area"
                       >
-                        ✕
+                        <X className="h-3 w-3" />
                       </button>
                     </div>
                   ))}
@@ -949,6 +961,35 @@ export function HitDetectorTab() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={confirmAction !== null}
+        title={confirmAction?.kind === 'char' ? 'Remove Pilot From Grid' : 'Delete Saved Area'}
+        message={
+          confirmAction?.kind === 'char'
+            ? `Remove ${confirmAction.name} from the Hit Detector grid?`
+            : confirmAction
+              ? `Delete saved crop area "${confirmAction.name}"?`
+              : ''
+        }
+        confirmLabel={confirmAction?.kind === 'char' ? 'Remove' : 'Delete'}
+        variant="danger"
+        onConfirm={() => {
+          if (!confirmAction) return;
+          if (confirmAction.kind === 'char') {
+            setSelectedIds((prev) => prev.filter((id) => id !== confirmAction.charId));
+          } else {
+            saveAreasForChar(
+              confirmAction.charId,
+              (savedAreasByChar[confirmAction.charId] ?? []).filter(
+                (item) => item.id !== confirmAction.areaId
+              )
+            );
+          }
+          setConfirmAction(null);
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 }

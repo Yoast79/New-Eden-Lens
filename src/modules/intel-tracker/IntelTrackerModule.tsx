@@ -21,6 +21,7 @@ import type {
 } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { ALERT_SOUND_OPTIONS, playAlertSound, shouldPlayDeduplicatedAlert } from '@/core/utils/alertSounds';
 
 function createDefaultSetup(index = 1): IntelTrackerSetupDto {
@@ -69,6 +70,19 @@ const COMMON_TRIGGER_WORDS = [
 
 export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) {
+      setSelectedCharId(activeCharacterId);
+    } else if (
+      selectedCharId !== null &&
+      characters.length > 0 &&
+      !characters.some((c) => c.characterId === selectedCharId)
+    ) {
+      setSelectedCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
   const [logDir, setLogDir] = useState('');
   const [setups, setSetups] = useState<IntelTrackerSetupDto[]>([createDefaultSetup(1)]);
   const [modalDraft, setModalDraft] = useState<IntelTrackerSetupDto | null>(null);
@@ -147,10 +161,10 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
     };
   }, [volumePct]);
 
-  // Poll live location for activeCharacterId + any character referenced by active setups
+  // Poll live location for effectiveCharId + any character referenced by active setups
   useEffect(() => {
     const charIds = new Set<number>();
-    if (activeCharacterId !== null) charIds.add(activeCharacterId);
+    if (effectiveCharId !== null) charIds.add(effectiveCharId);
     for (const s of setups) {
       if (s.enabled && s.rangeSource === 'character' && s.rangeCharacterId) {
         charIds.add(s.rangeCharacterId);
@@ -168,7 +182,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
           );
           if (cancelled || !loc?.solar_system_id) continue;
           await window.eveLens.intelTracker.setCharacterSystemId(charId, loc.solar_system_id);
-          if (charId === activeCharacterId) {
+          if (charId === effectiveCharId) {
             await window.eveLens.intelTracker.setActiveSystemId(loc.solar_system_id);
             const sysInfo = await window.eveLens.esi
               .request<{ name: string }>(`/universe/systems/${loc.solar_system_id}`)
@@ -186,7 +200,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeCharacterId, setups]);
+  }, [effectiveCharId, setups]);
 
   const handleSelectFolder = async () => {
     const chosen = await window.eveLens.intelTracker.selectLogDir();
@@ -338,6 +352,12 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setSelectedCharId}
+            label="Pilot"
+          />
           <div className="flex items-center gap-1.5">
             <Volume2 className="h-3.5 w-3.5 text-eve-accent" />
             <input
@@ -741,6 +761,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                       }
                       className="border border-eve-border bg-eve-bg px-2 py-0.5 text-xs text-eve-text outline-none focus:border-eve-accent"
                     >
+                      <option value="live">Active Pilot Location (Live)</option>
                       <option value="system">Specific Solar System</option>
                       <option value="character">Character Location</option>
                     </select>

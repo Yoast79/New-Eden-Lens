@@ -6,16 +6,58 @@ import {
   Pencil,
   RotateCcw,
   ShieldAlert,
-  ShieldCheck,
-  X
+  ShieldCheck
 } from 'lucide-react';
-import { useAccounts } from '@/core/contexts/AccountContext';
 import { useModules } from '@/core/contexts/ModuleContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
+import { ModalShell } from './ModalShell';
+
+export const MODULE_COLORS_STORAGE_KEY = 'eveLens:moduleColors';
+export const MODULE_COLORS_UPDATED_EVENT = 'eveLens:moduleColorsUpdated';
+
+export type ModuleColorEntry = { iconColor?: string; textColor?: string };
+export type ModuleColorMap = Record<string, ModuleColorEntry>;
+
+const PRESET_COLORS = [
+  '#ff3b30', '#ff9500', '#ffeb3b', '#aeea00', '#00e676', '#2eff9a',
+  '#2ef2ff', '#38bdf8', '#3b49df', '#9d4edd', '#f72585', '#ff4d8d'
+] as const;
+
+export function loadModuleColors(): ModuleColorMap {
+  try {
+    const raw = localStorage.getItem(MODULE_COLORS_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as ModuleColorMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function applyModuleColorUpdate(
+  base: ModuleColorMap,
+  moduleId: string,
+  field: 'iconColor' | 'textColor',
+  val: string
+): ModuleColorMap {
+  const nextEntry: ModuleColorEntry = {
+    ...base[moduleId],
+    [field]: val || undefined
+  };
+  const next: ModuleColorMap = { ...base };
+  if (!nextEntry.iconColor && !nextEntry.textColor) {
+    delete next[moduleId];
+  } else {
+    next[moduleId] = nextEntry;
+  }
+  return next;
+}
+
+export function clearModuleColors(): void {
+  localStorage.removeItem(MODULE_COLORS_STORAGE_KEY);
+  window.dispatchEvent(new Event(MODULE_COLORS_UPDATED_EVENT));
+}
 
 export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
   const { modules, toggleModule, reorderModules, resetModuleOrder } = useModules();
-  const { activeCharacter } = useAccounts();
   const { settings, updateSettings } = useTheme();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
@@ -68,111 +110,47 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
     field: 'iconColor' | 'textColor';
   } | null>(null);
 
-  const PRESET_COLORS = [
-    '#ff3b30', '#ff9500', '#ffeb3b', '#aeea00', '#00e676', '#2eff9a',
-    '#2ef2ff', '#38bdf8', '#3b49df', '#9d4edd', '#f72585', '#ff4d8d'
-  ];
-
-  const [moduleColors, setModuleColors] = useState<Record<string, { iconColor?: string; textColor?: string }>>(() => {
-    try {
-      const raw = localStorage.getItem('eveLens:moduleColors');
-      return raw ? (JSON.parse(raw) as Record<string, { iconColor?: string; textColor?: string }>) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [moduleColors, setModuleColors] = useState<ModuleColorMap>(() => loadModuleColors());
 
   const updateModuleColor = (moduleId: string, field: 'iconColor' | 'textColor', val: string) => {
-    let base: Record<string, { iconColor?: string; textColor?: string }> = {};
-    try {
-      const raw = localStorage.getItem('eveLens:moduleColors');
-      if (raw) base = JSON.parse(raw) as Record<string, { iconColor?: string; textColor?: string }>;
-    } catch {
-      base = {};
-    }
-    const next = { ...base, [moduleId]: { ...base[moduleId], [field]: val || undefined } };
-    if (!next[moduleId].iconColor && !next[moduleId].textColor) delete next[moduleId];
-    localStorage.setItem('eveLens:moduleColors', JSON.stringify(next));
+    const next = applyModuleColorUpdate(loadModuleColors(), moduleId, field, val);
+    localStorage.setItem(MODULE_COLORS_STORAGE_KEY, JSON.stringify(next));
     setModuleColors(next);
-    window.dispatchEvent(new Event('eveLens:moduleColorsUpdated'));
+    window.dispatchEvent(new Event(MODULE_COLORS_UPDATED_EVENT));
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="photon-panel flex max-h-[85vh] w-full max-w-2xl flex-col shadow-2xl">
-        <div className="photon-header flex items-center justify-between px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-eve-accent" />
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              Sidebar Settings ({modules.length})
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                void resetModuleOrder();
-                void updateSettings({
-                  moduleCustomNames: {}
-                });
-                setEditingId(null);
-              }}
-              className="inline-flex items-center gap-1 text-[11px] text-eve-muted hover:text-eve-accent"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Reset to Default
-            </button>
-            <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 space-y-1.5 overflow-y-auto p-4">
+    <ModalShell
+      onClose={onClose}
+      title={`Sidebar Settings (${modules.length})`}
+      icon={<Layers className="h-4 w-4 text-eve-accent" />}
+      maxWidthClass="max-w-2xl"
+      panelClassName="max-h-[85vh]"
+      bodyClassName="space-y-1.5 p-4"
+      headerRight={
+        <button
+          type="button"
+          onClick={() => {
+            void resetModuleOrder();
+            void updateSettings({
+              moduleCustomNames: {}
+            });
+            clearModuleColors();
+            setModuleColors({});
+            setColorPopover(null);
+            setEditingId(null);
+          }}
+          className="inline-flex items-center gap-1 text-[11px] text-eve-muted hover:text-eve-accent"
+        >
+          <RotateCcw className="h-3 w-3" />
+          Reset to Default
+        </button>
+      }
+    >
           {displayedModules.map(({ definition, config }) => {
               const Icon = definition.icon;
-              const missingScopes =
-                activeCharacter && definition.requiredEsiScopes.length > 0
-                  ? definition.requiredEsiScopes.filter(
-                    (s) => !activeCharacter.scopes.includes(s)
-                  )
-                  : [];
 
-              const [colorPopover, setColorPopover] = useState<{
-    moduleId: string;
-    field: 'iconColor' | 'textColor';
-  } | null>(null);
-
-  const PRESET_COLORS = [
-    '#ff3b30', '#ff9500', '#ffeb3b', '#aeea00', '#00e676', '#2eff9a',
-    '#2ef2ff', '#38bdf8', '#3b49df', '#9d4edd', '#f72585', '#ff4d8d'
-  ];
-
-  const [moduleColors, setModuleColors] = useState<Record<string, { iconColor?: string; textColor?: string }>>(() => {
-    try {
-      const raw = localStorage.getItem('eveLens:moduleColors');
-      return raw ? (JSON.parse(raw) as Record<string, { iconColor?: string; textColor?: string }>) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  const updateModuleColor = (moduleId: string, field: 'iconColor' | 'textColor', val: string) => {
-    let base: Record<string, { iconColor?: string; textColor?: string }> = {};
-    try {
-      const raw = localStorage.getItem('eveLens:moduleColors');
-      if (raw) base = JSON.parse(raw) as Record<string, { iconColor?: string; textColor?: string }>;
-    } catch {
-      base = {};
-    }
-    const next = { ...base, [moduleId]: { ...base[moduleId], [field]: val || undefined } };
-    if (!next[moduleId].iconColor && !next[moduleId].textColor) delete next[moduleId];
-    localStorage.setItem('eveLens:moduleColors', JSON.stringify(next));
-    setModuleColors(next);
-    window.dispatchEvent(new Event('eveLens:moduleColorsUpdated'));
-  };
-
-  return (
+              return (
                 <div
                   key={definition.id}
                   draggable={editingId !== definition.id}
@@ -352,8 +330,6 @@ export function ModuleManagerModal({ onClose }: { onClose: () => void }) {
                 </div>
               );
             })}
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

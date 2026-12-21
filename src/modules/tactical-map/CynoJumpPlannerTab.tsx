@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Crosshair, Fuel, LocateFixed, Map as MapIcon, RefreshCw } from 'lucide-react';
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
+import { PilotSelector } from '@/core/components/PilotSelector';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { getSecurityColorClass } from '@/core/utils/format';
 
@@ -58,18 +60,12 @@ const JUMP_SHIPS: JumpShipSpec[] = [
 
 export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
   const { navigateToMapSystem, setCynoRangeOverlay, cynoRangeOverlay } = useNavigationState();
-  const [characters, setCharacters] = useState<Array<{ characterId: number; characterName: string }>>([]);
+  const { characters } = useAccounts();
   const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
 
   useEffect(() => {
-    window.eveLens.auth
-      .listCharacters()
-      .then((list) => {
-        setCharacters(list);
-        setSelectedCharId((prev) => prev ?? activeCharacterId ?? list[0]?.characterId ?? null);
-      })
-      .catch(() => {});
-  }, [activeCharacterId]);
+    setSelectedCharId((prev) => prev ?? activeCharacterId ?? characters[0]?.characterId ?? null);
+  }, [activeCharacterId, characters]);
 
   const [shipName, setShipName] = useState<string>('Redeemer');
   const [jdcLevel, setJdcLevel] = useState<number>(5);
@@ -151,7 +147,7 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
 
   const handleSyncSkills = async () => {
     if (!selectedCharId) {
-      setStatusMsg('Select an active pilot in the top bar to sync skills.');
+      setStatusMsg('Select a pilot above to sync skills.');
       return;
     }
     try {
@@ -177,7 +173,7 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
 
   const handleUsePilotLocation = async () => {
     if (!selectedCharId) {
-      setStatusMsg('Select an active pilot in the top bar.');
+      setStatusMsg('Select a pilot above.');
       return;
     }
     try {
@@ -220,22 +216,13 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
             Cyno Jump Planner
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={selectedCharId === null ? '' : String(selectedCharId)}
-              onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
-              className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text outline-none focus:border-eve-accent"
-              title="Character for Skills Sync and Current Location"
-            >
-              {characters.length === 0 ? (
-                <option value="">No Characters</option>
-              ) : (
-                characters.map((c) => (
-                  <option key={c.characterId} value={String(c.characterId)}>
-                    {c.characterName}
-                  </option>
-                ))
-              )}
-            </select>
+            <PilotSelector
+              characters={characters}
+              value={selectedCharId}
+              onChange={setSelectedCharId}
+              label="Pilot"
+              emptyText="No Characters"
+            />
             <button
               type="button"
               onClick={() => void handleUsePilotLocation()}
@@ -667,7 +654,7 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
                 type="button"
                 onClick={() => {
                   const cynoSystems = routeHops.slice(1).map((h) => h.solarSystemName).join('\n');
-                  void navigator.clipboard.writeText(cynoSystems);
+                  void window.eveLens.clipboard.writeText(cynoSystems);
                   setCopiedType('list');
                 }}
                 className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs font-medium text-eve-text hover:border-eve-accent"
@@ -689,7 +676,7 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
                         `${i + 1}. <url=showinfo:5//${h.solarSystemId}>${h.solarSystemName}</url> [${h.security.toFixed(1)}] - ${h.distanceLy.toFixed(2)} LY`
                     )
                   ];
-                  void navigator.clipboard.writeText(lines.join('\n'));
+                  void window.eveLens.clipboard.writeText(lines.join('\n'));
                   setCopiedType('chat');
                 }}
                 className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"

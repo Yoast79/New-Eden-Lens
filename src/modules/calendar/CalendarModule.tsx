@@ -18,6 +18,9 @@ import type {
   CalendarSummaryDto
 } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { PilotSelector } from '@/core/components/PilotSelector';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { ModalShell } from '@/core/components/ModalShell';
 import {
   isWeeklyFreeSpClaimedThisWeek,
   loadCalendarNotificationSettings,
@@ -95,6 +98,7 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
   );
   const [newNotes, setNewNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pendingDeleteEvent, setPendingDeleteEvent] = useState<CalendarEventDto | null>(null);
 
   // Notification settings modal state
   const [notifModalOpen, setNotifModalOpen] = useState(false);
@@ -255,23 +259,18 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            value={charScope === null ? 'all' : String(charScope)}
-            onChange={(e) => setCharScope(e.target.value === 'all' ? null : Number(e.target.value))}
-            className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-          >
-            <option value="all">All Registered Characters</option>
-            {characters.map((c) => (
-              <option key={c.characterId} value={c.characterId}>
-                {c.characterName}
-              </option>
-            ))}
-          </select>
+          <PilotSelector
+            characters={characters}
+            value={charScope}
+            onChange={setCharScope}
+            label="Pilot"
+            allLabel="All Characters"
+          />
 
           <button
             type="button"
             onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+            className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text hover:border-eve-accent hover:text-eve-accent"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Event
@@ -427,7 +426,7 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
                     ev={ev}
                     onDelete={
                       ev.source === 'app' && ev.appEventId
-                        ? () => void handleDeleteAppEvent(ev.appEventId!)
+                        ? () => setPendingDeleteEvent(ev)
                         : undefined
                     }
                   />
@@ -450,7 +449,7 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
                     ev={ev}
                     onDelete={
                       ev.source === 'app' && ev.appEventId
-                        ? () => void handleDeleteAppEvent(ev.appEventId!)
+                        ? () => setPendingDeleteEvent(ev)
                         : undefined
                     }
                   />
@@ -655,22 +654,13 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
       )}
 
       {/* Add In-App Event Modal */}
-      {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
-                Add Calendar Event
-              </span>
-              <button
-                type="button"
-                onClick={() => setAddOpen(false)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      <ModalShell
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title="Add Calendar Event"
+        maxWidthClass="max-w-md"
+        bodyClassName="p-4"
+      >
             <form onSubmit={(e) => void handleAddEvent(e)} className="space-y-2.5 text-xs">
               <label className="block space-y-1">
                 <span className="text-[10px] uppercase text-eve-muted">Title *</span>
@@ -731,9 +721,11 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
                     }
                     className="w-full border border-eve-border bg-eve-bg px-2 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
                   >
-                    <option value="all">All Pilots</option>
+                    <option value="all" className="bg-eve-bg text-eve-text">
+                      All Characters
+                    </option>
                     {characters.map((c) => (
-                      <option key={c.characterId} value={c.characterId}>
+                      <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
                         {c.characterName}
                       </option>
                     ))}
@@ -780,9 +772,25 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </ModalShell>
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteEvent)}
+        title="Delete Calendar Event"
+        message={
+          pendingDeleteEvent
+            ? `Delete in-app calendar event "${pendingDeleteEvent.title}"?`
+            : ''
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={() => {
+          const target = pendingDeleteEvent;
+          setPendingDeleteEvent(null);
+          if (target?.appEventId) void handleDeleteAppEvent(target.appEventId);
+        }}
+        onCancel={() => setPendingDeleteEvent(null)}
+      />
     </div>
   );
 }

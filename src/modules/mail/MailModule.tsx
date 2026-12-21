@@ -15,8 +15,10 @@ import {
 } from 'lucide-react';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { ModalShell } from '@/core/components/ModalShell';
 import { EveIcon } from '@/core/components/EveIcon';
-import { useLoadingDiagnostics } from '@/core/hooks/useLoadingDiagnostics';
+import { PilotSelector } from '@/core/components/PilotSelector';
+import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import {
   COMM_CATEGORY_LIST,
   MAIL_SOUND_OPTIONS,
@@ -163,12 +165,9 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
   const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
   const [confirmBulkDeleteCommOpen, setConfirmBulkDeleteCommOpen] = useState(false);
   const [confirmEmptyTrashOpen, setConfirmEmptyTrashOpen] = useState(false);
+  const [pendingDeleteMail, setPendingDeleteMail] = useState<MailHeaderDto | null>(null);
+  const [pendingDeleteComm, setPendingDeleteComm] = useState<CommunicationDto | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
-  const mailLoadDiag = useLoadingDiagnostics(
-    loading || bulkDeleting,
-    `${loadProgress}:${loadLabel}`,
-    loadLabel
-  );
   const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [notifSettings, setNotifSettings] = useState<MailNotificationSettings>(() =>
     loadMailNotificationSettings()
@@ -838,30 +837,24 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            value={charScope === null ? 'all' : String(charScope)}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v === 'all') {
+          <PilotSelector
+            characters={characters}
+            value={charScope}
+            onChange={(next) => {
+              if (next === null) {
                 setCharScope(null);
                 if (!allCharsConfirmed) {
                   setShowSingleCharPicker(false);
                   setAllCharsPromptOpen(true);
                 }
               } else {
-                setCharScope(Number(v));
+                setCharScope(next);
                 setAllCharsPromptOpen(false);
               }
             }}
-            className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-          >
-            <option value="all">All Registered Characters</option>
-            {characters.map((c) => (
-              <option key={c.characterId} value={c.characterId}>
-                {c.characterName}
-              </option>
-            ))}
-          </select>
+            label="Pilot"
+            allLabel="All Characters"
+          />
 
           <button
             type="button"
@@ -870,7 +863,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
               setSendMsg(null);
               setComposeOpen(true);
             }}
-            className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+            className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text hover:border-eve-accent hover:text-eve-accent"
           >
             <PenSquare className="h-3 w-3" />
             Compose
@@ -906,43 +899,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
 
       {/* Split Mail List + Reader (or Loading Data Progress Bar) */}
       {loading || bulkDeleting ? (
-        <div className="photon-panel flex flex-1 flex-col items-center justify-center gap-3 p-10">
-          <div className="text-xs font-semibold uppercase tracking-widest text-eve-accent">
-            {loadLabel || 'Loading Data...'}
-          </div>
-          <div className="h-2 w-72 overflow-hidden border border-eve-border bg-eve-bg">
-            <div
-              className={`h-full transition-all duration-200 ${
-                mailLoadDiag.tone === 'warning' ? 'bg-eve-warning' : 'bg-eve-accent'
-              }`}
-              style={{ width: `${loadProgress}%` }}
-            />
-          </div>
-          <div className="num-mono text-[11px] text-eve-muted">{loadProgress}%</div>
-          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
-            <span
-              className={`border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
-                mailLoadDiag.tone === 'warning'
-                  ? 'border-eve-warning/60 bg-eve-warning/10 text-eve-warning'
-                  : 'border-eve-accent/40 bg-eve-accent-muted text-eve-accent'
-              }`}
-            >
-              {mailLoadDiag.badge}
-            </span>
-            <span className="num-mono text-eve-muted">Elapsed: {mailLoadDiag.elapsedLabel}</span>
-            {mailLoadDiag.queueSummary && (
-              <span className="num-mono text-eve-muted">{mailLoadDiag.queueSummary}</span>
-            )}
-          </div>
-          {mailLoadDiag.phase !== 'processing' && mailLoadDiag.phase !== 'idle' && (
-            <div className="max-w-md text-center text-xs text-eve-warning">{mailLoadDiag.detail}</div>
-          )}
-          {mailLoadDiag.lastError && (
-            <div className="max-w-md truncate text-center text-[11px] text-eve-danger" title={mailLoadDiag.lastError}>
-              Last error: {mailLoadDiag.lastError}
-            </div>
-          )}
-        </div>
+        <LoadingOverlay variant="panel" label={loadLabel || 'Loading Data...'} progressPct={loadProgress} showSpinner={false} />
       ) : (
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="photon-panel flex min-h-0 flex-col lg:col-span-5">
@@ -1386,7 +1343,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
                 <div className="flex items-center gap-1.5 text-xs">
                   <button
                     type="button"
-                    onClick={() => handleDeleteSingleComm(selectedComm)}
+                    onClick={() => setPendingDeleteComm(selectedComm)}
                     className="border border-eve-border bg-eve-bg p-1 text-eve-muted hover:border-eve-danger/50 hover:text-eve-danger"
                     title="Delete Communication"
                   >
@@ -1437,7 +1394,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
                         {selectedHeader.recipients.map((r) => (
                           <span
                             key={`${r.recipientType}-${r.recipientId}`}
-                            className="border border-eve-border/70 bg-eve-bg px-1.5 py-0.2 text-eve-text"
+                            className="border border-eve-border/70 bg-eve-bg px-1.5 py-0.5 text-eve-text"
                           >
                             [{r.recipientType.replace('_', ' ')}] {r.name ?? `#${r.recipientId}`}
                           </span>
@@ -1468,7 +1425,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleDelete(selectedHeader)}
+                    onClick={() => setPendingDeleteMail(selectedHeader)}
                     className="border border-eve-border bg-eve-bg p-1 text-eve-muted hover:border-eve-danger/50 hover:text-eve-danger"
                     title="Delete Mail"
                   >
@@ -1496,26 +1453,13 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
       )}
 
       {/* Compose Modal */}
-      {composeOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setComposeOpen(false);
-          }}
-        >
-          <div className="photon-panel w-full max-w-lg border border-eve-border bg-eve-panel shadow-2xl">
-            <div className="photon-header flex items-center justify-between px-4 py-2.5">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
-                Compose EVE Mail
-              </span>
-              <button
-                type="button"
-                onClick={() => setComposeOpen(false)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <ModalShell
+        open={composeOpen}
+        onClose={() => setComposeOpen(false)}
+        title="Compose EVE Mail"
+        maxWidthClass="max-w-lg"
+        bodyClassName="p-0"
+      >
             <form onSubmit={(e) => void handleSend(e)} className="space-y-3 p-4 text-xs">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="space-y-1">
@@ -1598,9 +1542,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </ModalShell>
 
       <ConfirmModal
         open={confirmMarkAllOpen}
@@ -1866,73 +1808,101 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
         </div>
       )}
 
-      {allCharsPromptOpen && charScope === null && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setAllCharsPromptOpen(false);
-          }}
-        >
-          <div className="photon-panel w-full max-w-md space-y-4 p-4 shadow-2xl">
-            <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
-              Load All Characters Mail
-            </div>
-            <p className="text-xs leading-relaxed text-eve-text">
-              You are about to load a large sum of data. Are you sure you want to load all your mail
-              across all characters?
-            </p>
-            {showSingleCharPicker && (
-              <div className="space-y-1">
-                <label className="text-[10px] uppercase tracking-wider text-eve-muted">
-                  Select Character
-                </label>
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (!e.target.value) return;
-                    setCharScope(Number(e.target.value));
-                    setAllCharsPromptOpen(false);
-                  }}
-                  className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
-                >
-                  <option value="">Choose a character...</option>
-                  {characters.map((c) => (
-                    <option key={c.characterId} value={c.characterId}>
-                      {c.characterName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-eve-border pt-3">
-              <button
-                type="button"
-                onClick={() => setAllCharsPromptOpen(false)}
-                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSingleCharPicker(true)}
-                className="border border-eve-border-strong bg-eve-elevated px-3 py-1.5 text-xs font-medium text-eve-text hover:border-eve-accent"
-              >
-                Select a single character
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAllCharsConfirmed(true);
-                  setAllCharsPromptOpen(false);
-                }}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-4 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
-              >
-                Yes
-              </button>
-            </div>
+      <ConfirmModal
+        open={Boolean(pendingDeleteMail)}
+        title="Delete Mail Forever"
+        message={
+          pendingDeleteMail
+            ? `Permanently delete "${pendingDeleteMail.subject || '(No Subject)'}" in EVE Online via ESI? This bypasses Trash and cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete Forever"
+        variant="danger"
+        onConfirm={() => {
+          const target = pendingDeleteMail;
+          setPendingDeleteMail(null);
+          if (target) void handleDelete(target);
+        }}
+        onCancel={() => setPendingDeleteMail(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteComm)}
+        title="Delete Communication"
+        message="Remove this communication from your New Eden Lens view?"
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={() => {
+          const target = pendingDeleteComm;
+          setPendingDeleteComm(null);
+          if (target) handleDeleteSingleComm(target);
+        }}
+        onCancel={() => setPendingDeleteComm(null)}
+      />
+
+      <ModalShell
+        open={allCharsPromptOpen && charScope === null}
+        onClose={() => setAllCharsPromptOpen(false)}
+        title="Load All Characters Mail"
+        maxWidthClass="max-w-md"
+        bodyClassName="space-y-4 p-4"
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setAllCharsPromptOpen(false)}
+              className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSingleCharPicker(true)}
+              className="border border-eve-border-strong bg-eve-elevated px-3 py-1.5 text-xs font-medium text-eve-text hover:border-eve-accent"
+            >
+              Select a single character
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAllCharsConfirmed(true);
+                setAllCharsPromptOpen(false);
+              }}
+              className="border border-eve-accent/60 bg-eve-accent-muted px-4 py-1.5 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
+            >
+              Yes
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <p className="text-xs leading-relaxed text-eve-text">
+          You are about to load a large sum of data. Are you sure you want to load all your mail
+          across all characters?
+        </p>
+        {showSingleCharPicker && (
+          <div className="space-y-1">
+            <label className="text-[10px] uppercase tracking-wider text-eve-muted">
+              Select Character
+            </label>
+            <select
+              value=""
+              onChange={(e) => {
+                if (!e.target.value) return;
+                setCharScope(Number(e.target.value));
+                setAllCharsPromptOpen(false);
+              }}
+              className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
+            >
+              <option value="">Choose a character...</option>
+              {characters.map((c) => (
+                <option key={c.characterId} value={c.characterId}>
+                  {c.characterName}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </ModalShell>
     </div>
   );
 }

@@ -9,7 +9,7 @@ export const miningTrackerModule: ModuleDefinition = {
   category: 'market',
   description: 'Personal & fleet mining ledger, ISK/hr, m³/hr, fleet payout splits, and reprocessing yield comparisons.',
   defaultEnabled: true,
-  defaultOrder: 16,
+  defaultOrder: 14,
   requiredEsiScopes: [
     'esi-industry.read_character_mining.v1',
     'esi-fleets.read_fleet.v1'

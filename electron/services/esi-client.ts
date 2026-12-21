@@ -9,6 +9,7 @@ const MIN_DISPATCH_GAP_MS = 180;
 const EXPIRES_SAFETY_BUFFER_MS = 1_000;
 const MAX_GET_CACHE_ENTRIES = 1_500;
 const MAX_NEGATIVE_CACHE_ENTRIES = 500;
+const FORBIDDEN_NEGATIVE_CACHE_MS = 10 * 60_000;
 const REVALIDATION_STALE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 interface CachedGetEntry {
@@ -357,6 +358,13 @@ export class EsiClient {
               expiresAt: now + 60_000
             });
             this.pruneCaches(now);
+          } else if (cacheKey && res.status === 403 && options.characterId) {
+            const now = Date.now();
+            this.negativeCache.set(cacheKey, {
+              error: this.lastError,
+              expiresAt: now + FORBIDDEN_NEGATIVE_CACHE_MS
+            });
+            this.pruneCaches(now);
           }
           throw new Error(this.lastError);
         } else {
@@ -439,6 +447,13 @@ export class EsiClient {
     let staleEntry: CachedGetEntry | undefined;
     if (retryCount === 0) {
       const now = Date.now();
+      const neg = this.negativeCache.get(allPagesKey);
+      if (neg) {
+        if (neg.expiresAt > now) {
+          throw new Error(neg.error);
+        }
+        this.negativeCache.delete(allPagesKey);
+      }
       const cached = this.getCache.get(allPagesKey);
       if (cached) {
         if (cached.expiresAt > now) {
@@ -524,6 +539,14 @@ export class EsiClient {
           const errBody = await res.text();
           this.lastError = `ESI ${res.status} on ${normalizedPath}: ${errBody.slice(0, 200)}`;
           this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
+          if (res.status === 403 && options.characterId) {
+            const now = Date.now();
+            this.negativeCache.set(allPagesKey, {
+              error: this.lastError,
+              expiresAt: now + FORBIDDEN_NEGATIVE_CACHE_MS
+            });
+            this.pruneCaches(now);
+          }
           throw new Error(this.lastError);
         } else {
           const now = Date.now();

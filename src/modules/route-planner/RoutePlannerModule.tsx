@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Ban,
+  ClipboardPaste,
   Clock,
   Compass,
   Copy,
@@ -29,8 +30,10 @@ import type {
   SavedRouteRow
 } from '@shared/types/modules-data';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { getSecurityColorClass } from '@/core/utils/format';
+import { getPilotName } from '@/core/utils/targetPilot';
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
@@ -114,7 +117,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
     legs: Array<{ systemId: number; distAu: number; legSeconds: number }>;
   } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<
-    { kind: 'route' | 'gate'; id: number } | { kind: 'clear' } | null
+    { kind: 'route'; id: number } | { kind: 'gate'; id: number } | { kind: 'clear' } | { kind: 'avoid' } | null
   >(null);
 
   // Jump Gates state
@@ -169,14 +172,15 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
 
   // Live location tracker: remove entered system from route, handle diversions & loops safely
   const lastSeenSystemIdRef = useRef<number | null>(null);
+  const gpsCharId = pushTargetCharId ?? activeCharacterId;
   useEffect(() => {
-    if (!gpsFollow || !activeCharacterId || !route || route.jumps.length === 0) return;
+    if (!gpsFollow || !gpsCharId || !route || route.jumps.length === 0) return;
     let cancelled = false;
     const poll = async () => {
       try {
         const loc = await window.eveLens.esi.request<{ solar_system_id: number }>(
-          `/characters/${activeCharacterId}/location`,
-          { characterId: activeCharacterId }
+          `/characters/${gpsCharId}/location`,
+          { characterId: gpsCharId }
         );
         if (cancelled || !loc?.solar_system_id) return;
         const sysId = loc.solar_system_id;
@@ -202,7 +206,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [gpsFollow, activeCharacterId, route, setRoute]);
+  }, [gpsFollow, gpsCharId, route, setRoute]);
 
   const loadSavedAndGates = useCallback(async () => {
     const [routesList, gatesList] = await Promise.all([
@@ -571,6 +575,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
     const targets = pushEveryJump ? route.jumps.slice(1) : route.majorWaypoints.filter((w) => w.waypointIndex !== 0);
     if (targets.length === 0) return;
 
+    const targetPilotName = getPilotName(pushTargetCharId, characters);
     setLoading(true);
     try {
       for (let i = 0; i < targets.length; i++) {
@@ -582,7 +587,9 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
         );
       }
       setStatusMsg(
-        `Pushed ${targets.length} ${pushEveryJump ? 'systems' : 'waypoints'} to EVE Autopilot.`
+        `Pushed ${targets.length} ${pushEveryJump ? 'systems' : 'waypoints'} to EVE Autopilot${
+          targetPilotName ? ` for ${targetPilotName}` : ''
+        }.`
       );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Failed to push waypoints');
@@ -781,7 +788,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               type="button"
               disabled={loading || (!originQuery.trim() && !originSystem) || (!destQuery.trim() && !destSystem)}
               onClick={() => void handleCalculateFromOriginDest()}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-4 py-1 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-4 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
             >
               <Navigation className="h-3.5 w-3.5" />
               {loading ? 'Calculating...' : 'Calculate Route'}
@@ -804,10 +811,10 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 if (!pasteInput.trim()) setPasteInput(txt);
                 void parseAndLoadPastedSystems(txt);
               }}
-              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-0.5 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
+              className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-0.5 text-[11px] font-medium text-eve-text hover:border-eve-accent hover:text-eve-accent"
             >
-              <Navigation className="h-3 w-3" />
-              Calculate Route
+              <ClipboardPaste className="h-3 w-3" />
+              Load Pasted Route
             </button>
           </div>
 
@@ -913,27 +920,22 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 type="button"
                 disabled={!route || route.jumps.length === 0 || loading || pushTargetCharId === null}
                 onClick={() => void handlePushToAutopilot()}
+                title={(() => {
+                  const pName = getPilotName(pushTargetCharId, characters);
+                  return pName ? `Push route to EVE Autopilot for ${pName}` : 'Push route to EVE Autopilot';
+                })()}
                 className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] font-semibold text-eve-accent disabled:opacity-40"
               >
                 <Send className="h-3 w-3" />
                 Push to...
               </button>
-              <select
-                value={pushTargetCharId === null ? '' : String(pushTargetCharId)}
-                onChange={(e) => setPushTargetCharId(e.target.value ? Number(e.target.value) : null)}
-                disabled={characters.length === 0}
-                className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text outline-none focus:border-eve-accent disabled:opacity-40"
-              >
-                {characters.length === 0 ? (
-                  <option value="">No characters</option>
-                ) : (
-                  characters.map((c) => (
-                    <option key={c.characterId} value={String(c.characterId)}>
-                      {c.characterName}
-                    </option>
-                  ))
-                )}
-              </select>
+              <PilotSelector
+                characters={characters}
+                value={pushTargetCharId}
+                onChange={setPushTargetCharId}
+                label="Pilot"
+                emptyText="No characters"
+              />
             </div>
           </div>
           {route && route.jumps.length > 0 && (
@@ -941,7 +943,11 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               Chat links can be pasted into an in-game EVE note or chat channel MOTD to automatically generate clickable links for the waypoints.
             </div>
           )}
-          {statusMsg && <div className="text-[11px] text-eve-accent">{statusMsg}</div>}
+          {statusMsg && (
+            <div role="status" aria-live="polite" className="text-[11px] text-eve-accent">
+              {statusMsg}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1095,7 +1101,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               ))}
               <button
                 type="button"
-                onClick={() => setAvoidSystems([])}
+                onClick={() => setConfirmDelete({ kind: 'avoid' })}
                 className="ml-auto text-[11px] text-eve-muted hover:text-eve-danger"
               >
                 Clear All
@@ -1421,7 +1427,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                               className="h-3.5 w-3.5 cursor-grab text-eve-muted active:cursor-grabbing"
                               aria-label="Drag waypoint to reorder"
                             />
-                            <span className="border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.2 text-[10px] font-bold text-eve-accent">
+                            <span className="border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[10px] font-bold text-eve-accent">
                               {node.waypointIndex === 0 ? 'START' : `WP ${node.waypointIndex ?? idx}`}
                             </span>
                             {waypoints.length > 2 && (
@@ -1485,18 +1491,18 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                       <td className="px-2 py-1.5">
                         <div className="flex flex-wrap items-center gap-1">
                           {node.viaJumpGate && (
-                            <span className="border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.2 text-[10px] font-semibold text-sky-300">
+                            <span className="border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
                               ANSIBLEX JUMP GATE
                             </span>
                           )}
                           {node.gankWarning && (
-                            <span className={`inline-flex items-center gap-1 border px-1.5 py-0.2 text-[10px] font-semibold ${threatClass}`}>
+                            <span className={`inline-flex items-center gap-1 border px-1.5 py-0.5 text-[10px] font-semibold ${threatClass}`}>
                               <AlertTriangle className="h-3 w-3" />
                               {node.gankWarning}
                             </span>
                           )}
                           {mentionedInChatlog && (
-                            <span className="inline-flex items-center gap-1 border border-eve-danger/60 bg-eve-danger/15 px-1.5 py-0.2 text-[10px] font-semibold text-eve-danger">
+                            <span className="inline-flex items-center gap-1 border border-eve-danger/60 bg-eve-danger/15 px-1.5 py-0.5 text-[10px] font-semibold text-eve-danger">
                               <AlertTriangle className="h-3 w-3" />
                               Mentioned in Live Chatlog!
                             </span>
@@ -1750,14 +1756,18 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
         title={
           confirmDelete?.kind === 'clear'
             ? 'Clear Route'
-            : confirmDelete?.kind === 'gate'
-              ? 'Delete Jump Gate'
-              : 'Delete Saved Route'
+            : confirmDelete?.kind === 'avoid'
+              ? 'Clear Avoid List'
+              : confirmDelete?.kind === 'gate'
+                ? 'Delete Jump Gate'
+                : 'Delete Saved Route'
         }
         message={
           confirmDelete?.kind === 'clear'
             ? 'Are you sure you want to clear the current calculated route?'
-            : undefined
+            : confirmDelete?.kind === 'avoid'
+              ? `Remove all ${avoidSystems.length} system(s) from the avoid list?`
+              : undefined
         }
         onCancel={() => setConfirmDelete(null)}
         onConfirm={async () => {
@@ -1767,6 +1777,8 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
             setWaypoints([]);
             setWaypointsDirty(false);
             setStatusMsg(null);
+          } else if (confirmDelete.kind === 'avoid') {
+            setAvoidSystems([]);
           } else if (confirmDelete.kind === 'gate') {
             setJumpGates(await window.eveLens.nav.deleteJumpGate(confirmDelete.id));
           } else {

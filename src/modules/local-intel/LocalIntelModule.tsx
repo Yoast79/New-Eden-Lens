@@ -19,7 +19,10 @@ import type {
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { ModalShell } from '@/core/components/ModalShell';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 
 const THREAT_BADGE_STYLES: Record<DScanGroupSummary['threatTag'], string> = {
@@ -46,6 +49,22 @@ type DScanSort = 'priority' | 'count' | 'name';
 type LocalSortField = 'default' | 'name' | 'corporationName' | 'allianceName' | 'standing' | 'dangerRatio' | 'shipsDestroyed';
 
 export function LocalIntelModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) {
+      setSelectedCharId(activeCharacterId);
+    } else if (
+      selectedCharId !== null &&
+      characters.length > 0 &&
+      !characters.some((c) => c.characterId === selectedCharId)
+    ) {
+      setSelectedCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
+  const selectedPilotName =
+    characters.find((c) => c.characterId === effectiveCharId)?.characterName ?? null;
   const [rawText, setRawText] = useState('');
   const [mode, setMode] = useState<'dscan' | 'local'>('dscan');
   const [dscanGroups, setDscanGroups] = useState<DScanGroupSummary[]>([]);
@@ -81,7 +100,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
       if (small > 0) parts.push(`${small} Small`);
       summary = `D-Scan (${total} ships): ${parts.join(', ')}`;
     }
-    navigator.clipboard.writeText(summary);
+    void window.eveLens.clipboard.writeText(summary);
     setCopiedSummary(true);
     setTimeout(() => setCopiedSummary(false), 1500);
   };
@@ -152,7 +171,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
           setMode('local');
           const pilots = await window.eveLens.intel.analyzeLocalPilots(
             parsed.pilotNames,
-            activeCharacterId
+            effectiveCharId
           );
           setLocalPilots(pilots);
         }
@@ -160,7 +179,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
         setLoading(false);
       }
     },
-    [activeCharacterId]
+    [effectiveCharId]
   );
 
   useEffect(() => {
@@ -253,10 +272,10 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
     if (!editingPilot) return;
     setStandError(null);
     try {
-      if (popupWriteToGame && activeCharacterId) {
+      if (popupWriteToGame && effectiveCharId) {
         await window.eveLens.standings.writeStanding({
           writeToGame: true,
-          characterId: activeCharacterId,
+          characterId: effectiveCharId,
           targetName: editingPilot.name,
           targetId: editingPilot.characterId,
           standing: Number(popupStanding),
@@ -347,7 +366,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
               type="button"
               disabled={loading || !rawText.trim()}
               onClick={() => void analyzeInput(rawText)}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-40"
             >
               {loading ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5" />}
               Analyze
@@ -357,8 +376,16 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
 
         {/* Summary Counters */}
         <div className="photon-panel flex flex-col justify-between p-3 lg:col-span-6">
-          <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider">
-            {mode === 'dscan' ? 'D-Scan Fleet Composition' : 'Local Chat Threat Summary'}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border pb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider">
+              {mode === 'dscan' ? 'D-Scan Fleet Composition' : 'Local Chat Threat Summary'}
+            </span>
+            <PilotSelector
+              characters={characters}
+              value={effectiveCharId}
+              onChange={setSelectedCharId}
+              label="Pilot"
+            />
           </div>
 
           {mode === 'dscan' ? (
@@ -461,7 +488,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-eve-text">{g.groupName}</span>
                         <span
-                          className={`border px-1.5 py-0.2 text-[10px] font-semibold uppercase ${
+                          className={`border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
                             THREAT_BADGE_STYLES[g.threatTag]
                           }`}
                         >
@@ -608,7 +635,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                           {pilot.threatBadges.map((badge) => (
                             <span
                               key={badge}
-                              className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/10 px-1.5 py-0.2 text-[10px] font-semibold text-eve-danger"
+                              className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/10 px-1.5 py-0.5 text-[10px] font-semibold text-eve-danger"
                             >
                               <ShieldAlert className="h-2.5 w-2.5" />
                               {badge}
@@ -638,10 +665,10 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                 if (!standTarget.trim()) return;
                 setStandError(null);
                 try {
-                  if (standWriteToGame && activeCharacterId) {
+                  if (standWriteToGame && effectiveCharId) {
                     await window.eveLens.standings.writeStanding({
                       writeToGame: true,
-                      characterId: activeCharacterId,
+                      characterId: effectiveCharId,
                       targetName: standTarget.trim(),
                       standing: Number(standValue)
                     });
@@ -686,17 +713,17 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                 <input
                   type="checkbox"
                   checked={standWriteToGame}
-                  disabled={!activeCharacterId}
+                  disabled={!effectiveCharId}
                   onChange={(e) => setStandWriteToGame(e.target.checked)}
                 />
-                <span>Push to EVE</span>
+                <span>Push to EVE{selectedPilotName ? ` (${selectedPilotName})` : ''}</span>
               </label>
               <button
                 type="submit"
                 className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] text-eve-accent"
               >
                 <Plus className="h-3 w-3" />
-                {standWriteToGame && activeCharacterId ? 'Push to EVE' : 'Set Standing'}
+                {standWriteToGame && effectiveCharId ? 'Push to EVE' : 'Set Standing'}
               </button>
 
               <div className="flex flex-wrap gap-1.5">
@@ -725,29 +752,26 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Click-Pilot Standing & Note Modal */}
       {editingPilot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <div className="flex items-center gap-2">
-                {editingPilot.characterId && (
-                  <EveIcon
-                    path={`characters/${editingPilot.characterId}/portrait?size=64`}
-                    size={24}
-                    alt={editingPilot.name}
-                  />
-                )}
-                <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                  {editingPilot.name}
-                </span>
+        <ModalShell
+          onClose={() => setEditingPilot(null)}
+          title={editingPilot.name}
+          icon={
+            editingPilot.characterId ? (
+              <EveIcon
+                path={`characters/${editingPilot.characterId}/portrait?size=64`}
+                size={20}
+                alt={editingPilot.name}
+              />
+            ) : undefined
+          }
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-3 p-4"
+        >
+            {standError && (
+              <div className="border border-eve-danger/60 bg-eve-danger/10 px-2.5 py-1.5 text-[11px] text-eve-danger">
+                {standError}
               </div>
-              <button
-                type="button"
-                onClick={() => setEditingPilot(null)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <label className="block space-y-1">
@@ -767,13 +791,13 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
               <label className="block space-y-1">
                 <span className="text-[10px] uppercase text-eve-muted">Destination</span>
                 <select
-                  value={popupWriteToGame && activeCharacterId ? 'game' : 'app'}
-                  disabled={!activeCharacterId}
+                  value={popupWriteToGame && effectiveCharId ? 'game' : 'app'}
+                  disabled={!effectiveCharId}
                   onChange={(e) => setPopupWriteToGame(e.target.value === 'game')}
                   className="w-full border border-eve-border bg-eve-bg px-2 py-1.5 text-xs text-eve-text disabled:opacity-50"
                 >
                   <option value="app">In-App Only</option>
-                  <option value="game">Push to EVE (Active Pilot)</option>
+                  <option value="game">Push to EVE ({selectedPilotName ?? 'Selected Pilot'})</option>
                 </select>
               </label>
             </div>
@@ -816,77 +840,52 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                 <button
                   type="button"
                   onClick={() => setEditingPilot(null)}
-                  className="border border-eve-border bg-eve-panel px-3 py-1 text-xs text-eve-muted"
+                  className="border border-eve-border bg-eve-bg px-3 py-1 text-xs text-eve-muted hover:text-eve-text"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={() => void savePilotModal()}
-                  className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent"
+                  className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
                 >
                   Save Standing &amp; Note
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
-      {/* zKillboard External Browser Confirmation */}
-      {zkillTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Open zKillboard
-              </span>
-              <button
-                type="button"
-                onClick={() => setZkillTarget(null)}
-                className="text-eve-muted hover:text-eve-text"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-eve-text">
-              This will open zKill in your default browser for{' '}
-              <strong className="text-eve-accent">{zkillTarget.name}</strong>. Okay?
-            </p>
-            <label className="flex items-center gap-2 text-xs text-eve-muted">
-              <input
-                type="checkbox"
-                checked={zkillDontShow}
-                onChange={(e) => setZkillDontShow(e.target.checked)}
-              />
-              Don&apos;t show again
-            </label>
-            <div className="flex justify-end gap-2 border-t border-eve-border pt-2">
-              <button
-                type="button"
-                onClick={() => setZkillTarget(null)}
-                className="border border-eve-border bg-eve-panel px-3 py-1 text-xs text-eve-muted"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (zkillDontShow) localStorage.setItem('nel:zkillConfirmSkip', '1');
-                  if (zkillTarget.characterId) {
-                    void window.eveLens.app.openExternal(
-                      `https://zkillboard.com/character/${zkillTarget.characterId}/`
-                    );
-                  }
-                  setZkillTarget(null);
-                }}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent"
-              >
-                Okay
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={zkillTarget !== null}
+        title="Open zKillboard"
+        message={
+          zkillTarget
+            ? `This will open zKill in your default browser for ${zkillTarget.name}. Okay?`
+            : ''
+        }
+        confirmLabel="Okay"
+        variant="accent"
+        onCancel={() => setZkillTarget(null)}
+        onConfirm={() => {
+          if (zkillDontShow) localStorage.setItem('nel:zkillConfirmSkip', '1');
+          if (zkillTarget?.characterId) {
+            void window.eveLens.app.openExternal(
+              `https://zkillboard.com/character/${zkillTarget.characterId}/`
+            );
+          }
+          setZkillTarget(null);
+        }}
+      >
+        <label className="flex items-center gap-2 text-xs text-eve-muted">
+          <input
+            type="checkbox"
+            checked={zkillDontShow}
+            onChange={(e) => setZkillDontShow(e.target.checked)}
+            className="accent-[var(--eve-accent)]"
+          />
+          Don&apos;t show again
+        </label>
+      </ConfirmModal>
 
       <ConfirmModal
         open={confirmDeleteStandingId !== null}

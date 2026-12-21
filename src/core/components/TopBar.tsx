@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown } from 'lucide-react';
 import type { EsiStatusSnapshot } from '@shared/types/esi';
 import { useModules } from '@/core/contexts/ModuleContext';
-import { useTheme } from '@/core/contexts/ThemeContext';
 import { APP_VERSION } from './HelpModal';
-import { NewEdenLensLogo } from './NewEdenLensLogo';
 
 interface TopBarProps {
   esiStatus: EsiStatusSnapshot | null;
@@ -14,7 +12,6 @@ interface TopBarProps {
 
 export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
   const { activeModule } = useModules();
-  const { settings } = useTheme();
 
   const [esiMenuOpen, setEsiMenuOpen] = useState(false);
   const esiMenuRef = useRef<HTMLDivElement | null>(null);
@@ -28,18 +25,6 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
       setTimeZone(detail || localStorage.getItem('eveLens:timeZone') || 'local');
     };
     window.addEventListener('eveLens:timeZoneChanged', onTzChange);
-    const formatDtCountdown = (date: Date) => {
-    const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 11, 0, 0));
-    if (date.getTime() >= target.getTime()) {
-      target.setUTCDate(target.getUTCDate() + 1);
-    }
-    const diffSec = Math.max(0, Math.floor((target.getTime() - date.getTime()) / 1000));
-    const h = Math.floor(diffSec / 3600);
-    const m = Math.floor((diffSec % 3600) / 60);
-    const s = diffSec % 60;
-    return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
-  };
-
   return () => {
       window.clearInterval(timer);
       window.removeEventListener('eveLens:timeZoneChanged', onTzChange);
@@ -73,18 +58,6 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
       }
     };
     document.addEventListener('mousedown', onDocClick);
-    const formatDtCountdown = (date: Date) => {
-    const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 11, 0, 0));
-    if (date.getTime() >= target.getTime()) {
-      target.setUTCDate(target.getUTCDate() + 1);
-    }
-    const diffSec = Math.max(0, Math.floor((target.getTime() - date.getTime()) / 1000));
-    const h = Math.floor(diffSec / 3600);
-    const m = Math.floor((diffSec % 3600) / 60);
-    const s = diffSec % 60;
-    return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
-  };
-
   return () => document.removeEventListener('mousedown', onDocClick);
   }, [esiMenuOpen]);
 
@@ -149,13 +122,13 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
           </div>
           <span className="h-3 w-[1px] shrink-0 bg-eve-border-strong" />
           <div className="flex items-center gap-1 whitespace-nowrap">
-            <span className="text-eve-muted">Eve Time</span>
+            <span className="text-eve-muted">EVE Time</span>
             <span className="num-mono font-medium text-eve-accent">{formatClock(now, 'UTC')}</span>
           </div>
           <span className="h-3 w-[1px] shrink-0 bg-eve-border-strong" />
           <div className="flex items-center gap-1 whitespace-nowrap" title="Time until daily EVE downtime (11:00 UTC)">
             <span className="text-eve-muted">DT</span>
-            <span className="num-mono font-medium text-amber-300">{formatDtCountdown(now)}</span>
+            <span className="num-mono font-medium text-eve-warning">{formatDtCountdown(now)}</span>
           </div>
         </div>
         <button
@@ -169,7 +142,7 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
           title={
             hasEsiError
               ? (esiStatus?.lastError ?? 'ESI is rate-limited or unreachable')
-              : 'EVE Stable Infrastructure (ESI) Status — Click for endpoint health'
+              : 'EVE Stable Infrastructure (ESI) Status: Click for endpoint health'
           }
         >
           {hasEsiError ? (
@@ -234,10 +207,10 @@ export function TopBar({ esiStatus, onOpenModuleHelp }: TopBarProps) {
                       <span
                         className={`border px-1.5 py-0.5 text-[9px] font-bold uppercase ${
                           ep.status === 'ok'
-                            ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                            ? 'border-eve-success/50 bg-eve-success/15 text-eve-success'
                             : ep.status === 'degraded'
-                              ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                              : 'border-rose-500/50 bg-rose-500/15 text-rose-300'
+                              ? 'border-eve-warning/50 bg-eve-warning/15 text-eve-warning'
+                              : 'border-eve-danger/50 bg-eve-danger/15 text-eve-danger'
                         }`}
                       >
                         {ep.lastStatus ?? (ep.status === 'ok' ? 'OK' : 'ERR')}

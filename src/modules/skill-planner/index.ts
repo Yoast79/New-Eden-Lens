@@ -15,7 +15,7 @@ export const skillPlannerModule: ModuleDefinition = {
   ],
   acceptedClipboardFormats: ['eft'],
   defaultEnabled: true,
-  defaultOrder: 1,
+  defaultOrder: 3,
   component: SkillsHubModule
 };
 

@@ -170,7 +170,8 @@ const bridgeApi: ElectronBridgeApi = {
   },
   assets: {
     list: (characterId, includeCorp) => ipcRenderer.invoke('assets:list', characterId, includeCorp),
-    sync: (characterId, includeCorp) => ipcRenderer.invoke('assets:sync', characterId, includeCorp)
+    sync: (characterId, includeCorp) => ipcRenderer.invoke('assets:sync', characterId, includeCorp),
+    syncCorp: (corporationId) => ipcRenderer.invoke('assets:syncCorp', corporationId ?? null)
   },
   analytics: {
     getPilotAnalytics: (characterId) => ipcRenderer.invoke('analytics:getPilotAnalytics', characterId),
@@ -179,6 +180,9 @@ const bridgeApi: ElectronBridgeApi = {
     getCorpAllianceDetail: (characterId) =>
       ipcRenderer.invoke('analytics:getCorpAllianceDetail', characterId),
     getAllCorporations: () => ipcRenderer.invoke('analytics:getAllCorporations'),
+    listAccessibleCorpWallets: () => ipcRenderer.invoke('analytics:listAccessibleCorpWallets'),
+    getCorpWalletJournal: (corporationId, characterId, division) =>
+      ipcRenderer.invoke('analytics:getCorpWalletJournal', corporationId, characterId, division),
     onProgress: (cb) => {
       const listener = (
         _e: unknown,
@@ -325,10 +329,16 @@ const bridgeApi: ElectronBridgeApi = {
     calculate: (req: IndustryCalculationRequest) => ipcRenderer.invoke('industry:calculate', req),
     getSystemCostIndex: (solarSystemId: number) =>
       ipcRenderer.invoke('industry:getSystemCostIndex', solarSystemId),
-    listOwnedBlueprints: (characterId: number | null, includeCorp?: boolean) =>
-      ipcRenderer.invoke('industry:listOwnedBlueprints', characterId, includeCorp),
-    listCharacterJobs: (characterId: number | null) =>
-      ipcRenderer.invoke('industry:listCharacterJobs', characterId)
+    listOwnedBlueprints: (
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => ipcRenderer.invoke('industry:listOwnedBlueprints', characterId, includeCorp, options),
+    listCharacterJobs: (
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => ipcRenderer.invoke('industry:listCharacterJobs', characterId, includeCorp, options)
   },
   planetary: {
     getOverview: (characterId: number | null, regionId: number, pocoTaxPct: number) =>

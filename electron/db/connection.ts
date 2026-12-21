@@ -65,6 +65,10 @@ export class LocalDatabase {
     if (kgCols.length > 0 && !new Set(kgCols.map((c) => c.name)).has('entity_match_mode')) {
       db.run("ALTER TABLE kill_tracker_groups ADD COLUMN entity_match_mode TEXT NOT NULL DEFAULT 'any'");
     }
+    const assetCols = this.all<{ name: string }>('PRAGMA table_info(character_assets)');
+    if (assetCols.length > 0 && !new Set(assetCols.map((c) => c.name)).has('is_blueprint_copy')) {
+      db.run('ALTER TABLE character_assets ADD COLUMN is_blueprint_copy INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   getSqlJs(): SqlJsStatic {

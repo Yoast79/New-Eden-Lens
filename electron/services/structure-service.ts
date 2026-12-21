@@ -1,5 +1,10 @@
 import type { StructureTimerRow } from '@shared/types/modules-data';
 import type { LocalDatabase } from '../db/connection';
+import {
+  CORP_STRUCTURE_ROLES,
+  checkCharacterCorpRoles,
+  isPlayerCorporationId
+} from './corp-roles';
 import type { EsiClient } from './esi-client';
 
 interface EsiCorpStructure {
@@ -32,16 +37,24 @@ export class StructureService {
         .request<{ corporation_id: number }>(`/characters/${characterId}`)
         .catch(() => null);
 
-      if (charInfo?.corporation_id) {
+      if (isPlayerCorporationId(charInfo?.corporation_id)) {
         const corpInfo = await this.esiClient
           .request<{ name?: string }>(`/corporations/${charInfo.corporation_id}`)
           .catch(() => null);
-        const esiStructures = await this.esiClient
-          .request<EsiCorpStructure[]>(
-            `/corporations/${charInfo.corporation_id}/structures`,
-            { characterId }
-          )
-          .catch(() => [] as EsiCorpStructure[]);
+        const roleStatus = await checkCharacterCorpRoles(
+          this.esiClient,
+          characterId,
+          CORP_STRUCTURE_ROLES
+        );
+        const esiStructures =
+          roleStatus === 'denied'
+            ? ([] as EsiCorpStructure[])
+            : await this.esiClient
+                .request<EsiCorpStructure[]>(
+                  `/corporations/${charInfo.corporation_id}/structures`,
+                  { characterId }
+                )
+                .catch(() => [] as EsiCorpStructure[]);
 
         for (const s of esiStructures) {
           const sysRow = this.db.get<{ solar_system_name: string }>(

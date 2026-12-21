@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Database, Download, FolderOpen, X } from 'lucide-react';
+import { Database, Download, FolderOpen } from 'lucide-react';
 import type { SdeImportProgress, SdeStatusSnapshot } from '@shared/types/esi';
+import { ModalShell } from './ModalShell';
 
 interface SdeWizardModalProps {
   sdeStatus: SdeStatusSnapshot | null;
@@ -49,21 +50,13 @@ export function SdeWizardModal({ sdeStatus, onUpdated, onClose }: SdeWizardModal
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="photon-panel w-full max-w-lg shadow-2xl">
-        <div className="photon-header flex items-center justify-between px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Database className="h-4 w-4 text-eve-accent" />
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              Local EVE Static Data Export (SDE)
-            </span>
-          </div>
-          <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="space-y-4 p-4">
+    <ModalShell
+      onClose={onClose}
+      title="Local EVE Static Data Export (SDE)"
+      icon={<Database className="h-4 w-4 text-eve-accent" />}
+      maxWidthClass="max-w-lg"
+      bodyClassName="space-y-4 p-4"
+    >
           <p className="text-xs leading-relaxed text-eve-muted">
             Index Fuzzwork&apos;s EVE Static Data Export into local SQLite for instant offline item
             lookups, stargate graphs, Dogma attributes, and market group metadata.
@@ -119,9 +112,7 @@ export function SdeWizardModal({ sdeStatus, onUpdated, onClose }: SdeWizardModal
               Import Local SQLite
             </button>
           </div>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }
 

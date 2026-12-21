@@ -14,6 +14,6 @@ export const calendarModule: ModuleDefinition = {
   ],
   acceptedClipboardFormats: [],
   defaultEnabled: true,
-  defaultOrder: 16,
+  defaultOrder: 8,
   component: CalendarModule
 };

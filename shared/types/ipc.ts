@@ -65,7 +65,9 @@ import type {
   CalendarEventDto,
   StandingsOverviewDto,
   OrgSummaryDto,
-  CorpAllianceDetailDto
+  CorpAllianceDetailDto,
+  AccessibleCorpWalletDto,
+  CorpWalletDivisionJournalDto
 } from './modules-data';
 
 export type DateFormatOption = 'dd/mm/yyyy' | 'mm/dd/yyyy' | 'yyyy-mm-dd' | 'locale';
@@ -334,6 +336,7 @@ export interface ElectronBridgeApi {
   assets: {
     list: (characterId: number | null, includeCorp?: boolean) => Promise<AssetItemDto[]>;
     sync: (characterId: number | null, includeCorp?: boolean) => Promise<AssetItemDto[]>;
+    syncCorp: (corporationId?: number | null) => Promise<AssetItemDto[]>;
   };
   analytics: {
     getPilotAnalytics: (characterId: number | null) => Promise<PilotAnalyticsDto>;
@@ -341,6 +344,12 @@ export interface ElectronBridgeApi {
     getOrgSummaries: () => Promise<OrgSummaryDto[]>;
     getCorpAllianceDetail: (characterId: number | null) => Promise<CorpAllianceDetailDto>;
     getAllCorporations: () => Promise<Array<NonNullable<CorpAllianceDetailDto['corporation']>>>;
+    listAccessibleCorpWallets: () => Promise<AccessibleCorpWalletDto[]>;
+    getCorpWalletJournal: (
+      corporationId: number,
+      characterId: number,
+      division: number
+    ) => Promise<CorpWalletDivisionJournalDto>;
     onProgress: (
       cb: (progress: { pct: number; label: string; scope?: 'pilot' | 'org' }) => void
     ) => () => void;
@@ -521,8 +530,16 @@ export interface ElectronBridgeApi {
       researchMe: number;
       researchTe: number;
     }>;
-    listOwnedBlueprints: (characterId: number | null, includeCorp?: boolean) => Promise<OwnedBlueprintDto[]>;
-    listCharacterJobs: (characterId: number | null) => Promise<CharacterIndustryJobDto[]>;
+    listOwnedBlueprints: (
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => Promise<OwnedBlueprintDto[]>;
+    listCharacterJobs: (
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => Promise<CharacterIndustryJobDto[]>;
   };
   planetary: {
     getOverview: (

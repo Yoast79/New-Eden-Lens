@@ -90,11 +90,72 @@ interface EsiIndustrySystem {
   cost_indices: Array<{ activity: string; cost_index: number }>;
 }
 
+interface RegisteredCharWithScopes {
+  character_id: number;
+  character_name: string;
+  corporation_id: number | null;
+  scopes: string[];
+}
+
+interface RawCorpAssetRow {
+  item_id: number;
+  type_id: number;
+  location_id: number;
+  location_type: string;
+  location_flag: string;
+  quantity: number;
+  is_singleton: boolean;
+}
+
+interface RawBlueprintRow {
+  item_id: number;
+  type_id: number;
+  location_id: number;
+  location_flag: string;
+  quantity: number;
+  runs: number;
+  material_efficiency: number;
+  time_efficiency: number;
+}
+
+interface RawIndustryJobRow {
+  job_id: number;
+  activity_id: number;
+  blueprint_type_id: number;
+  product_type_id?: number;
+  runs: number;
+  status: string;
+  start_date: string;
+  end_date: string;
+  facility_id: number;
+  cost?: number;
+  installer_id?: number;
+}
+
+const PLAYER_CORP_MIN_ID = 2_000_000;
+const SKIP_CORP_WRAPPER_TYPES = new Set([26, 27, 30]); // Station Services, Office, Alliance
+const CORP_CACHE_TTL_MS = 5 * 60 * 1000;
+const CORP_ERROR_TTL_MS = 30 * 1000;
+const CORP_INFO_TTL_MS = 30 * 60 * 1000;
+const CORP_NAMES_TTL_MS = 15 * 60 * 1000;
+
 export class IndustryService {
   private systemIndicesCache: { at: number; map: Map<number, Record<string, number>> } | null = null;
   private implantCache = new Map<number, { at: number; ids: Set<number> }>();
   private ownedBpCache = new Map<number, { at: number; typeIds: Set<number> }>();
   private minableCache = new Map<number, boolean>();
+  private corpInfoCache = new Map<number, { at: number; name: string; ticker: string }>();
+  private corpAssetsCache = new Map<
+    number,
+    { at: number; items: RawCorpAssetRow[]; fetchedByCharId: number | null; accessError: string | null }
+  >();
+  private corpBpCache = new Map<
+    number,
+    { at: number; rows: RawBlueprintRow[]; fetchedByCharId: number | null; accessError: string | null }
+  >();
+  private corpAssetNamesCache = new Map<number, { at: number; names: Map<number, string> }>();
+  private corpDivisionsCache = new Map<number, { at: number; hangarNames: Map<number, string> }>();
+  private characterNameCache = new Map<number, string>();
 
   constructor(
     private readonly db: LocalDatabase,
@@ -230,7 +291,7 @@ export class IndustryService {
     const cached = this.ownedBpCache.get(characterId);
     if (cached && now - cached.at < 5 * 60 * 1000) return cached.typeIds;
     const raw = await this.esiClient
-      .request<Array<{ type_id: number }>>(`/characters/${characterId}/blueprints/`, { characterId })
+      .requestAllPages<{ type_id: number }>(`/characters/${characterId}/blueprints/`, { characterId })
       .catch(() => [] as Array<{ type_id: number }>);
     const typeIds = new Set<number>();
     for (const r of Array.isArray(raw) ? raw : []) {
@@ -238,6 +299,301 @@ export class IndustryService {
     }
     this.ownedBpCache.set(characterId, { at: now, typeIds });
     return typeIds;
+  }
+
+  private listRegisteredCharsWithScopes(): RegisteredCharWithScopes[] {
+    const rows = this.db.all<{
+      character_id: number;
+      character_name: string;
+      corporation_id: number | null;
+      scopes: string | null;
+    }>('SELECT character_id, character_name, corporation_id, scopes FROM characters ORDER BY character_name ASC');
+    return rows.map((r) => ({
+      character_id: r.character_id,
+      character_name: r.character_name,
+      corporation_id: r.corporation_id,
+      scopes: String(r.scopes ?? '')
+        .split(' ')
+        .filter(Boolean)
+    }));
+  }
+
+  private resolveTargetCorpIds(
+    allChars: RegisteredCharWithScopes[],
+    characterId: number | null,
+    corporationId?: number | null
+  ): number[] {
+    if (corporationId && corporationId >= PLAYER_CORP_MIN_ID) {
+      return [corporationId];
+    }
+    if (characterId !== null) {
+      const ch = allChars.find((c) => c.character_id === characterId);
+      if (ch?.corporation_id && ch.corporation_id >= PLAYER_CORP_MIN_ID) {
+        return [ch.corporation_id];
+      }
+      return [];
+    }
+    const seen = new Set<number>();
+    for (const c of allChars) {
+      if (c.corporation_id && c.corporation_id >= PLAYER_CORP_MIN_ID) {
+        seen.add(c.corporation_id);
+      }
+    }
+    return Array.from(seen);
+  }
+
+  private getCandidateCharsForCorp(
+    allChars: RegisteredCharWithScopes[],
+    corpId: number,
+    requiredScope: string,
+    preferredCharId?: number | null
+  ): RegisteredCharWithScopes[] {
+    const matches = allChars.filter(
+      (c) => c.corporation_id === corpId && c.scopes.includes(requiredScope)
+    );
+    if (!preferredCharId) return matches;
+    const preferred = matches.filter((c) => c.character_id === preferredCharId);
+    const rest = matches.filter((c) => c.character_id !== preferredCharId);
+    return [...preferred, ...rest];
+  }
+
+  private async fetchCorpInfo(corpId: number): Promise<{ name: string; ticker: string } | null> {
+    const now = Date.now();
+    const cached = this.corpInfoCache.get(corpId);
+    if (cached && now - cached.at < CORP_INFO_TTL_MS) {
+      return { name: cached.name, ticker: cached.ticker };
+    }
+    const info = await this.esiClient
+      .request<{ name?: string; ticker?: string }>(`/corporations/${corpId}/`)
+      .catch(() => null);
+    if (!info) return null;
+    const entry = {
+      at: now,
+      name: info.name ?? '',
+      ticker: info.ticker ?? ''
+    };
+    this.corpInfoCache.set(corpId, entry);
+    return { name: entry.name, ticker: entry.ticker };
+  }
+
+  private formatCorpLabel(corpId: number, info: { name: string; ticker: string } | null): string {
+    if (info?.name && info?.ticker) return `${info.name} [${info.ticker}]`;
+    if (info?.ticker) return `Corp [${info.ticker}]`;
+    if (info?.name) return info.name;
+    return `Corp #${corpId}`;
+  }
+
+  private async fetchCorpHangarDivisions(
+    corpId: number,
+    charId: number,
+    charScopes: string[]
+  ): Promise<Map<number, string>> {
+    const now = Date.now();
+    const cached = this.corpDivisionsCache.get(corpId);
+    if (cached && now - cached.at < CORP_INFO_TTL_MS) {
+      return cached.hangarNames;
+    }
+    const hangarNames = new Map<number, string>();
+    if (!charScopes.includes('esi-corporations.read_divisions.v1')) {
+      return hangarNames;
+    }
+    const res = await this.esiClient
+      .request<{ hangar?: Array<{ division: number; name?: string }> }>(
+        `/corporations/${corpId}/divisions/`,
+        { characterId: charId }
+      )
+      .catch(() => null);
+    for (const h of res?.hangar ?? []) {
+      const clean = h.name?.trim();
+      if (clean) hangarNames.set(h.division, clean);
+    }
+    this.corpDivisionsCache.set(corpId, { at: now, hangarNames });
+    return hangarNames;
+  }
+
+  private formatLocationFlag(flag: string, hangarNames?: Map<number, string>): string {
+    const sagMatch = /^CorpSAG([1-7])$/.exec(flag);
+    if (sagMatch) {
+      const div = Number(sagMatch[1]);
+      const custom = hangarNames?.get(div);
+      return custom ? `Corp Hangar ${div} (${custom})` : `Corp Hangar ${div}`;
+    }
+    if (flag === 'CorpDeliveries') return 'Corp Deliveries';
+    if (flag === 'OfficeFolder') return 'Corp Office';
+    if (flag === 'Hangar' || flag === 'Unlocked') return 'Item Hangar';
+    if (flag === 'Deliveries') return 'Deliveries';
+    if (flag === 'AssetSafety') return 'Asset Safety';
+    return flag;
+  }
+
+  private async fetchCorpAssets(
+    corpId: number,
+    allChars: RegisteredCharWithScopes[],
+    preferredCharId?: number | null
+  ): Promise<{ items: RawCorpAssetRow[]; fetchedByCharId: number | null; accessError: string | null }> {
+    const now = Date.now();
+    const cached = this.corpAssetsCache.get(corpId);
+    if (cached) {
+      const ttl = cached.accessError ? CORP_ERROR_TTL_MS : CORP_CACHE_TTL_MS;
+      if (now - cached.at < ttl) {
+        return {
+          items: cached.items,
+          fetchedByCharId: cached.fetchedByCharId,
+          accessError: cached.accessError
+        };
+      }
+    }
+
+    const candidates = this.getCandidateCharsForCorp(
+      allChars,
+      corpId,
+      'esi-assets.read_corporation_assets.v1',
+      preferredCharId
+    );
+    if (candidates.length === 0) {
+      const result = {
+        at: now,
+        items: [] as RawCorpAssetRow[],
+        fetchedByCharId: null,
+        accessError: 'Missing esi-assets.read_corporation_assets.v1 scope'
+      };
+      this.corpAssetsCache.set(corpId, result);
+      return result;
+    }
+
+    for (const cand of candidates) {
+      try {
+        const items = await this.esiClient.requestAllPages<RawCorpAssetRow>(
+          `/corporations/${corpId}/assets/`,
+          { characterId: cand.character_id }
+        );
+        const result = {
+          at: now,
+          items: Array.isArray(items) ? items : [],
+          fetchedByCharId: cand.character_id,
+          accessError: null
+        };
+        this.corpAssetsCache.set(corpId, result);
+        return result;
+      } catch {
+        // Continue to next character in same corp (e.g. non-Director alt returned 403)
+      }
+    }
+
+    const failed = {
+      at: now,
+      items: [] as RawCorpAssetRow[],
+      fetchedByCharId: null,
+      accessError: 'Requires in-game Director role for corporation assets'
+    };
+    this.corpAssetsCache.set(corpId, failed);
+    return failed;
+  }
+
+  private async fetchCorpBlueprints(
+    corpId: number,
+    allChars: RegisteredCharWithScopes[],
+    preferredCharId?: number | null
+  ): Promise<{ rows: RawBlueprintRow[]; fetchedByCharId: number | null; accessError: string | null }> {
+    const now = Date.now();
+    const cached = this.corpBpCache.get(corpId);
+    if (cached) {
+      const ttl = cached.accessError ? CORP_ERROR_TTL_MS : CORP_CACHE_TTL_MS;
+      if (now - cached.at < ttl) {
+        return {
+          rows: cached.rows,
+          fetchedByCharId: cached.fetchedByCharId,
+          accessError: cached.accessError
+        };
+      }
+    }
+
+    const candidates = this.getCandidateCharsForCorp(
+      allChars,
+      corpId,
+      'esi-corporations.read_blueprints.v1',
+      preferredCharId
+    );
+    if (candidates.length === 0) {
+      const result = {
+        at: now,
+        rows: [] as RawBlueprintRow[],
+        fetchedByCharId: null,
+        accessError: 'Missing esi-corporations.read_blueprints.v1 scope'
+      };
+      this.corpBpCache.set(corpId, result);
+      return result;
+    }
+
+    for (const cand of candidates) {
+      try {
+        const rows = await this.esiClient.requestAllPages<RawBlueprintRow>(
+          `/corporations/${corpId}/blueprints/`,
+          { characterId: cand.character_id }
+        );
+        const result = {
+          at: now,
+          rows: Array.isArray(rows) ? rows : [],
+          fetchedByCharId: cand.character_id,
+          accessError: null
+        };
+        this.corpBpCache.set(corpId, result);
+        return result;
+      } catch {
+        // Continue to next character in same corp
+      }
+    }
+
+    const failed = {
+      at: now,
+      rows: [] as RawBlueprintRow[],
+      fetchedByCharId: null,
+      accessError: 'Requires in-game Director role for corporation blueprints'
+    };
+    this.corpBpCache.set(corpId, failed);
+    return failed;
+  }
+
+  private async fetchCorpJobs(
+    corpId: number,
+    allChars: RegisteredCharWithScopes[],
+    preferredCharId?: number | null
+  ): Promise<{ rows: RawIndustryJobRow[]; fetchedByCharId: number | null; accessError: string | null }> {
+    const candidates = this.getCandidateCharsForCorp(
+      allChars,
+      corpId,
+      'esi-industry.read_corporation_jobs.v1',
+      preferredCharId
+    );
+    if (candidates.length === 0) {
+      return {
+        rows: [],
+        fetchedByCharId: null,
+        accessError: 'Missing esi-industry.read_corporation_jobs.v1 scope'
+      };
+    }
+
+    for (const cand of candidates) {
+      try {
+        const rows = await this.esiClient.requestAllPages<RawIndustryJobRow>(
+          `/corporations/${corpId}/industry/jobs/`,
+          { characterId: cand.character_id, query: { include_completed: true } }
+        );
+        return {
+          rows: Array.isArray(rows) ? rows : [],
+          fetchedByCharId: cand.character_id,
+          accessError: null
+        };
+      } catch {
+        // Continue to next character in same corp
+      }
+    }
+
+    return {
+      rows: [],
+      fetchedByCharId: null,
+      accessError: 'Requires in-game Factory Manager or Director role for corporation jobs'
+    };
   }
 
   async calculate(req: IndustryCalculationRequest): Promise<IndustryCalculationResultDto> {
@@ -352,20 +708,50 @@ export class IndustryService {
     const pickPrice = (q?: { sellMin?: number | null; buyMax?: number | null }): number =>
       q ? (q.sellMin && q.sellMin > 0 ? q.sellMin : q.buyMax ?? 0) : 0;
 
-    // Owned asset pool from character_assets
+    const allChars = this.listRegisteredCharsWithScopes();
+    const includePersonal = !req.corpOnly;
+    const includeCorp = Boolean(
+      req.includeCorpAssets ||
+        req.corpOnly ||
+        (req.corporationId && req.corporationId >= PLAYER_CORP_MIN_ID)
+    );
+    const targetCorpIds = includeCorp
+      ? this.resolveTargetCorpIds(allChars, req.characterId, req.corporationId ?? null)
+      : [];
+    const corpAccessWarnings: string[] = [];
+
+    // Owned asset pool from character_assets and/or corporation assets
     const ownedPool = new Map<number, number>();
     if (req.useOwnedMaterials) {
-      const assetRows =
-        req.useAllCharactersAssets || !req.characterId
-          ? this.db.all<{ type_id: number; qty: number }>(
-              'SELECT type_id, SUM(quantity) AS qty FROM character_assets GROUP BY type_id'
-            )
-          : this.db.all<{ type_id: number; qty: number }>(
-              'SELECT type_id, SUM(quantity) AS qty FROM character_assets WHERE character_id = ? GROUP BY type_id',
-              [req.characterId]
-            );
-      for (const r of assetRows) {
-        if (r.qty > 0) ownedPool.set(r.type_id, r.qty);
+      if (includePersonal) {
+        const assetRows =
+          req.useAllCharactersAssets || !req.characterId
+            ? this.db.all<{ type_id: number; qty: number }>(
+                'SELECT type_id, SUM(quantity) AS qty FROM character_assets GROUP BY type_id'
+              )
+            : this.db.all<{ type_id: number; qty: number }>(
+                'SELECT type_id, SUM(quantity) AS qty FROM character_assets WHERE character_id = ? GROUP BY type_id',
+                [req.characterId]
+              );
+        for (const r of assetRows) {
+          if (r.qty > 0) ownedPool.set(r.type_id, (ownedPool.get(r.type_id) ?? 0) + r.qty);
+        }
+      }
+
+      if (includeCorp && targetCorpIds.length > 0) {
+        const corpResults = await Promise.all(
+          targetCorpIds.map((corpId) =>
+            this.fetchCorpAssets(corpId, allChars, req.characterId ?? undefined)
+          )
+        );
+        for (const res of corpResults) {
+          if (res.accessError) corpAccessWarnings.push(res.accessError);
+          for (const item of res.items) {
+            if (item.quantity > 0 && !SKIP_CORP_WRAPPER_TYPES.has(item.type_id)) {
+              ownedPool.set(item.type_id, (ownedPool.get(item.type_id) ?? 0) + item.quantity);
+            }
+          }
+        }
       }
     }
 
@@ -603,15 +989,32 @@ export class IndustryService {
       }
     ];
 
-    // Check missing blueprints against active character (and all registered characters)
-    const allChars = this.db.all<{ character_id: number; character_name: string }>(
-      'SELECT character_id, character_name FROM characters'
-    );
+    // Check missing blueprints against active character, all registered characters, and accessible player corporations
     const bpSetsByChar = new Map<number, { name: string; typeIds: Set<number> }>();
     await Promise.all(
       allChars.map(async (c) => {
         const typeIds = await this.getOwnedBlueprintTypeIdsForChar(c.character_id);
         bpSetsByChar.set(c.character_id, { name: c.character_name, typeIds });
+      })
+    );
+
+    const allPlayerCorpIds = this.resolveTargetCorpIds(allChars, null, null);
+    const targetCorpSet = new Set(targetCorpIds);
+    const bpSetsByCorp = new Map<number, { name: string; typeIds: Set<number> }>();
+    await Promise.all(
+      allPlayerCorpIds.map(async (corpId) => {
+        const [bpRes, corpInfo] = await Promise.all([
+          this.fetchCorpBlueprints(corpId, allChars, req.characterId ?? undefined),
+          this.fetchCorpInfo(corpId)
+        ]);
+        if (bpRes.accessError && targetCorpSet.has(corpId)) {
+          corpAccessWarnings.push(bpRes.accessError);
+        }
+        const typeIds = new Set<number>(bpRes.rows.map((r) => r.type_id));
+        bpSetsByCorp.set(corpId, {
+          name: this.formatCorpLabel(corpId, corpInfo),
+          typeIds
+        });
       })
     );
 
@@ -622,7 +1025,19 @@ export class IndustryService {
       let otherOwner: string | null = null;
       for (const [cid, info] of bpSetsByChar.entries()) {
         if (info.typeIds.has(spec.blueprintTypeId)) {
-          if (req.useAllCharactersAssets || !req.characterId || cid === req.characterId) {
+          if (
+            includePersonal &&
+            (req.useAllCharactersAssets || !req.characterId || cid === req.characterId)
+          ) {
+            ownedInScope = true;
+          } else if (!otherOwner) {
+            otherOwner = info.name;
+          }
+        }
+      }
+      for (const [corpId, info] of bpSetsByCorp.entries()) {
+        if (info.typeIds.has(spec.blueprintTypeId)) {
+          if (includeCorp && targetCorpSet.has(corpId)) {
             ownedInScope = true;
           } else if (!otherOwner) {
             otherOwner = info.name;
@@ -682,6 +1097,7 @@ export class IndustryService {
       totalTreeTimeSeconds,
       appliedMfgImplantBonusPct,
       implants,
+      corpAccessWarning: corpAccessWarnings[0] ?? null,
       pilotSkillsSummary
     };
   }
@@ -729,150 +1145,202 @@ export class IndustryService {
     return null;
   }
 
-  async listOwnedBlueprints(characterId: number | null, includeCorp = false): Promise<OwnedBlueprintDto[]> {
+  async listOwnedBlueprints(
+    characterId: number | null,
+    includeCorp = false,
+    options?: { corporationId?: number | null; corpOnly?: boolean }
+  ): Promise<OwnedBlueprintDto[]> {
+    const corpOnly = Boolean(options?.corpOnly);
+    const targetCorporationId = options?.corporationId ?? null;
+    const fetchCorp = includeCorp || corpOnly || Boolean(targetCorporationId);
+    const allChars = this.listRegisteredCharsWithScopes();
+    if (allChars.length === 0) return [];
+
     const chars =
       characterId !== null
-        ? this.db.all<{ character_id: number; character_name: string; corporation_id: number | null }>(
-            'SELECT character_id, character_name, corporation_id FROM characters WHERE character_id = ?',
-            [characterId]
-          )
-        : this.db.all<{ character_id: number; character_name: string; corporation_id: number | null }>(
-            'SELECT character_id, character_name, corporation_id FROM characters ORDER BY character_name ASC'
-          );
-
-    if (chars.length === 0) return [];
-
-    // Load asset hierarchy from SQLite so blueprints inside containers/ships resolve to their station/structure
-    const assetRows = this.db.all<{
-      item_id: number;
-      location_id: number;
-      type_id: number;
-      type_name: string | null;
-      custom_name: string | null;
-    }>(
-      `SELECT a.item_id, a.location_id, a.type_id, t.type_name, an.name AS custom_name
-       FROM character_assets a
-       LEFT JOIN sde_inv_types t ON t.type_id = a.type_id
-       LEFT JOIN character_asset_names an ON an.character_id = a.character_id AND an.item_id = a.item_id`
-    );
-    const assetByItemId = new Map(assetRows.map((a) => [a.item_id, a]));
+        ? allChars.filter((c) => c.character_id === characterId)
+        : allChars;
 
     const out: OwnedBlueprintDto[] = [];
 
-    for (const ch of chars) {
-      const raw = await this.esiClient
-        .request<
-          Array<{
-            item_id: number;
-            type_id: number;
-            location_id: number;
-            location_flag: string;
-            quantity: number;
-            runs: number;
-            material_efficiency: number;
-            time_efficiency: number;
-          }>
-        >(`/characters/${ch.character_id}/blueprints/`, { characterId: ch.character_id })
-        .catch(() => []);
+    if (!corpOnly) {
+      // Load personal asset hierarchy from SQLite so blueprints inside containers/ships resolve to their station/structure
+      const assetRows = this.db.all<{
+        item_id: number;
+        location_id: number;
+        type_id: number;
+        type_name: string | null;
+        custom_name: string | null;
+      }>(
+        `SELECT a.item_id, a.location_id, a.type_id, t.type_name, an.name AS custom_name
+         FROM character_assets a
+         LEFT JOIN sde_inv_types t ON t.type_id = a.type_id
+         LEFT JOIN character_asset_names an ON an.character_id = a.character_id AND an.item_id = a.item_id`
+      );
+      const assetByItemId = new Map(assetRows.map((a) => [a.item_id, a]));
 
-      const rows = Array.isArray(raw) ? raw : [];
-      this.ownedBpCache.set(ch.character_id, {
-        at: Date.now(),
-        typeIds: new Set(rows.map((r) => r.type_id))
-      });
+      for (const ch of chars) {
+        const raw = await this.esiClient
+          .requestAllPages<RawBlueprintRow>(`/characters/${ch.character_id}/blueprints/`, {
+            characterId: ch.character_id
+          })
+          .catch(() => [] as RawBlueprintRow[]);
 
-      for (const r of rows) {
-        // Walk up container/ship chain if location_id is an asset item_id
-        let rootId = r.location_id;
-        const chain: string[] = [];
-        const visited = new Set<number>([r.item_id]);
-        for (let hop = 0; hop < 6; hop++) {
-          const parent = assetByItemId.get(rootId);
-          if (!parent || visited.has(parent.item_id)) break;
-          visited.add(parent.item_id);
-          const pType = parent.type_name ?? `Type #${parent.type_id}`;
-          const pLabel =
-            parent.custom_name && parent.custom_name !== pType
-              ? `${parent.custom_name} (${pType})`
-              : pType;
-          chain.push(pLabel);
-          rootId = parent.location_id;
-        }
-
-        const rootName =
-          (await this.resolveRemoteLocationName(rootId, ch.character_id)) ??
-          (rootId >= 1_000_000_000_000
-            ? `Structure #${rootId}`
-            : rootId >= 60_000_000 && rootId < 64_000_000
-              ? `Station #${rootId}`
-              : `Location #${rootId}`);
-
-        const locationName = chain.length > 0 ? `${chain.join(' › ')} - ${rootName}` : rootName;
-        const destinationId = rootId >= 30_000_000 && !assetByItemId.has(rootId) ? rootId : null;
-
-        const bp = BP_BY_TYPE_ID.get(r.type_id);
-        const typeRow = !bp
-          ? this.db.get<{ type_name: string }>(
-              'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
-              [r.type_id]
-            )
-          : null;
-
-        out.push({
-          characterId: ch.character_id,
-          characterName: ch.character_name,
-          itemId: r.item_id,
-          typeId: r.type_id,
-          typeName: bp?.blueprintName ?? typeRow?.type_name ?? `Blueprint #${r.type_id}`,
-          productName: bp?.productName ?? '-',
-          activityId: bp?.activityId ?? 1,
-          locationId: r.location_id,
-          destinationId,
-          locationName,
-          locationFlag: r.location_flag,
-          quantity: r.quantity === -1 || r.quantity === -2 ? 1 : r.quantity,
-          runs: r.runs,
-          isBpo: r.runs === -1,
-          meLevel: r.material_efficiency,
-          teLevel: r.time_efficiency,
-          hasRecipe: Boolean(bp)
+        const rows = Array.isArray(raw) ? raw : [];
+        this.ownedBpCache.set(ch.character_id, {
+          at: Date.now(),
+          typeIds: new Set(rows.map((r) => r.type_id))
         });
+
+        for (const r of rows) {
+          let rootId = r.location_id;
+          const chain: string[] = [];
+          const visited = new Set<number>([r.item_id]);
+          for (let hop = 0; hop < 6; hop++) {
+            const parent = assetByItemId.get(rootId);
+            if (!parent || visited.has(parent.item_id)) break;
+            visited.add(parent.item_id);
+            const pType = parent.type_name ?? `Type #${parent.type_id}`;
+            const pLabel =
+              parent.custom_name && parent.custom_name !== pType
+                ? `${parent.custom_name} (${pType})`
+                : pType;
+            chain.push(pLabel);
+            rootId = parent.location_id;
+          }
+
+          const rootName =
+            (await this.resolveRemoteLocationName(rootId, ch.character_id)) ??
+            (rootId >= 1_000_000_000_000
+              ? `Structure #${rootId}`
+              : rootId >= 60_000_000 && rootId < 64_000_000
+                ? `Station #${rootId}`
+                : `Location #${rootId}`);
+
+          const locationName = chain.length > 0 ? `${chain.join(' › ')} - ${rootName}` : rootName;
+          const destinationId = rootId >= 30_000_000 && !assetByItemId.has(rootId) ? rootId : null;
+
+          const bp = BP_BY_TYPE_ID.get(r.type_id);
+          const typeRow = !bp
+            ? this.db.get<{ type_name: string }>(
+                'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
+                [r.type_id]
+              )
+            : null;
+
+          out.push({
+            characterId: ch.character_id,
+            characterName: ch.character_name,
+            itemId: r.item_id,
+            typeId: r.type_id,
+            typeName: bp?.blueprintName ?? typeRow?.type_name ?? `Blueprint #${r.type_id}`,
+            productName: bp?.productName ?? '-',
+            activityId: bp?.activityId ?? 1,
+            locationId: r.location_id,
+            destinationId,
+            locationName,
+            locationFlag: this.formatLocationFlag(r.location_flag),
+            quantity: r.quantity === -1 || r.quantity === -2 ? 1 : r.quantity,
+            runs: r.runs,
+            isBpo: r.runs === -1,
+            meLevel: r.material_efficiency,
+            teLevel: r.time_efficiency,
+            hasRecipe: Boolean(bp),
+            isCorp: false,
+            corporationId: null
+          });
+        }
       }
     }
 
-    if (includeCorp) {
-      const corpSeen = new Set<number>();
-      for (const ch of chars) {
-        if (!ch.corporation_id || corpSeen.has(ch.corporation_id)) continue;
-        corpSeen.add(ch.corporation_id);
-        const corpRaw = await this.esiClient
-          .request<
-            Array<{
-              item_id: number;
-              type_id: number;
-              location_id: number;
-              location_flag: string;
-              quantity: number;
-              runs: number;
-              material_efficiency: number;
-              time_efficiency: number;
-            }>
-          >(`/corporations/${ch.corporation_id}/blueprints/`, { characterId: ch.character_id })
-          .catch(() => []);
-        const corpList = Array.isArray(corpRaw) ? corpRaw : [];
-        if (corpList.length === 0) continue;
-        const corpInfo = await this.esiClient
-          .request<{ ticker?: string }>(`/corporations/${ch.corporation_id}/`)
-          .catch(() => null);
-        const corpLabel = corpInfo?.ticker ? `Corp [${corpInfo.ticker}]` : `Corp #${ch.corporation_id}`;
-        for (const r of corpList) {
+    if (fetchCorp) {
+      const targetCorpIds = this.resolveTargetCorpIds(allChars, characterId, targetCorporationId);
+      for (const corpId of targetCorpIds) {
+        const bpRes = await this.fetchCorpBlueprints(corpId, allChars, characterId ?? undefined);
+        if (bpRes.rows.length === 0 || !bpRes.fetchedByCharId) continue;
+
+        const fetcherChar = allChars.find((c) => c.character_id === bpRes.fetchedByCharId);
+        const [corpInfo, corpAssetsRes, hangarNames] = await Promise.all([
+          this.fetchCorpInfo(corpId),
+          this.fetchCorpAssets(corpId, allChars, bpRes.fetchedByCharId),
+          this.fetchCorpHangarDivisions(corpId, bpRes.fetchedByCharId, fetcherChar?.scopes ?? [])
+        ]);
+        const corpLabel = this.formatCorpLabel(corpId, corpInfo);
+        const corpAssetByItemId = new Map(corpAssetsRes.items.map((a) => [a.item_id, a]));
+
+        // Fetch custom names for containers referenced by corp blueprints
+        const now = Date.now();
+        let corpAssetNames = this.corpAssetNamesCache.get(corpId);
+        if (!corpAssetNames || now - corpAssetNames.at >= CORP_NAMES_TTL_MS) {
+          const containerIds = Array.from(
+            new Set(
+              bpRes.rows
+                .map((r) => corpAssetByItemId.get(r.location_id))
+                .filter((p): p is RawCorpAssetRow => Boolean(p && p.is_singleton && p.type_id !== 27))
+                .map((p) => p.item_id)
+            )
+          );
+          const namesMap = new Map<number, string>();
+          const assetsCharId = corpAssetsRes.fetchedByCharId ?? bpRes.fetchedByCharId;
+          if (containerIds.length > 0 && assetsCharId) {
+            for (let i = 0; i < containerIds.length; i += 1000) {
+              const chunk = containerIds.slice(i, i + 1000);
+              const res = await this.esiClient
+                .request<Array<{ item_id: number; name: string }>>(
+                  `/corporations/${corpId}/assets/names/`,
+                  { method: 'POST', characterId: assetsCharId, body: chunk }
+                )
+                .catch(() => []);
+              for (const nr of Array.isArray(res) ? res : []) {
+                if (nr.name && nr.name !== 'None') namesMap.set(nr.item_id, nr.name);
+              }
+            }
+          }
+          corpAssetNames = { at: now, names: namesMap };
+          this.corpAssetNamesCache.set(corpId, corpAssetNames);
+        }
+
+        for (const r of bpRes.rows) {
+          let rootId = r.location_id;
+          let effectiveFlag = r.location_flag;
+          const chain: string[] = [];
+          const visited = new Set<number>([r.item_id]);
+          for (let hop = 0; hop < 6; hop++) {
+            const parent = corpAssetByItemId.get(rootId);
+            if (!parent || visited.has(parent.item_id)) break;
+            visited.add(parent.item_id);
+            if (
+              /^CorpSAG[1-7]$/.test(parent.location_flag) ||
+              parent.location_flag === 'CorpDeliveries'
+            ) {
+              effectiveFlag = parent.location_flag;
+            }
+            // Skip Office wrapper (type_id 27) in display chain, but keep walking to its Station/Structure
+            if (parent.type_id !== 27) {
+              const pTypeRow = this.db.get<{ type_name: string }>(
+                'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
+                [parent.type_id]
+              );
+              const pType = pTypeRow?.type_name ?? `Type #${parent.type_id}`;
+              const customName = corpAssetNames.names.get(parent.item_id);
+              const pLabel = customName && customName !== pType ? `${customName} (${pType})` : pType;
+              chain.push(pLabel);
+            }
+            rootId = parent.location_id;
+          }
+
           const rootName =
-            (await this.resolveRemoteLocationName(r.location_id, ch.character_id)) ??
-            (r.location_id >= 1_000_000_000_000
-              ? `Structure #${r.location_id}`
-              : r.location_id >= 60_000_000 && r.location_id < 64_000_000
-                ? `Station #${r.location_id}`
-                : `Location #${r.location_id}`);
+            (await this.resolveRemoteLocationName(rootId, bpRes.fetchedByCharId)) ??
+            (rootId >= 1_000_000_000_000
+              ? `Structure #${rootId}`
+              : rootId >= 60_000_000 && rootId < 64_000_000
+                ? `Station #${rootId}`
+                : `Location #${rootId}`);
+
+          const locationName = chain.length > 0 ? `${chain.join(' › ')} - ${rootName}` : rootName;
+          const destinationId =
+            rootId >= 30_000_000 && !corpAssetByItemId.has(rootId) ? rootId : null;
+
           const bp = BP_BY_TYPE_ID.get(r.type_id);
           const typeRow = !bp
             ? this.db.get<{ type_name: string }>(
@@ -881,7 +1349,7 @@ export class IndustryService {
               )
             : null;
           out.push({
-            characterId: ch.character_id,
+            characterId: bpRes.fetchedByCharId,
             characterName: corpLabel,
             itemId: r.item_id,
             typeId: r.type_id,
@@ -889,16 +1357,17 @@ export class IndustryService {
             productName: bp?.productName ?? '-',
             activityId: bp?.activityId ?? 1,
             locationId: r.location_id,
-            destinationId: r.location_id >= 30_000_000 ? r.location_id : null,
-            locationName: rootName,
-            locationFlag: r.location_flag,
+            destinationId,
+            locationName,
+            locationFlag: this.formatLocationFlag(effectiveFlag, hangarNames),
             quantity: r.quantity === -1 || r.quantity === -2 ? 1 : r.quantity,
             runs: r.runs,
             isBpo: r.quantity === -1 || r.runs === -1,
             meLevel: r.material_efficiency,
             teLevel: r.time_efficiency,
             hasRecipe: Boolean(bp),
-            isCorp: true
+            isCorp: true,
+            corporationId: corpId
           });
         }
       }
@@ -907,83 +1376,172 @@ export class IndustryService {
     return out.sort((a, b) => a.typeName.localeCompare(b.typeName));
   }
 
-  async listCharacterJobs(characterId: number | null): Promise<CharacterIndustryJobDto[]> {
+  async listCharacterJobs(
+    characterId: number | null,
+    includeCorp = false,
+    options?: { corporationId?: number | null; corpOnly?: boolean }
+  ): Promise<CharacterIndustryJobDto[]> {
+    const corpOnly = Boolean(options?.corpOnly);
+    const targetCorporationId = options?.corporationId ?? null;
+    const fetchCorp = includeCorp || corpOnly || Boolean(targetCorporationId);
+    const allChars = this.listRegisteredCharsWithScopes();
+    if (allChars.length === 0) return [];
+
     const chars =
       characterId !== null
-        ? this.db.all<{ character_id: number; character_name: string }>(
-            'SELECT character_id, character_name FROM characters WHERE character_id = ?',
-            [characterId]
-          )
-        : this.db.all<{ character_id: number; character_name: string }>(
-            'SELECT character_id, character_name FROM characters ORDER BY character_name ASC'
-          );
+        ? allChars.filter((c) => c.character_id === characterId)
+        : allChars;
 
-    if (chars.length === 0) return [];
-    const out: CharacterIndustryJobDto[] = [];
+    const charNameById = new Map<number, string>(
+      allChars.map((c) => [c.character_id, c.character_name])
+    );
+    const jobMap = new Map<number, CharacterIndustryJobDto>();
 
-    for (const ch of chars) {
-      const raw = await this.esiClient
-        .request<
-          Array<{
-            job_id: number;
-            activity_id: number;
-            blueprint_type_id: number;
-            product_type_id?: number;
-            runs: number;
-            status: string;
-            start_date: string;
-            end_date: string;
-            facility_id: number;
-            cost?: number;
-          }>
-        >(`/characters/${ch.character_id}/industry/jobs/`, {
-          characterId: ch.character_id,
-          query: { include_completed: true }
-        })
-        .catch(() => []);
+    if (!corpOnly) {
+      for (const ch of chars) {
+        const raw = await this.esiClient
+          .requestAllPages<RawIndustryJobRow>(`/characters/${ch.character_id}/industry/jobs/`, {
+            characterId: ch.character_id,
+            query: { include_completed: true }
+          })
+          .catch(() => [] as RawIndustryJobRow[]);
 
-      const rows = Array.isArray(raw) ? raw : [];
-      for (const j of rows) {
-        const bp = BP_BY_TYPE_ID.get(j.blueprint_type_id);
-        const bpTypeRow = !bp
-          ? this.db.get<{ type_name: string }>(
-              'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
-              [j.blueprint_type_id]
-            )
-          : null;
-        const prodTypeRow = j.product_type_id
-          ? this.db.get<{ type_name: string }>(
-              'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
-              [j.product_type_id]
-            )
-          : null;
+        const rows = Array.isArray(raw) ? raw : [];
+        for (const j of rows) {
+          const bp = BP_BY_TYPE_ID.get(j.blueprint_type_id);
+          const bpTypeRow = !bp
+            ? this.db.get<{ type_name: string }>(
+                'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
+                [j.blueprint_type_id]
+              )
+            : null;
+          const prodTypeRow = j.product_type_id
+            ? this.db.get<{ type_name: string }>(
+                'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
+                [j.product_type_id]
+              )
+            : null;
 
-        const facilityName =
-          (await this.resolveRemoteLocationName(j.facility_id, ch.character_id)) ??
-          `Facility #${j.facility_id}`;
+          const facilityName =
+            (await this.resolveRemoteLocationName(j.facility_id, ch.character_id)) ??
+            `Facility #${j.facility_id}`;
 
-        out.push({
-          characterId: ch.character_id,
-          characterName: ch.character_name,
-          jobId: j.job_id,
-          activityId: j.activity_id,
-          activityName: ACTIVITY_NAMES[j.activity_id] ?? `Activity #${j.activity_id}`,
-          blueprintTypeId: j.blueprint_type_id,
-          blueprintName: bp?.blueprintName ?? bpTypeRow?.type_name ?? `Blueprint #${j.blueprint_type_id}`,
-          productTypeId: j.product_type_id ?? bp?.productTypeId ?? 0,
-          productName: prodTypeRow?.type_name ?? bp?.productName ?? '-',
-          runs: j.runs,
-          status: j.status,
-          startDate: Date.parse(j.start_date) || 0,
-          endDate: Date.parse(j.end_date) || 0,
-          facilityId: j.facility_id,
-          facilityName,
-          cost: j.cost ?? 0
-        });
+          jobMap.set(j.job_id, {
+            characterId: ch.character_id,
+            characterName: ch.character_name,
+            jobId: j.job_id,
+            activityId: j.activity_id,
+            activityName: ACTIVITY_NAMES[j.activity_id] ?? `Activity #${j.activity_id}`,
+            blueprintTypeId: j.blueprint_type_id,
+            blueprintName: bp?.blueprintName ?? bpTypeRow?.type_name ?? `Blueprint #${j.blueprint_type_id}`,
+            productTypeId: j.product_type_id ?? bp?.productTypeId ?? 0,
+            productName: prodTypeRow?.type_name ?? bp?.productName ?? '-',
+            runs: j.runs,
+            status: j.status,
+            startDate: Date.parse(j.start_date) || 0,
+            endDate: Date.parse(j.end_date) || 0,
+            facilityId: j.facility_id,
+            facilityName,
+            cost: j.cost ?? 0,
+            isCorp: false,
+            corporationId: null,
+            installerId: ch.character_id,
+            installerName: ch.character_name
+          });
+        }
       }
     }
 
-    return out.sort((a, b) => b.endDate - a.endDate);
+    if (fetchCorp) {
+      const targetCorpIds = this.resolveTargetCorpIds(allChars, characterId, targetCorporationId);
+      for (const corpId of targetCorpIds) {
+        const jobsRes = await this.fetchCorpJobs(corpId, allChars, characterId ?? undefined);
+        if (jobsRes.rows.length === 0 || !jobsRes.fetchedByCharId) continue;
+
+        const corpInfo = await this.fetchCorpInfo(corpId);
+        const corpLabel = this.formatCorpLabel(corpId, corpInfo);
+
+        const unknownInstallers = Array.from(
+          new Set(
+            jobsRes.rows
+              .map((j) => j.installer_id)
+              .filter(
+                (id): id is number =>
+                  typeof id === 'number' &&
+                  id > 0 &&
+                  !charNameById.has(id) &&
+                  !this.characterNameCache.has(id)
+              )
+          )
+        );
+        for (let i = 0; i < unknownInstallers.length; i += 500) {
+          const chunk = unknownInstallers.slice(i, i + 500);
+          const resolved = await this.esiClient
+            .request<Array<{ id: number; name: string }>>('/universe/names/', {
+              method: 'POST',
+              body: chunk
+            })
+            .catch(() => []);
+          for (const entry of Array.isArray(resolved) ? resolved : []) {
+            if (entry.id && entry.name) this.characterNameCache.set(entry.id, entry.name);
+          }
+        }
+
+        for (const j of jobsRes.rows) {
+          const bp = BP_BY_TYPE_ID.get(j.blueprint_type_id);
+          const bpTypeRow = !bp
+            ? this.db.get<{ type_name: string }>(
+                'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
+                [j.blueprint_type_id]
+              )
+            : null;
+          const prodTypeRow = j.product_type_id
+            ? this.db.get<{ type_name: string }>(
+                'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
+                [j.product_type_id]
+              )
+            : null;
+
+          const facilityName =
+            (await this.resolveRemoteLocationName(j.facility_id, jobsRes.fetchedByCharId)) ??
+            `Facility #${j.facility_id}`;
+
+          const installerId = j.installer_id ?? null;
+          const installerName =
+            installerId !== null
+              ? charNameById.get(installerId) ??
+                this.characterNameCache.get(installerId) ??
+                `Pilot #${installerId}`
+              : null;
+
+          // Overwrite any duplicate from personal jobs so corp context (isCorp, corpLabel, installerName) is preserved
+          jobMap.set(j.job_id, {
+            characterId: jobsRes.fetchedByCharId,
+            characterName: corpLabel,
+            jobId: j.job_id,
+            activityId: j.activity_id,
+            activityName: ACTIVITY_NAMES[j.activity_id] ?? `Activity #${j.activity_id}`,
+            blueprintTypeId: j.blueprint_type_id,
+            blueprintName: bp?.blueprintName ?? bpTypeRow?.type_name ?? `Blueprint #${j.blueprint_type_id}`,
+            productTypeId: j.product_type_id ?? bp?.productTypeId ?? 0,
+            productName: prodTypeRow?.type_name ?? bp?.productName ?? '-',
+            runs: j.runs,
+            status: j.status,
+            startDate: Date.parse(j.start_date) || 0,
+            endDate: Date.parse(j.end_date) || 0,
+            facilityId: j.facility_id,
+            facilityName,
+            cost: j.cost ?? 0,
+            isCorp: true,
+            corporationId: corpId,
+            installerId,
+            installerName
+          });
+        }
+      }
+    }
+
+    return Array.from(jobMap.values()).sort((a, b) => b.endDate - a.endDate);
   }
 }
 

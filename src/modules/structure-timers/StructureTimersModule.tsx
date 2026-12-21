@@ -15,6 +15,41 @@ import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type { StructureTimerRow } from '@shared/types/modules-data';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { PilotSelector } from '@/core/components/PilotSelector';
+import { useAccounts } from '@/core/contexts/AccountContext';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
+import { ModalShell } from '@/core/components/ModalShell';
+
+const CUSTOM_STRUCTURE_TYPES = [
+  'Astrahus',
+  'Fortizar',
+  'Keepstar',
+  'Athanor',
+  'Tatara',
+  'Raitaru',
+  'Azbel',
+  'Sotiyo',
+  'Metenox Moon Drill',
+  'Ansiblex Jump Gate',
+  'Orbital Skyhook',
+  'Mobile Depot',
+  'Customs Office (POCO)',
+  'Control Tower (POS)',
+  'Sovereignty Hub',
+  'War HQ'
+] as const;
+
+const CUSTOM_TIMER_TYPES = [
+  { value: 'Shield', label: 'Shield' },
+  { value: 'Armor', label: 'Armor' },
+  { value: 'Hull', label: 'Hull' },
+  { value: 'Anchoring', label: 'Anchoring' },
+  { value: 'War', label: 'War / Mutual' }
+] as const;
 
 type StructuresTab = 'my-structures' | 'custom-timers';
 
@@ -31,6 +66,8 @@ function formatCountdown(targetMs: number | null, nowMs: number): string {
 }
 
 export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [destCharId, setDestCharId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<StructuresTab>('my-structures');
   const [structures, setStructures] = useState<StructureTimerRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -136,7 +173,7 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
     structureType: string;
     solarSystemId: number;
     solarSystemName: string;
-    timerKind: 'shield_vulnerable' | 'armor_reinforce' | 'hull_reinforce';
+    timerKind: string;
     expiresInput: string;
   } | null>(null);
 
@@ -148,16 +185,21 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
       const pad = (n: number) => String(n).padStart(2, '0');
       expiresInput = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
     }
+    const normalizedKind =
+      s.timerKind && CUSTOM_TIMER_TYPES.some((t) => t.value === s.timerKind)
+        ? s.timerKind
+        : s.state === 'shield_vulnerable'
+          ? 'Shield'
+          : s.state === 'hull_reinforce'
+            ? 'Hull'
+            : 'Armor';
     setEditingTimer({
       manualId: s.manualId,
       name: s.name,
       structureType: s.structureType,
       solarSystemId: s.solarSystemId,
       solarSystemName: s.solarSystemName,
-      timerKind:
-        s.state === 'shield_vulnerable' || s.state === 'armor_reinforce' || s.state === 'hull_reinforce'
-          ? s.state
-          : 'armor_reinforce',
+      timerKind: normalizedKind,
       expiresInput
     });
   };
@@ -198,14 +240,17 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
     await load();
   };
 
+  const effectiveCharId = resolveTargetPilotId(destCharId, activeCharacterId, characters);
+  const effectivePilotName = getPilotName(effectiveCharId, characters);
+
   const handleSetDest = async (solarSystemId: number, systemName: string) => {
-    if (activeCharacterId === null) {
-      setStatusMsg('Select a single character in the top bar to set destination.');
+    if (!effectiveCharId) {
+      setStatusMsg('Link or select a pilot first to set autopilot destination.');
       return;
     }
     try {
-      await window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, solarSystemId, true, false);
-      setStatusMsg(`Destination set to ${systemName}.`);
+      await window.eveLens.nav.setAutopilotWaypoint(effectiveCharId, solarSystemId, true, false);
+      setStatusMsg(formatAutopilotStatus('destination', systemName, effectivePilotName));
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Failed to set destination');
     }
@@ -293,8 +338,18 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          {statusMsg && <span className="text-xs text-eve-accent">{statusMsg}</span>}
+        <div className="flex flex-wrap items-center gap-3">
+          {statusMsg && (
+            <span role="status" aria-live="polite" className="text-xs text-eve-accent">
+              {statusMsg}
+            </span>
+          )}
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setDestCharId}
+            label="Autopilot"
+          />
           <button
             type="button"
             disabled={loading}
@@ -350,7 +405,7 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
           <div className="flex-1 overflow-auto">
             {myStructures.length === 0 ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-                No corporation structures found for the active character. Ensure your character has corp structure permissions and click Sync ESI Structures.
+                No corporation structures found for the active character. Ensure your character has corp structure permissions and click Sync Structures.
               </div>
             ) : (
               <table className="w-full border-collapse text-left text-xs">
@@ -439,7 +494,12 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
                         <button
                           type="button"
                           onClick={() => void handleSetDest(s.solarSystemId, s.solarSystemName)}
-                          className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] text-eve-accent"
+                          title={
+                            effectivePilotName
+                              ? `Set destination for ${effectivePilotName}`
+                              : 'Set destination'
+                          }
+                          className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] text-eve-accent hover:bg-eve-accent/25"
                         >
                           <Navigation className="h-3 w-3" />
                           Set Dest
@@ -477,24 +537,7 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
                 onChange={(e) => setStructureType(e.target.value)}
                 className="border border-eve-border bg-eve-bg px-2 py-1.5 text-xs text-eve-text"
               >
-                {[
-                  'Astrahus',
-                  'Fortizar',
-                  'Keepstar',
-                  'Athanor',
-                  'Tatara',
-                  'Raitaru',
-                  'Azbel',
-                  'Sotiyo',
-                  'Metenox Moon Drill',
-                  'Ansiblex Jump Gate',
-                  'Orbital Skyhook',
-                  'Mobile Depot',
-                  'Customs Office (POCO)',
-                  'Control Tower (POS)',
-                  'Sovereignty Hub',
-                  'War HQ'
-                ].map((t) => (
+                {CUSTOM_STRUCTURE_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
@@ -605,7 +648,12 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
                             <button
                               type="button"
                               onClick={() => void handleSetDest(s.solarSystemId, s.solarSystemName)}
-                              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] text-eve-accent"
+                              title={
+                                effectivePilotName
+                                  ? `Set destination for ${effectivePilotName}`
+                                  : 'Set destination'
+                              }
+                              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] text-eve-accent hover:bg-eve-accent/25"
                             >
                               <Navigation className="h-3 w-3" />
                               Set Dest
@@ -643,26 +691,19 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
       )}
 
       {editingTimer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <ModalShell
+          onClose={() => setEditingTimer(null)}
+          title={`Edit Custom Timer (${editingTimer.solarSystemName})`}
+          maxWidthClass="max-w-md"
+          bodyClassName="p-4"
+        >
           <form
             onSubmit={(e) => void handleSaveEditManual(e)}
-            className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl"
+            className="space-y-3"
           >
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Edit Custom Timer ({editingTimer.solarSystemName})
-              </span>
-              <button
-                type="button"
-                onClick={() => setEditingTimer(null)}
-                className="text-xs text-eve-muted hover:text-eve-text"
-              >
-                ×
-              </button>
-            </div>
             <div className="space-y-2 text-xs">
               <label className="block space-y-1">
-                <span className="text-[10px] uppercase text-eve-muted">Structure Name</span>
+                <span className="text-[10px] uppercase text-eve-muted">Structure / Target Name</span>
                 <input
                   type="text"
                   value={editingTimer.name}
@@ -673,34 +714,46 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block space-y-1">
-                  <span className="text-[10px] uppercase text-eve-muted">Structure Type</span>
-                  <input
-                    type="text"
+                  <span className="text-[10px] uppercase text-eve-muted">Hull Type</span>
+                  <select
                     value={editingTimer.structureType}
                     onChange={(e) => setEditingTimer({ ...editingTimer, structureType: e.target.value })}
                     className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
-                  />
+                  >
+                    {!CUSTOM_STRUCTURE_TYPES.includes(
+                      editingTimer.structureType as (typeof CUSTOM_STRUCTURE_TYPES)[number]
+                    ) && (
+                      <option value={editingTimer.structureType}>{editingTimer.structureType}</option>
+                    )}
+                    {CUSTOM_STRUCTURE_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[10px] uppercase text-eve-muted">Timer State</span>
+                  <span className="text-[10px] uppercase text-eve-muted">Timer Type</span>
                   <select
                     value={editingTimer.timerKind}
                     onChange={(e) =>
                       setEditingTimer({
                         ...editingTimer,
-                        timerKind: e.target.value as 'shield_vulnerable' | 'armor_reinforce' | 'hull_reinforce'
+                        timerKind: e.target.value
                       })
                     }
                     className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
                   >
-                    <option value="shield_vulnerable">Shield Vulnerable</option>
-                    <option value="armor_reinforce">Armor Reinforce</option>
-                    <option value="hull_reinforce">Hull Reinforce</option>
+                    {CUSTOM_TIMER_TYPES.map((t) => (
+                      <option key={t.value} value={t.value}>
+                        {t.label}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
               <label className="block space-y-1">
-                <span className="text-[10px] uppercase text-eve-muted">Expires At</span>
+                <span className="text-[10px] uppercase text-eve-muted">Timer Exit (Local)</span>
                 <input
                   type="datetime-local"
                   value={editingTimer.expiresInput}
@@ -714,7 +767,7 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
               <button
                 type="button"
                 onClick={() => setEditingTimer(null)}
-                className="border border-eve-border px-3 py-1 text-xs text-eve-muted hover:text-eve-text"
+                className="border border-eve-border bg-eve-bg px-3 py-1 text-xs text-eve-muted hover:text-eve-text"
               >
                 Cancel
               </button>
@@ -726,7 +779,7 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
               </button>
             </div>
           </form>
-        </div>
+        </ModalShell>
       )}
 
       <ConfirmModal

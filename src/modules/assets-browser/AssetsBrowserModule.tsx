@@ -4,9 +4,23 @@ import type { ModuleProps } from '@shared/types/module';
 import type { AssetItemDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
+import {
+  OwnerScopeSelector,
+  ownerScopeToQueryParams,
+  type OwnerScopeValue
+} from '@/core/components/OwnerScopeSelector';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { usePlayerCorporations } from '@/core/hooks/usePlayerCorporations';
+import {
+  ASSET_ITEM_TAGS,
+  ASSET_LOCATION_TAGS,
+  getAssetLocationCategory,
+  matchesAssetSearchQuery,
+  matchesAssetTag,
+  type AssetFilterTag
+} from '@shared/utils/assetTags';
 import { formatIsk } from '@/core/utils/format';
 import { formatAutopilotStatus, getPilotName, resolveTargetPilotId } from '@/core/utils/targetPilot';
 
@@ -14,13 +28,12 @@ type AssetSortField = 'typeName' | 'characterName' | 'locationName' | 'quantity'
 
 export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
+  const playerCorps = usePlayerCorporations(characters);
   const [assets, setAssets] = useState<AssetItemDto[]>([]);
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(null);
-  const [selectedCorpId, setSelectedCorpId] = useState<number | null>(null);
+  const [ownerScope, setOwnerScope] = useState<OwnerScopeValue>({ kind: 'all_chars' });
   const [destCharId, setDestCharId] = useState<number | null>(null);
-  const [assetScope, setAssetScope] = useState<'player' | 'corp'>('player');
-  const includeCorp = assetScope === 'corp';
   const [search, setSearch] = useState('');
+  const [activeTags, setActiveTags] = useState<Set<AssetFilterTag>>(() => new Set());
   const [loading, setLoading] = useState(false);
   const [sortBy, setSortBy] = useState<AssetSortField>('totalValue');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
@@ -31,41 +44,10 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const destTargetCharId = resolveTargetPilotId(destCharId, activeCharacterId, characters);
   const destTargetPilotName = getPilotName(destTargetCharId, characters);
 
-  const [corpNames, setCorpNames] = useState<Record<number, string>>({});
-
-  const playerCorps = useMemo(() => {
-    const map = new Map<number, string>();
-    for (const c of characters) {
-      if (c.corporationId && c.corporationId >= 2_000_000) {
-        map.set(c.corporationId, corpNames[c.corporationId] ?? `Loading...`);
-      }
-    }
-    return Array.from(map.entries())
-      .map(([corporationId, corporationName]) => ({ corporationId, corporationName }))
-      .sort((a, b) => a.corporationName.localeCompare(b.corporationName));
-  }, [characters, corpNames]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void window.eveLens.analytics
-      .getAllCorporations()
-      .then((corps) => {
-        if (cancelled || !Array.isArray(corps)) return;
-        const next: Record<number, string> = {};
-        for (const corp of corps) {
-          if (corp.corporationId && corp.name) {
-            next[corp.corporationId] = corp.name;
-          }
-        }
-        setCorpNames(next);
-      })
-      .catch(() => {
-        // ignore if analytics service is unavailable
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const scopeParams = useMemo(
+    () => ownerScopeToQueryParams(ownerScope, activeCharacterId, characters),
+    [ownerScope, activeCharacterId, characters]
+  );
 
   const handleSetDestination = async (destId: number, label: string) => {
     if (!destTargetCharId) {
@@ -80,21 +62,42 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
     }
   };
 
-  const targetCharId = assetScope === 'corp' ? null : selectedCharId;
-
   const loadAssets = useCallback(async () => {
-    const list = await window.eveLens.assets.list(targetCharId, includeCorp);
+    const list = await window.eveLens.assets.list(scopeParams.characterId, scopeParams.includeCorp);
     setAssets(list);
-  }, [targetCharId, includeCorp]);
+  }, [scopeParams.characterId, scopeParams.includeCorp]);
 
   useEffect(() => {
     void loadAssets();
   }, [loadAssets]);
 
+  const handleScopeChange = async (nextScope: OwnerScopeValue) => {
+    setOwnerScope(nextScope);
+    const nextParams = ownerScopeToQueryParams(nextScope, activeCharacterId, characters);
+    if (nextParams.includeCorp) {
+      const existing = await window.eveLens.assets.list(nextParams.characterId, true);
+      if (existing.some((a) => a.isCorp)) {
+        setAssets(existing);
+        return;
+      }
+      setLoading(true);
+      try {
+        const synced = nextParams.corpOnly
+          ? await window.eveLens.assets.syncCorp(nextParams.corporationId)
+          : await window.eveLens.assets.sync(nextParams.characterId, true);
+        setAssets(synced);
+      } finally {
+        setLoading(false);
+      }
+    }
+  };
+
   const handleSync = async () => {
     setLoading(true);
     try {
-      const list = await window.eveLens.assets.sync(targetCharId, includeCorp);
+      const list = scopeParams.corpOnly
+        ? await window.eveLens.assets.syncCorp(scopeParams.corporationId)
+        : await window.eveLens.assets.sync(scopeParams.characterId, scopeParams.includeCorp);
       setAssets(list);
     } finally {
       setLoading(false);
@@ -113,37 +116,82 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
     (a: AssetItemDto) => {
       if (!a.isCorp) return a.characterName;
       const char = characters.find((c) => c.characterId === a.characterId);
-      const fullCorp = char?.corporationId ? corpNames[char.corporationId] : undefined;
-      if (!fullCorp) return a.characterName;
-      const tickerMatch = /\[[^\]]+\]/.exec(a.characterName);
-      return tickerMatch ? `${fullCorp} ${tickerMatch[0]}` : fullCorp;
+      const corp = char?.corporationId
+        ? playerCorps.find((c) => c.corporationId === char.corporationId)
+        : undefined;
+      if (!corp) return a.characterName;
+      return corp.ticker ? `${corp.name} [${corp.ticker}]` : corp.name;
     },
-    [characters, corpNames]
+    [characters, playerCorps]
   );
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const corpCharIds =
-      assetScope === 'corp' && selectedCorpId !== null
-        ? new Set(characters.filter((c) => c.corporationId === selectedCorpId).map((c) => c.characterId))
-        : null;
-    const scoped = assets.filter((a) => {
-      if (assetScope === 'corp') {
+  const scopedByOwner = useMemo(() => {
+    return assets.filter((a) => {
+      if (ownerScope.kind === 'all_with_corp') return true;
+      if (ownerScope.kind === 'all_chars') return !a.isCorp;
+      if (ownerScope.kind === 'all_corps') return a.isCorp;
+      if (ownerScope.kind === 'corp') {
         if (!a.isCorp) return false;
-        if (corpCharIds && !corpCharIds.has(a.characterId)) return false;
-        return true;
+        const ownerChar = characters.find((c) => c.characterId === a.characterId);
+        return ownerChar?.corporationId === ownerScope.corporationId;
       }
-      return !a.isCorp;
+      if (!a.isCorp) return a.characterId === ownerScope.characterId;
+      if (!ownerScope.includeCorp) return false;
+      const selectedChar = characters.find((c) => c.characterId === ownerScope.characterId);
+      const ownerChar = characters.find((c) => c.characterId === a.characterId);
+      return Boolean(
+        selectedChar?.corporationId &&
+          ownerChar?.corporationId === selectedChar.corporationId
+      );
     });
-    const list = q
-      ? scoped.filter(
-          (a) =>
-            a.typeName.toLowerCase().includes(q) ||
-            a.locationName.toLowerCase().includes(q) ||
-            a.characterName.toLowerCase().includes(q) ||
-            a.groupName.toLowerCase().includes(q)
-        )
-      : [...scoped];
+  }, [assets, ownerScope, characters]);
+
+  const tagCounts = useMemo(() => {
+    const counts: Record<AssetFilterTag, number> = {
+      player_structure: 0,
+      npc_station: 0,
+      asset_safety: 0,
+      in_space: 0,
+      ship: 0,
+      bpo: 0,
+      bpc: 0
+    };
+    for (const a of scopedByOwner) {
+      const locCat = getAssetLocationCategory(a);
+      if (locCat === 'player_structure') counts.player_structure += 1;
+      else if (locCat === 'npc_station') counts.npc_station += 1;
+      else if (locCat === 'asset_safety') counts.asset_safety += 1;
+      else if (locCat === 'in_space') counts.in_space += 1;
+      if (a.isShip) counts.ship += 1;
+      if (a.isBlueprint && !a.isBlueprintCopy) counts.bpo += 1;
+      if (a.isBlueprintCopy) counts.bpc += 1;
+    }
+    return counts;
+  }, [scopedByOwner]);
+
+  const toggleTag = (tag: AssetFilterTag) => {
+    setActiveTags((prev) => {
+      const next = new Set(prev);
+      if (next.has(tag)) next.delete(tag);
+      else next.add(tag);
+      return next;
+    });
+  };
+
+  const filtered = useMemo(() => {
+    const q = search.trim();
+    const activeLocTags = ASSET_LOCATION_TAGS.filter((t) => activeTags.has(t));
+    const activeItemTags = ASSET_ITEM_TAGS.filter((t) => activeTags.has(t));
+
+    const list = scopedByOwner.filter((a) => {
+      if (activeLocTags.length > 0 && !activeLocTags.some((t) => matchesAssetTag(a, t))) {
+        return false;
+      }
+      if (activeItemTags.length > 0 && !activeItemTags.some((t) => matchesAssetTag(a, t))) {
+        return false;
+      }
+      return matchesAssetSearchQuery(a, q);
+    });
 
     const mult = sortDir === 'asc' ? 1 : -1;
     list.sort((a, b) => {
@@ -153,7 +201,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
       return (a[sortBy] - b[sortBy]) * mult;
     });
     return list;
-  }, [assets, assetScope, search, sortBy, sortDir]);
+  }, [scopedByOwner, activeTags, search, sortBy, sortDir]);
 
   const totalIsk = useMemo(() => filtered.reduce((s, a) => s + a.totalValue, 0), [filtered]);
 
@@ -162,15 +210,15 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
     if (!treeMode) {
       return filtered.slice(0, 2000).map((item) => ({ item, depth: 0, childCount: 0 }));
     }
-    const qActive = search.trim().length > 0;
+    const filterActive = search.trim().length > 0 || activeTags.size > 0;
     const allById = new Map<number, AssetItemDto>();
     for (const a of assets) allById.set(a.itemId, a);
 
-    // When searching, include matching items plus their ancestor ships/containers so hierarchy stays intact
+    // When filtering, include matching items plus their ancestor ships/containers so hierarchy stays intact
     const visibleSet = new Set<number>();
     for (const a of filtered) {
       visibleSet.add(a.itemId);
-      if (qActive) {
+      if (filterActive) {
         let curr: AssetItemDto | undefined = a;
         for (let hop = 0; hop < 6 && curr?.parentItemId !== null && curr?.parentItemId !== undefined; hop++) {
           const p = allById.get(curr.parentItemId);
@@ -181,7 +229,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
       }
     }
 
-    const visibleItems = qActive ? assets.filter((a) => visibleSet.has(a.itemId)) : filtered;
+    const visibleItems = filterActive ? assets.filter((a) => visibleSet.has(a.itemId)) : filtered;
     const childrenByParent = new Map<number, AssetItemDto[]>();
     const roots: AssetItemDto[] = [];
     for (const a of visibleItems) {
@@ -201,13 +249,13 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
       visited.add(node.itemId);
       const kids = (childrenByParent.get(node.itemId) ?? []).filter((k) => !visited.has(k.itemId));
       out.push({ item: node, depth, childCount: kids.length });
-      if (kids.length > 0 && (qActive || expandedContainers.has(node.itemId))) {
+      if (kids.length > 0 && (filterActive || expandedContainers.has(node.itemId))) {
         for (const k of kids) walk(k, depth + 1);
       }
     };
     for (const r of roots) walk(r, 0);
     return out;
-  }, [assets, filtered, treeMode, search, expandedContainers]);
+  }, [assets, filtered, treeMode, search, activeTags, expandedContainers]);
 
   const expandAllContainers = () => {
     const parents = new Set<number>();
@@ -220,107 +268,120 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   return (
     <div className="relative flex h-full flex-col gap-3 p-4 overflow-hidden">
       {loading && <LoadingOverlay label="Syncing assets from ESI..." />}
-      <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-eve-muted" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search item, location, or pilot..."
-              className="w-60 border border-eve-border bg-eve-bg py-1 pl-8 pr-3 text-xs text-eve-text"
-            />
+      <div className="photon-panel flex flex-col gap-2 px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-eve-muted" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search item, location, pilot, or tag (npc, player, bpc)..."
+                className="w-72 border border-eve-border bg-eve-bg py-1 pl-8 pr-3 text-xs text-eve-text"
+              />
+            </div>
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setAssetScope('player')}
-              className={`border px-2.5 py-1 text-[11px] font-semibold ${
-                assetScope === 'player'
-                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
-              }`}
-            >
-              Player Assets
-            </button>
-            <button
-              type="button"
-              onClick={() => setAssetScope('corp')}
-              className={`border px-2.5 py-1 text-[11px] font-semibold ${
-                assetScope === 'corp'
-                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-                  : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
-              }`}
-            >
-              Corp Assets
-            </button>
+
+          <div className="flex flex-col items-end gap-1.5">
+            <div className="flex items-center gap-2">
+              <OwnerScopeSelector
+                characters={characters}
+                corporations={playerCorps}
+                value={ownerScope}
+                onChange={(next) => void handleScopeChange(next)}
+                label="Owner"
+              />
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handleSync()}
+                className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Sync Assets
+              </button>
+            </div>
+            <PilotSelector
+              characters={characters}
+              value={destTargetCharId}
+              onChange={setDestCharId}
+              label="Send destination to"
+            />
           </div>
         </div>
 
-        <div className="flex flex-col items-end gap-1.5">
-          <div className="flex items-center gap-2">
-            {assetScope === 'corp' ? (
-              <select
-                value={selectedCorpId === null ? 'all' : String(selectedCorpId)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  const nextCorpId = v === 'all' ? null : Number(v);
-                  setSelectedCorpId(nextCorpId);
-                  const charIdForCorp =
-                    nextCorpId === null
-                      ? null
-                      : characters.find((c) => c.corporationId === nextCorpId)?.characterId ?? null;
-                  setLoading(true);
-                  void window.eveLens.assets
-                    .sync(charIdForCorp, true)
-                    .then((list) => setAssets(list))
-                    .finally(() => setLoading(false));
-                }}
-                aria-label="Select corporation"
-                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text outline-none focus:border-eve-accent"
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-eve-border/50 pt-2 text-[11px]">
+          <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-eve-muted">
+            Tags:
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveTags(new Set())}
+            className={`border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+              activeTags.size === 0
+                ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+            }`}
+          >
+            All ({scopedByOwner.length.toLocaleString()})
+          </button>
+          {(
+            [
+              {
+                tag: 'player_structure' as AssetFilterTag,
+                label: 'Player Structure',
+                activeCls: 'border-eve-warning/70 bg-eve-warning/15 text-eve-warning'
+              },
+              {
+                tag: 'npc_station' as AssetFilterTag,
+                label: 'NPC Station',
+                activeCls: 'border-eve-success/70 bg-eve-success/15 text-eve-success'
+              },
+              {
+                tag: 'asset_safety' as AssetFilterTag,
+                label: 'Asset Safety',
+                activeCls: 'border-eve-danger/70 bg-eve-danger/15 text-eve-danger'
+              },
+              {
+                tag: 'in_space' as AssetFilterTag,
+                label: 'In Space',
+                activeCls: 'border-eve-accent/70 bg-eve-accent-muted text-eve-accent'
+              },
+              {
+                tag: 'ship' as AssetFilterTag,
+                label: 'Ships',
+                activeCls: 'border-eve-accent/70 bg-eve-accent-muted text-eve-accent'
+              },
+              {
+                tag: 'bpo' as AssetFilterTag,
+                label: 'BPO',
+                activeCls: 'border-eve-accent/70 bg-eve-accent-muted text-eve-accent'
+              },
+              {
+                tag: 'bpc' as AssetFilterTag,
+                label: 'BPC',
+                activeCls: 'border-eve-warning/70 bg-eve-warning/15 text-eve-warning'
+              }
+            ] as const
+          ).map((pill) => {
+            const isActive = activeTags.has(pill.tag);
+            const count = tagCounts[pill.tag];
+            return (
+              <button
+                key={pill.tag}
+                type="button"
+                onClick={() => toggleTag(pill.tag)}
+                className={`border px-2 py-0.5 text-[10px] font-semibold ${
+                  isActive
+                    ? pill.activeCls
+                    : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                }`}
               >
-                <option value="all">All Player Corporations</option>
-                {playerCorps.map((corp) => (
-                  <option key={corp.corporationId} value={String(corp.corporationId)}>
-                    {corp.corporationName}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <select
-                value={selectedCharId === null ? 'all' : String(selectedCharId)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setSelectedCharId(v === 'all' ? null : Number(v));
-                }}
-                aria-label="Select character"
-                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text outline-none focus:border-eve-accent"
-              >
-                <option value="all">All Registered Characters</option>
-                {characters.map((c) => (
-                  <option key={c.characterId} value={String(c.characterId)}>
-                    {c.characterName}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => void handleSync()}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Sync Assets
-            </button>
-          </div>
-          <PilotSelector
-            characters={characters}
-            value={destTargetCharId}
-            onChange={setDestCharId}
-            label="Send destination to"
-          />
+                {pill.label} ({count.toLocaleString()})
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -338,7 +399,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
         <div className="flex-1 overflow-auto">
           {filtered.length === 0 ? (
             <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-              Click Sync ESI Assets to load your characters&apos; hangars and items.
+              Click Sync Assets to load your characters&apos; hangars and items.
             </div>
           ) : (
             <table className="w-full border-collapse text-left text-xs">
@@ -374,7 +435,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                                   return next;
                                 });
                               }}
-                              className="rounded p-0.5 text-eve-accent hover:bg-eve-elevated"
+                              className="p-0.5 text-eve-accent hover:bg-eve-elevated"
                             >
                               {isExpanded ? (
                                 <ChevronDown className="h-3.5 w-3.5" />
@@ -385,12 +446,29 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                           ) : (
                             <span className="w-4 shrink-0" />
                           )}
-                          <EveIcon path={`types/${a.typeId}/icon?size=64`} size={22} alt={a.typeName} />
+                          <EveIcon
+                            path={
+                              a.isBlueprint
+                                ? `types/${a.typeId}/${a.isBlueprintCopy ? 'bpc' : 'bp'}?size=64`
+                                : `types/${a.typeId}/icon?size=64`
+                            }
+                            size={22}
+                            alt={a.typeName}
+                          />
                           <div>
-                            <div className="font-medium text-eve-text">
-                              {a.typeName}
+                            <div className="flex items-center gap-1.5 font-medium text-eve-text">
+                              <span>{a.typeName}</span>
+                              {a.isBlueprintCopy ? (
+                                <span className="border border-eve-warning/60 bg-eve-warning/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-warning">
+                                  BPC
+                                </span>
+                              ) : a.isBlueprint ? (
+                                <span className="border border-eve-accent/60 bg-eve-accent-muted px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-accent">
+                                  BPO
+                                </span>
+                              ) : null}
                               {childCount > 0 && (
-                                <span className="ml-1.5 rounded bg-eve-accent-muted/40 px-1.5 py-0.2 text-[10px] text-eve-accent">
+                                <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.5 text-[10px] text-eve-accent">
                                   {childCount} inside
                                 </span>
                               )}
@@ -399,20 +477,54 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-eve-text">{getOwnerLabel(a)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-eve-text">{getOwnerLabel(a)}</td>
                       <td className="px-3 py-2 text-eve-muted">
-                        {a.locationName} <span className="text-[10px] text-eve-text/70">[{a.locationFlag}]</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{a.locationName}</span>
+                          <span className="text-[10px] text-eve-text/70">[{a.locationFlag}]</span>
+                          {(() => {
+                            const locCat = getAssetLocationCategory(a);
+                            if (locCat === 'player_structure') {
+                              return (
+                                <span className="border border-eve-warning/50 bg-eve-warning/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-warning">
+                                  PLAYER
+                                </span>
+                              );
+                            }
+                            if (locCat === 'npc_station') {
+                              return (
+                                <span className="border border-eve-success/40 bg-eve-success/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-success">
+                                  NPC
+                                </span>
+                              );
+                            }
+                            if (locCat === 'asset_safety') {
+                              return (
+                                <span className="border border-eve-danger/50 bg-eve-danger/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-danger">
+                                  SAFETY
+                                </span>
+                              );
+                            }
+                            return null;
+                          })()}
+                        </div>
                       </td>
                       <td className="num-mono px-3 py-2 text-right">{a.quantity.toLocaleString()}</td>
                       <td className="num-mono px-3 py-2 text-right font-semibold text-eve-accent">
-                        {a.totalValue > 0 ? formatIsk(a.totalValue) : '-'}
+                        {a.isBlueprintCopy ? (
+                          <span className="text-[10px] font-normal text-eve-muted">BPC (Contract)</span>
+                        ) : a.totalValue > 0 ? (
+                          formatIsk(a.totalValue)
+                        ) : (
+                          '-'
+                        )}
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
                         {a.destinationId !== null && (
                           <button
                             type="button"
                             onClick={() => void handleSetDestination(a.destinationId!, a.locationName)}
-                            className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] text-eve-accent hover:bg-eve-accent/25"
+                            className="inline-flex items-center gap-1 whitespace-nowrap border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] text-eve-accent hover:bg-eve-accent/25"
                           >
                             <Navigation className="h-2.5 w-2.5" />
                             Set Dest

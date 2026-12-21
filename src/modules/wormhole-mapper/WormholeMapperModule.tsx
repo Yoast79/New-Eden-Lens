@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LocateFixed, RefreshCw, Trash2 } from 'lucide-react';
+import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import {
   clearWhChain,
@@ -38,6 +39,7 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
   chainRef.current = chain;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [pan, setPan] = useState({ x: 80, y: 60 });
   const [zoom, setZoom] = useState(1);
   const draggingRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
@@ -237,16 +239,12 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
             }}
             className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] text-eve-text hover:border-eve-accent"
           >
-            <LocateFixed className="h-3 w-3" />
+            <RotateCcw className="h-3 w-3" />
             Reset View
           </button>
           <button
             type="button"
-            onClick={() => {
-              setChain(clearWhChain());
-              setSelectedId(null);
-              setStatusMsg('Wormhole chain cleared.');
-            }}
+            onClick={() => setConfirmClearOpen(true)}
             className="inline-flex items-center gap-1 border border-eve-danger/50 bg-eve-danger/10 px-2.5 py-1 text-[11px] text-eve-danger hover:bg-eve-danger/20"
           >
             <Trash2 className="h-3 w-3" />
@@ -466,6 +464,21 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={confirmClearOpen}
+        title="Clear Wormhole Chain"
+        message="Clear all mapped systems and connections in the current wormhole chain?"
+        confirmLabel="Clear Chain"
+        variant="danger"
+        onConfirm={() => {
+          setChain(clearWhChain());
+          setSelectedId(null);
+          setStatusMsg('Wormhole chain cleared.');
+          setConfirmClearOpen(false);
+        }}
+        onCancel={() => setConfirmClearOpen(false)}
+      />
     </div>
   );
 }

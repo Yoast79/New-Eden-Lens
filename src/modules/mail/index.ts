@@ -9,7 +9,7 @@ export const mailModule: ModuleDefinition = {
   category: 'character',
   description: 'Read, compose, reply, and manage EVE Mail per pilot or across all characters.',
   defaultEnabled: true,
-  defaultOrder: 18,
+  defaultOrder: 7,
   requiredEsiScopes: ['esi-mail.read_mail.v1', 'esi-mail.send_mail.v1', 'esi-mail.organize_mail.v1'],
   acceptedClipboardFormats: [],
   component: MailModule

@@ -4,11 +4,11 @@ import {
   Bar,
   CartesianGrid,
   ComposedChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis
 } from 'recharts';
+import { SafeResponsiveContainer } from '@/core/components/SafeResponsiveContainer';
 import { Check, FileText, LineChart, Loader2, Plus, RefreshCw, ScrollText, Search, ShoppingBag, Trash2, Wallet } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
 import type { InvTypeRow } from '@shared/types/esi';
@@ -23,6 +23,7 @@ import type {
   PilotAnalyticsDto
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
@@ -103,6 +104,10 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   const [sortBy, setSortBy] = useState<'typeName' | 'quantity' | 'buyPrice' | 'currentSellPrice' | 'netProfit'>('netProfit');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [confirmDeleteInvId, setConfirmDeleteInvId] = useState<number | null>(null);
+  const [pendingRemoveBookmark, setPendingRemoveBookmark] = useState<{
+    typeId: number;
+    typeName: string;
+  } | null>(null);
 
   const handleSort = (field: 'typeName' | 'quantity' | 'buyPrice' | 'currentSellPrice' | 'netProfit') => {
     if (sortBy === field) setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
@@ -123,9 +128,9 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   }, [investments, sortBy, sortDir]);
 
   const loadInvestments = useCallback(async () => {
-    const list = await window.eveLens.market.listInvestments(activeCharacterId);
+    const list = await window.eveLens.market.listInvestments(selectedCharId);
     setInvestments(list);
-  }, [activeCharacterId]);
+  }, [selectedCharId]);
 
   useEffect(() => {
     void loadInvestments();
@@ -282,7 +287,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
     if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) return;
 
     await window.eveLens.market.addInvestment({
-      characterId: activeCharacterId,
+      characterId: selectedCharId ?? activeCharacterId,
       typeId: selectedItem.typeId,
       quantity: qty,
       buyPrice: price,
@@ -386,49 +391,39 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
           </div>
         )}
 
-        {activeTab !== 'market' && (
           <div className="flex items-center gap-2">
-            {activeTab !== 'corpWallet' && (
-              <select
-                value={selectedCharId === null ? 'all' : String(selectedCharId)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setSelectedCharId(v === 'all' ? null : Number(v));
+            <PilotSelector
+              characters={characters}
+              value={selectedCharId}
+              onChange={setSelectedCharId}
+              label="Pilot"
+              allLabel="All Characters"
+            />
+            {activeTab !== 'market' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab === 'wallet') setWalletRefreshNonce((n) => n + 1);
+                  else if (activeTab === 'orders') void loadOrders(true);
+                  else if (activeTab === 'contracts') void loadContracts(true);
+                  else if (activeTab === 'journal') void loadJournal();
                 }}
-                className="border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] font-medium text-eve-text outline-none focus:border-eve-accent"
+                disabled={ordersLoading || contractsLoading || journalLoading}
+                className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
               >
-                <option value="all">All Registered Characters</option>
-                {characters.map((c) => (
-                  <option key={c.characterId} value={String(c.characterId)}>
-                    {c.characterName}
-                  </option>
-                ))}
-              </select>
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${ordersLoading || contractsLoading || journalLoading ? 'animate-spin' : ''}`}
+                />
+                {activeTab === 'wallet'
+                  ? 'Sync Wallet'
+                  : activeTab === 'orders'
+                    ? 'Sync Orders'
+                    : activeTab === 'contracts'
+                      ? 'Sync Contracts'
+                      : 'Sync Journal'}
+              </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (activeTab === 'wallet') setWalletRefreshNonce((n) => n + 1);
-                else if (activeTab === 'orders') void loadOrders(true);
-                else if (activeTab === 'contracts') void loadContracts(true);
-                else if (activeTab === 'journal') void loadJournal();
-              }}
-              disabled={ordersLoading || contractsLoading || journalLoading}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${ordersLoading || contractsLoading || journalLoading ? 'animate-spin' : ''}`}
-              />
-              {activeTab === 'wallet'
-                ? 'Sync Wallet'
-                : activeTab === 'orders'
-                  ? 'Sync Orders'
-                  : activeTab === 'contracts'
-                    ? 'Sync Contracts'
-                    : 'Sync Market'}
-            </button>
           </div>
-        )}
       </div>
 
       {activeTab === 'wallet' && (
@@ -829,25 +824,25 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                   : 'Search and click an item above to load ESI historical prices.'}
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
+              <SafeResponsiveContainer>
                 <ComposedChart data={history}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#8b9bb4' }} minTickGap={24} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--eve-border)" />
+                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }} minTickGap={24} />
                   <YAxis
                     yAxisId="price"
-                    tick={{ fontSize: 10, fill: '#8b9bb4' }}
+                    tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }}
                     tickFormatter={(v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v.toLocaleString())}
                     width={64}
                   />
                   <YAxis
                     yAxisId="vol"
                     orientation="right"
-                    tick={{ fontSize: 10, fill: '#64748b' }}
+                    tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }}
                     tickFormatter={(v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(v))}
                     width={46}
                   />
                   <Tooltip
-                    contentStyle={{ backgroundColor: '#131822', borderColor: '#232d3f', fontSize: 11 }}
+                    contentStyle={{ backgroundColor: 'var(--eve-panel)', borderColor: 'var(--eve-border)', fontSize: 11, color: 'var(--eve-text)' }}
                     formatter={(val: number, name: string) =>
                       name === 'volume' ? [`${val.toLocaleString()} units`, 'Velocity'] : [formatIsk(val), 'Avg Price']
                     }
@@ -867,7 +862,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                     strokeWidth={2}
                   />
                 </ComposedChart>
-              </ResponsiveContainer>
+              </SafeResponsiveContainer>
             )}
           </div>
         </div>
@@ -1117,7 +1112,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
           <div className="flex-1 overflow-auto divide-y divide-eve-border/50">
             {trackedItems.length === 0 ? (
               <div className="flex h-full items-center justify-center p-4 text-center text-xs text-eve-muted">
-                Select an item and click &quot;Track Item&quot; to bookmark it here for quick reference.
+                Select an item and click &quot;Track Investment&quot; to bookmark it here for quick reference.
               </div>
             ) : (
               trackedItems.map((item) => (
@@ -1136,7 +1131,9 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleRemoveTrackedItem(item.typeId)}
+                    onClick={() =>
+                      setPendingRemoveBookmark({ typeId: item.typeId, typeName: item.typeName })
+                    }
                     className="shrink-0 border border-eve-border p-1 text-eve-muted hover:text-eve-danger"
                     title="Remove bookmark"
                   >
@@ -1160,6 +1157,24 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
           setConfirmDeleteInvId(null);
         }}
       />
+      <ConfirmModal
+        open={pendingRemoveBookmark !== null}
+        title="Remove Market Bookmark"
+        message={
+          pendingRemoveBookmark
+            ? `Remove "${pendingRemoveBookmark.typeName}" from your tracked market items?`
+            : ''
+        }
+        confirmLabel="Remove"
+        variant="danger"
+        onCancel={() => setPendingRemoveBookmark(null)}
+        onConfirm={() => {
+          if (pendingRemoveBookmark) {
+            handleRemoveTrackedItem(pendingRemoveBookmark.typeId);
+          }
+          setPendingRemoveBookmark(null);
+        }}
+      />
         </>
       )}
 
@@ -1178,15 +1193,6 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                 className="w-56 border border-eve-border bg-eve-bg px-2 py-1 text-xs outline-none focus:border-eve-accent"
               />
             </div>
-            <button
-              type="button"
-              disabled={journalLoading}
-              onClick={() => void loadJournal()}
-              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3 w-3 ${journalLoading ? 'animate-spin' : ''}`} />
-              Sync Journal
-            </button>
           </div>
           <div className="flex-1 overflow-auto">
             <table className="w-full border-collapse text-left text-xs">

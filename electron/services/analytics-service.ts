@@ -1,11 +1,23 @@
 import { BrowserWindow } from 'electron';
+import type { CharacterRecord } from '@shared/types/esi';
 import type {
+  AccessibleCorpWalletDto,
   CorpAllianceDetailDto,
+  CorpWalletDivisionJournalDto,
+  CorpWalletJournalEntryDto,
   OrgSummaryDto,
   PilotAnalyticsDto
 } from '@shared/types/modules-data';
 import type { LocalDatabase } from '../db/connection';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
+import {
+  CORP_WALLET_ROLES,
+  CORP_WALLET_SCOPE,
+  checkCharacterCorpRoles,
+  findFirstCharacterWithCorpRoles,
+  isEsiForbiddenError,
+  isPlayerCorporationId
+} from './corp-roles';
 import type { EsiClient } from './esi-client';
 import type { SkillPlannerService } from './skill-planner-service';
 
@@ -196,6 +208,7 @@ export class AnalyticsService {
              LEFT JOIN sde_inv_groups g ON g.group_id = t.group_id
              LEFT JOIN market_global_prices gp ON gp.type_id = a.type_id
              WHERE a.character_id IN (${targetIds.map(() => '?').join(',')})
+               AND COALESCE(a.is_blueprint_copy, 0) = 0
              GROUP BY a.character_id, a.type_id`,
           targetIds
         )
@@ -982,6 +995,7 @@ export class AnalyticsService {
           location_flag: string;
           quantity: number;
           is_singleton: boolean;
+          is_blueprint_copy?: boolean;
         }>(`/characters/${characterId}/assets`, { characterId })
         .catch(() => null),
       this.esiClient
@@ -1063,7 +1077,8 @@ export class AnalyticsService {
             location_type: locType,
             location_flag: activeLoc?.station_id || activeLoc?.structure_id ? 'Hangar' : 'InSpace',
             quantity: 1,
-            is_singleton: true
+            is_singleton: true,
+            is_blueprint_copy: false
           });
         }
       }
@@ -1072,8 +1087,8 @@ export class AnalyticsService {
         raw.run('DELETE FROM character_assets WHERE character_id = ?', [characterId]);
         const stmt = raw.prepare(
           `INSERT INTO character_assets (
-             character_id, item_id, type_id, location_id, location_type, location_flag, quantity, is_singleton, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             character_id, item_id, type_id, location_id, location_type, location_flag, quantity, is_singleton, is_blueprint_copy, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
         try {
           for (const a of mergedAssets) {
@@ -1086,6 +1101,7 @@ export class AnalyticsService {
               a.location_flag,
               a.quantity,
               a.is_singleton ? 1 : 0,
+              a.is_blueprint_copy ? 1 : 0,
               now
             ]);
           }
@@ -1257,6 +1273,10 @@ export class AnalyticsService {
     if (!corp) return { corporation: null, alliance: null };
 
     const allianceId = pub?.alliance_id ?? corp.allianceId ?? target.allianceId;
+    const corpCandidates = [
+      target,
+      ...chars.filter((c) => c.characterId !== target.characterId && c.corporationId === corpId)
+    ];
     const [alliance, ceoRes, walletsRes, allianceCorps] = await Promise.all([
       allianceId ? this.fetchAllianceInfo(allianceId) : Promise.resolve(null),
       corp.ceoId
@@ -1264,14 +1284,7 @@ export class AnalyticsService {
             .request<{ name?: string }>(`/characters/${corp.ceoId}/`)
             .catch(() => null)
         : Promise.resolve(null),
-      target.scopes.includes('esi-wallet.read_corporation_wallets.v1')
-        ? this.esiClient
-            .request<Array<{ division: number; balance: number }>>(
-              `/corporations/${corpId}/wallets/`,
-              { characterId: target.characterId }
-            )
-            .catch(() => null)
-        : Promise.resolve(null),
+      this.fetchCorpWalletsForCandidates(corpId, corpCandidates).then((r) => r?.balances ?? null),
       allianceId
         ? this.esiClient
             .request<number[]>(`/alliances/${allianceId}/corporations/`)
@@ -1401,16 +1414,39 @@ export class AnalyticsService {
     };
   }
 
-  async getAllCorporations(): Promise<Array<NonNullable<CorpAllianceDetailDto['corporation']>>> {
-    this.emitProgress(15, 'Resolving linked corporations...', 'org');
-    const chars = this.characterRepo.listCharacters();
-    const byCorp = new Map<
-      number,
-      {
-        pilots: string[];
-        walletCharId: number | null;
+  private async fetchCorpWalletsForCandidates(
+    corpId: number,
+    candidates: CharacterRecord[]
+  ): Promise<{ characterId: number; balances: Array<{ division: number; balance: number }> } | null> {
+    if (!isPlayerCorporationId(corpId) || candidates.length === 0) {
+      return null;
+    }
+
+    const { character, fallbackCandidates } = await findFirstCharacterWithCorpRoles(
+      this.esiClient,
+      candidates,
+      CORP_WALLET_SCOPE,
+      CORP_WALLET_ROLES
+    );
+
+    const orderedToTry = character ? [character] : fallbackCandidates;
+    for (const candidate of orderedToTry) {
+      const balances = await this.esiClient
+        .request<Array<{ division: number; balance: number }>>(`/corporations/${corpId}/wallets/`, {
+          characterId: candidate.characterId
+        })
+        .catch(() => null);
+      if (Array.isArray(balances)) {
+        return { characterId: candidate.characterId, balances };
       }
-    >();
+    }
+
+    return null;
+  }
+
+  private async groupCharactersByCorporation(): Promise<Map<number, CharacterRecord[]>> {
+    const chars = this.characterRepo.listCharacters();
+    const byCorp = new Map<number, CharacterRecord[]>();
 
     for (const c of chars) {
       let corpId = c.corporationId;
@@ -1429,39 +1465,114 @@ export class AnalyticsService {
         }
       }
       if (!corpId) continue;
-      const entry = byCorp.get(corpId) ?? { pilots: [], walletCharId: null };
-      entry.pilots.push(c.characterName);
-      if (!entry.walletCharId && c.scopes.includes('esi-wallet.read_corporation_wallets.v1')) {
-        entry.walletCharId = c.characterId;
-      }
-      byCorp.set(corpId, entry);
+      const list = byCorp.get(corpId) ?? [];
+      list.push({ ...c, corporationId: corpId });
+      byCorp.set(corpId, list);
     }
+
+    return byCorp;
+  }
+
+  async listAccessibleCorpWallets(): Promise<AccessibleCorpWalletDto[]> {
+    const byCorp = await this.groupCharactersByCorporation();
+    const results: AccessibleCorpWalletDto[] = [];
+
+    await Promise.all(
+      Array.from(byCorp.entries()).map(async ([corpId, corpChars]) => {
+        if (!isPlayerCorporationId(corpId)) return;
+        const walletRes = await this.fetchCorpWalletsForCandidates(corpId, corpChars);
+        if (!walletRes) return;
+        const corp = await this.fetchCorpInfo(corpId);
+        results.push({
+          corporationId: corpId,
+          corporationName: corp?.name ?? `Corp #${corpId}`,
+          characterId: walletRes.characterId,
+          balances: walletRes.balances
+        });
+      })
+    );
+
+    return results.sort((a, b) =>
+      a.corporationName.localeCompare(b.corporationName, undefined, { sensitivity: 'base' })
+    );
+  }
+
+  async getCorpWalletDivisionJournal(
+    corporationId: number,
+    characterId: number,
+    division: number
+  ): Promise<CorpWalletDivisionJournalDto> {
+    if (!isPlayerCorporationId(corporationId) || division < 1 || division > 7) {
+      return { balances: [], journal: [], accessDenied: true };
+    }
+
+    const character = this.characterRepo
+      .listCharacters()
+      .find((c) => c.characterId === characterId);
+    if (!character || !character.scopes.includes(CORP_WALLET_SCOPE)) {
+      return { balances: [], journal: [], accessDenied: true };
+    }
+
+    const roleStatus = await checkCharacterCorpRoles(
+      this.esiClient,
+      characterId,
+      CORP_WALLET_ROLES,
+      character.scopes
+    );
+    if (roleStatus === 'denied') {
+      return { balances: [], journal: [], accessDenied: true };
+    }
+
+    try {
+      const [balRes, jrRes] = await Promise.all([
+        this.esiClient.request<Array<{ division: number; balance: number }>>(
+          `/corporations/${corporationId}/wallets/`,
+          { characterId }
+        ),
+        this.esiClient.request<CorpWalletJournalEntryDto[]>(
+          `/corporations/${corporationId}/wallets/${division}/journal/`,
+          { characterId }
+        )
+      ]);
+      return {
+        balances: Array.isArray(balRes) ? balRes : [],
+        journal: Array.isArray(jrRes) ? jrRes : []
+      };
+    } catch (err) {
+      if (isEsiForbiddenError(err)) {
+        return { balances: [], journal: [], accessDenied: true };
+      }
+      return {
+        balances: [],
+        journal: [],
+        error: err instanceof Error ? err.message : 'Failed to load corporation wallet.'
+      };
+    }
+  }
+
+  async getAllCorporations(): Promise<Array<NonNullable<CorpAllianceDetailDto['corporation']>>> {
+    this.emitProgress(15, 'Resolving linked corporations...', 'org');
+    const charsByCorp = await this.groupCharactersByCorporation();
 
     const out: Array<NonNullable<CorpAllianceDetailDto['corporation']>> = [];
     let corpsDone = 0;
     await Promise.all(
-      Array.from(byCorp.entries()).map(async ([corpId, meta]) => {
+      Array.from(charsByCorp.entries()).map(async ([corpId, corpChars]) => {
         const corp = await this.fetchCorpInfo(corpId);
         if (!corp) {
           corpsDone += 1;
           return;
         }
-        const [ceoRes, walletsRes, combatStats] = await Promise.all([
+        const [ceoRes, walletRes, combatStats] = await Promise.all([
           corp.ceoId
             ? this.esiClient
                 .request<{ name?: string }>(`/characters/${corp.ceoId}/`)
                 .catch(() => null)
             : Promise.resolve(null),
-          meta.walletCharId
-            ? this.esiClient
-                .request<Array<{ division: number; balance: number }>>(
-                  `/corporations/${corpId}/wallets/`,
-                  { characterId: meta.walletCharId }
-                )
-                .catch(() => null)
-            : Promise.resolve(null),
+          this.fetchCorpWalletsForCandidates(corpId, corpChars),
           this.fetchZkbOrgStats('corporationID', corpId, Date.now())
         ]);
+        const walletsRes = walletRes?.balances ?? null;
         let homeStationName: string | null = null;
         if (corp.homeStationId) {
           const st = await this.esiClient
@@ -1486,12 +1597,12 @@ export class AnalyticsService {
           url: corp.url,
           warEligible: corp.warEligible,
           wallets: Array.isArray(walletsRes) && walletsRes.length > 0 ? walletsRes : undefined,
-          pilots: meta.pilots,
+          pilots: corpChars.map((c) => c.characterName),
           combatStats
         });
         corpsDone += 1;
-        const pct = 25 + Math.round((corpsDone / Math.max(1, byCorp.size)) * 67);
-        this.emitProgress(pct, `Loading corporation details (${corpsDone}/${byCorp.size})...`, 'org');
+        const pct = 25 + Math.round((corpsDone / Math.max(1, charsByCorp.size)) * 67);
+        this.emitProgress(pct, `Loading corporation details (${corpsDone}/${charsByCorp.size})...`, 'org');
       })
     );
 

@@ -108,7 +108,9 @@ export function TacticalMapEve2D({
   stats,
   labelZoomThreshold,
   focusRequest,
-  onSelectSystem
+  resetNonce = 0,
+  onSelectSystem,
+  onContextMenuSystem
 }: {
   systems: MapSystemDto[];
   gates: Array<[number, number]>;
@@ -131,7 +133,9 @@ export function TacticalMapEve2D({
   stats: Eve2DStatToggles;
   labelZoomThreshold: number;
   focusRequest?: { systemId: number; nonce: number } | null;
+  resetNonce?: number;
   onSelectSystem: (sysId: number) => void;
+  onContextMenuSystem?: (sysId: number, clientX: number, clientY: number) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -179,7 +183,7 @@ export function TacticalMapEve2D({
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, [systems.length]);
+  }, [systems.length, resetNonce]);
 
   const hasAnyHalo =
     currentSystemId !== null ||
@@ -661,6 +665,26 @@ export function TacticalMapEve2D({
           moved: false
         };
       }}
+      onContextMenu={(e) => {
+        if (!onContextMenuSystem || !canvasRef.current) return;
+        e.preventDefault();
+        const rect = canvasRef.current.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        let bestId: number | null = null;
+        let bestDist = 18;
+        for (const s of normSystems) {
+          const p = toScreen(s.nx, s.ny);
+          const d = Math.hypot(p.x - mx, p.y - my);
+          if (d < bestDist) {
+            bestDist = d;
+            bestId = s.solarSystemId;
+          }
+        }
+        if (bestId !== null) {
+          onContextMenuSystem(bestId, e.clientX, e.clientY);
+        }
+      }}
       onMouseMove={(e) => {
         if (dragRef.current.active) {
           const dx = e.clientX - dragRef.current.startX;
@@ -766,7 +790,7 @@ export function TacticalMapEve2D({
       {/* Clickable "+N more" Fleet Members Popover */}
       {fleetPopover && (
         <div
-          className="absolute z-30 min-w-[180px] border border-purple-400/70 bg-[#12091f]/95 p-2.5 text-xs shadow-2xl"
+          className="absolute z-30 min-w-[180px] border border-purple-400/70 bg-eve-panel p-2.5 text-xs shadow-2xl"
           style={{ left: Math.min(size.width - 200, Math.max(8, fleetPopover.x)), top: Math.max(48, fleetPopover.y) }}
         >
           <div className="mb-1.5 flex items-center justify-between border-b border-purple-500/40 pb-1 text-[10px] font-bold uppercase text-purple-200">
@@ -785,7 +809,7 @@ export function TacticalMapEve2D({
         </div>
       )}
 
-      <div className="pointer-events-none absolute bottom-3 right-3 flex items-center gap-2.5 border border-slate-800 bg-black/80 px-2.5 py-1 text-[10px] font-mono">
+      <div className="pointer-events-none absolute bottom-3 right-3 flex items-center gap-2.5 border border-eve-border bg-eve-panel px-2.5 py-1 text-[10px] num-mono">
         <span className="text-sky-400">J = Jumps (1h)</span>
         <span className="text-red-400">S = Ship Kills (1h)</span>
         <span className="text-orange-400">P = Pod Kills (1h)</span>

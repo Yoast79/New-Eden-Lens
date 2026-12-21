@@ -263,6 +263,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
   const [groups, setGroups] = useState<KillTrackerGroupDto[]>([]);
   const [allRegions, setAllRegions] = useState<Array<{ regionId: number; regionName: string }>>([]);
   const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<number | null>(null);
+  const [confirmClearKillsOpen, setConfirmClearKillsOpen] = useState(false);
 
   // Setup Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -604,7 +605,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold uppercase tracking-wider text-eve-accent hover:bg-eve-accent/25"
+            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25"
           >
             <Plus className="h-3.5 w-3.5" />
             Add New
@@ -623,7 +624,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
               {visibleKills.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => clearAllKillboardKills()}
+                  onClick={() => setConfirmClearKillsOpen(true)}
                   className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] font-semibold normal-case text-eve-muted hover:border-eve-danger/60 hover:text-eve-danger"
                 >
                   Clear
@@ -678,7 +679,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                                       name: k.victimShipName
                                     });
                                   }}
-                                  className="rounded p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
+                                  className="p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
                                   title={`Lookup ${k.victimShipName} in Killboard Lookup`}
                                 >
                                   <History className="h-3 w-3" />
@@ -693,7 +694,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                                         id: k.victimCharacterId!
                                       });
                                     }}
-                                    className="rounded p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
+                                    className="p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
                                     title="Lookup victim pilot in Killboard Lookup"
                                   >
                                     <User className="h-3 w-3" />
@@ -720,7 +721,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                                     name: k.solarSystemName
                                   });
                                 }}
-                                className="rounded p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
+                                className="p-0.5 text-eve-muted hover:bg-eve-panel hover:text-eve-accent"
                                 title={`Lookup ${k.solarSystemName} in Killboard Lookup`}
                               >
                                 <History className="h-3 w-3" />
@@ -729,7 +730,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                           </div>
                         </td>
                         <td className="px-3 py-2">
-                          <span className={`border px-1.5 py-0.2 text-[10px] font-semibold uppercase ${CLASS_BADGE_STYLES[cls]}`}>
+                          <span className={`border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${CLASS_BADGE_STYLES[cls]}`}>
                             {cls}
                           </span>
                         </td>
@@ -768,13 +769,6 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
         <div className="photon-panel flex min-h-0 flex-col lg:col-span-4">
           <div className="photon-header flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wider">
             <span>Tracker Groups ({groups.length})</span>
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="text-[11px] text-eve-accent hover:underline"
-            >
-              + Add New
-            </button>
           </div>
           <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs">
             {groups.length === 0 ? (
@@ -1473,6 +1467,19 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
           }
           setConfirmDeleteGroupId(null);
         }}
+      />
+
+      <ConfirmModal
+        open={confirmClearKillsOpen}
+        title="Clear Killboard Feed"
+        message={`Dismiss all ${visibleKills.length} visible killmail(s) from the Killboard feed?`}
+        confirmLabel="Clear Feed"
+        variant="danger"
+        onConfirm={() => {
+          clearAllKillboardKills();
+          setConfirmClearKillsOpen(false);
+        }}
+        onCancel={() => setConfirmClearKillsOpen(false)}
       />
     </div>
   );

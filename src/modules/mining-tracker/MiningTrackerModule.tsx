@@ -23,6 +23,7 @@ import type { MiningLedgerSummaryDto } from '@shared/types/modules-data';
 import { formatIsk } from '@/core/utils/format';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { MultiboxGridBar } from '@/core/components/MultiboxGridBar';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { useAccounts } from '@/core/contexts/AccountContext';
 
 type MiningTab = 'ledger' | 'rates' | 'fleet';
@@ -109,6 +110,19 @@ interface PayoutSession {
 
 export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) {
+      setSelectedCharId(activeCharacterId);
+    } else if (
+      selectedCharId !== null &&
+      characters.length > 0 &&
+      !characters.some((c) => c.characterId === selectedCharId)
+    ) {
+      setSelectedCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
   const [miningTab, setMiningTab] = useState<'solo' | 'multibox' | 'saved'>(() => {
     try {
       const s = localStorage.getItem('eveLens:miningTab');
@@ -175,11 +189,9 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
     }
   });
   const [shipWeightsOpen, setShipWeightsOpen] = useState(false);
-  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
-    kind: 'mining' | 'payout';
-    id: string;
-    name: string;
-  } | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<
+    { kind: 'mining' | 'payout'; id: string; name: string } | { kind: 'clearFleet' } | null
+  >(null);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -208,11 +220,11 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
   const [copiedSplit, setCopiedSplit] = useState(false);
 
   const sync = useCallback(async () => {
-    if (!activeCharacterId) return;
+    if (!effectiveCharId) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await window.eveLens.mining.syncLedger(activeCharacterId, hubRegionId);
+      const res = await window.eveLens.mining.syncLedger(effectiveCharId, hubRegionId);
       setLedger(res);
       if (res.entries.length > 0 && selectedOreTypeId === 0) {
         setSelectedOreTypeId(res.entries[0].typeId);
@@ -222,11 +234,11 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
     } finally {
       setLoading(false);
     }
-  }, [activeCharacterId, hubRegionId, selectedOreTypeId]);
+  }, [effectiveCharId, hubRegionId, selectedOreTypeId]);
 
   useEffect(() => {
-    if (activeCharacterId) void sync();
-  }, [activeCharacterId, hubRegionId]);
+    if (effectiveCharId) void sync();
+  }, [effectiveCharId, hubRegionId]);
 
   useEffect(() => {
     if (!sessionRunning) return;
@@ -501,7 +513,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
         return `- ${m.name} (${m.role}, ${m.weight}x): ${formatIsk(share)}`;
       })
     ];
-    void navigator.clipboard.writeText(lines.join('\n'));
+    void window.eveLens.clipboard.writeText(lines.join('\n'));
     setCopiedSplit(true);
     setTimeout(() => setCopiedSplit(false), 1800);
   };
@@ -538,6 +550,13 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setSelectedCharId}
+            label="Pilot"
+          />
+
           <select
             value={hubRegionId}
             onChange={(e) => setHubRegionId(Number(e.target.value))}
@@ -563,7 +582,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
 
           <button
             type="button"
-            disabled={loading || !activeCharacterId}
+            disabled={loading || !effectiveCharId}
             onClick={() => void sync()}
             className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
           >
@@ -651,13 +670,13 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
           </div>
 
           <div className="flex-1 overflow-auto">
-            {!activeCharacterId ? (
+            {!effectiveCharId ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-                Select a character in the top bar to sync their EVE mining ledger.
+                Select a pilot above to sync their EVE mining ledger.
               </div>
             ) : filteredEntries.length === 0 ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-                No mining ledger entries found for this period. Click Sync Ledger to fetch from ESI.
+                No mining ledger entries found for this period. Click Sync Mining to fetch from ESI.
               </div>
             ) : (
               <table className="w-full border-collapse text-left text-xs">
@@ -764,7 +783,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
               </div>
               <MultiboxGridBar
                 storageKey="eveLens:miningMultibox"
-                activeCharacterId={activeCharacterId}
+                activeCharacterId={effectiveCharId}
                 modeLabel="Miner"
                 isRunning={Boolean(liveMining?.running)}
                 slotStats={(() => {
@@ -1148,11 +1167,11 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
                     type="button"
                     onClick={async () => {
                       setFleetImportError(null);
-                      if (activeCharacterId === null) {
+                      if (effectiveCharId === null) {
                         setFleetImportError('Select a character first to read your fleet.');
                         return;
                       }
-                      const res = await window.eveLens.nav.getFleetLocations(activeCharacterId);
+                      const res = await window.eveLens.nav.getFleetLocations(effectiveCharId);
                       if (res.error) {
                         setFleetImportError(res.error);
                         return;
@@ -1271,10 +1290,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
                 {fleetMembers.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setFleetMembers([]);
-                      setFleetImportError(null);
-                    }}
+                    onClick={() => setConfirmDeleteTarget({ kind: 'clearFleet' })}
                     className="border border-eve-border bg-eve-bg px-2.5 py-1 text-[11px] text-eve-muted hover:text-eve-text"
                   >
                     Clear
@@ -1890,14 +1906,25 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
       <ConfirmModal
         open={confirmDeleteTarget !== null}
         title={
-          confirmDeleteTarget?.kind === 'mining'
-            ? `Delete "${confirmDeleteTarget.name}"?`
-            : `Delete "${confirmDeleteTarget?.name ?? 'Payout Session'}"?`
+          confirmDeleteTarget?.kind === 'clearFleet'
+            ? 'Clear Fleet Splits?'
+            : confirmDeleteTarget?.kind === 'mining'
+              ? `Delete "${confirmDeleteTarget.name}"?`
+              : `Delete "${confirmDeleteTarget?.name ?? 'Payout Session'}"?`
         }
+        message={
+          confirmDeleteTarget?.kind === 'clearFleet'
+            ? `Remove all ${fleetMembers.length} member(s) from the current fleet split?`
+            : undefined
+        }
+        confirmLabel={confirmDeleteTarget?.kind === 'clearFleet' ? 'Clear Fleet' : undefined}
         onCancel={() => setConfirmDeleteTarget(null)}
         onConfirm={() => {
           if (!confirmDeleteTarget) return;
-          if (confirmDeleteTarget.kind === 'mining') {
+          if (confirmDeleteTarget.kind === 'clearFleet') {
+            setFleetMembers([]);
+            setFleetImportError(null);
+          } else if (confirmDeleteTarget.kind === 'mining') {
             const next = miningSessions.filter((x) => x.id !== confirmDeleteTarget.id);
             setMiningSessions(next);
             localStorage.setItem('eveLens:miningSessions', JSON.stringify(next));

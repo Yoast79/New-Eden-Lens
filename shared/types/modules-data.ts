@@ -442,6 +442,13 @@ export interface FleetCompositionDto {
   members: FleetMemberDto[];
 }
 
+export type AssetLocationCategory =
+  | 'npc_station'
+  | 'player_structure'
+  | 'asset_safety'
+  | 'in_space'
+  | 'other';
+
 export interface AssetItemDto {
   itemId: number;
   characterId: number;
@@ -458,6 +465,10 @@ export interface AssetItemDto {
   unitPrice: number;
   totalValue: number;
   isCorp?: boolean;
+  isBlueprint?: boolean;
+  isBlueprintCopy?: boolean;
+  locationCategory?: AssetLocationCategory;
+  isShip?: boolean;
 }
 
 export interface SavedFittingRow {
@@ -975,6 +986,9 @@ export interface IndustryCalculationRequest {
   mineOverrides?: Record<number, 'mine' | 'buy'>;
   useOwnedMaterials?: boolean;
   useAllCharactersAssets?: boolean;
+  includeCorpAssets?: boolean;
+  corporationId?: number | null;
+  corpOnly?: boolean;
   mfgImplantBonusPct?: number | null; // null/undefined = auto-detect from pilot implants
 }
 
@@ -1032,6 +1046,7 @@ export interface IndustryCalculationResultDto {
   totalTreeTimeSeconds: number;
   appliedMfgImplantBonusPct: number;
   implants: IndustryImplantInfoDto[];
+  corpAccessWarning?: string | null;
   pilotSkillsSummary: {
     industryLevel: number;
     advIndustryLevel: number;
@@ -1060,6 +1075,7 @@ export interface OwnedBlueprintDto {
   teLevel: number;
   hasRecipe: boolean;
   isCorp?: boolean;
+  corporationId?: number | null;
 }
 
 export interface CharacterIndustryJobDto {
@@ -1079,6 +1095,10 @@ export interface CharacterIndustryJobDto {
   facilityId: number;
   facilityName: string;
   cost: number;
+  isCorp?: boolean;
+  corporationId?: number | null;
+  installerId?: number | null;
+  installerName?: string | null;
 }
 
 export interface PlanetaryExtractorDto {
@@ -1337,5 +1357,29 @@ export interface CorpAllianceDetailDto {
       isExecutor: boolean;
     }>;
   } | null;
+}
+
+export interface AccessibleCorpWalletDto {
+  corporationId: number;
+  corporationName: string;
+  characterId: number;
+  balances: Array<{ division: number; balance: number }>;
+}
+
+export interface CorpWalletJournalEntryDto {
+  id: number;
+  date: string;
+  ref_type: string;
+  amount?: number;
+  balance?: number;
+  description?: string;
+  reason?: string;
+}
+
+export interface CorpWalletDivisionJournalDto {
+  balances: Array<{ division: number; balance: number }>;
+  journal: CorpWalletJournalEntryDto[];
+  accessDenied?: boolean;
+  error?: string;
 }
 

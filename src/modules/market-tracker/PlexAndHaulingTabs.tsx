@@ -30,7 +30,7 @@ export function HaulingCalculatorTab() {
   };
 
   const handleCopySuggested = () => {
-    navigator.clipboard.writeText(String(suggestedRewardIsk));
+    void window.eveLens.clipboard.writeText(String(suggestedRewardIsk));
     setCopiedReward(true);
     setTimeout(() => setCopiedReward(false), 1500);
   };
@@ -145,7 +145,7 @@ export function HaulingCalculatorTab() {
   }
 
   return (
-    <div className="space-y-3 p-3">
+    <div className="h-full space-y-3 overflow-y-auto p-3">
       {/* Questionnaire Form */}
       <div className="photon-panel space-y-3 p-3">
         <div className="flex items-center justify-between">

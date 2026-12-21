@@ -25,6 +25,12 @@ import { TacticalMap3D } from './TacticalMap3D';
 import { TacticalMapEve2D, type Eve2DStatToggles } from './TacticalMapEve2D';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { getSecurityColorClass } from '@/core/utils/format';
+import { computeSystemJumps, sortStationsByJumps } from './mapJumpUtils';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 function readMapPref<T>(key: string, fallback: T): T {
   try {
@@ -152,6 +158,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
       setMapCharId(activeCharacterId ?? characters[0].characterId);
     }
   }, [mapCharId, characters, activeCharacterId]);
+
+  const effectiveMapCharId = resolveTargetPilotId(mapCharId, activeCharacterId, characters);
+  const effectiveMapPilotName = getPilotName(effectiveMapCharId, characters);
 
   const [lpFilter, setLpFilter] = useState<{ corpIds: number[]; itemName: string } | null>(() => {
     try {
@@ -350,6 +359,18 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const [currentSystemId, setCurrentSystemId] = useState<number | null>(null);
+  const [mapResetNonce, setMapResetNonce] = useState(0);
+
+  const lpOriginSystemId = currentSystemId ?? 30000142;
+  const lpJumpMap = useMemo(() => {
+    if (!lpFilter || lpStations.length === 0) return new Map<number, number>();
+    return computeSystemJumps(lpOriginSystemId, mapData.edges);
+  }, [lpFilter, lpStations.length, lpOriginSystemId, mapData.edges]);
+
+  const displayedLpStations = useMemo(
+    () => sortStationsByJumps(lpStations, lpJumpMap, lpSortByDist),
+    [lpStations, lpJumpMap, lpSortByDist]
+  );
   const [gpsFollow, setGpsFollow] = useState<boolean>(() => readMapPref('gpsFollow', false));
   const [hoveredSystem, setHoveredSystem] = useState<{
     sys: MapSystemDto;
@@ -1660,7 +1681,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   const handleZoomToMyLocation = async () => {
     const sysId = (await refreshMyLocation()) ?? currentSystemId;
     if (!sysId) {
-      setStatusMsg('Select an active pilot in the top bar to locate your ship.');
+      setStatusMsg('Select a pilot in the map toolbar to locate your ship.');
       return;
     }
     const hit = mapData.systems.find((s) => s.solarSystemId === sysId);
@@ -1757,21 +1778,39 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
 
   const handleAutopilot = async (sys: MapSystemDto, clearOthers: boolean) => {
     setContextMenu(null);
-    const targetCharId = mapCharId ?? activeCharacterId;
-    if (targetCharId === null) {
-      setStatusMsg('Select a character to set in-game autopilot.');
+    if (effectiveMapCharId === null) {
+      setStatusMsg('Select a pilot in the map toolbar to set in-game autopilot.');
       return;
     }
     try {
       await window.eveLens.nav.setAutopilotWaypoint(
-        targetCharId,
+        effectiveMapCharId,
         sys.solarSystemId,
         clearOthers,
         false
       );
-      setStatusMsg(`${clearOthers ? 'Destination set' : 'Waypoint added'}: ${sys.solarSystemName}`);
+      setStatusMsg(
+        formatAutopilotStatus(
+          clearOthers ? 'destination' : 'waypoint',
+          sys.solarSystemName,
+          effectiveMapPilotName
+        )
+      );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Autopilot ESI call failed');
+    }
+  };
+
+  const handleSetStationDest = async (stationId: number, stationName: string) => {
+    if (effectiveMapCharId === null) {
+      setStatusMsg('Select a pilot in the map toolbar to set in-game autopilot.');
+      return;
+    }
+    try {
+      await window.eveLens.nav.setAutopilotWaypoint(effectiveMapCharId, stationId, true, false);
+      setStatusMsg(formatAutopilotStatus('destination', stationName, effectiveMapPilotName));
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Failed to set station destination');
     }
   };
 
@@ -1912,10 +1951,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <button
               type="button"
               onClick={() => setMapStyle('3d')}
-              className={`px-2 py-1 text-[11px] text-white ${
+              className={`px-2 py-1 text-[11px] ${
                 mapStyle === '3d'
-                  ? 'bg-eve-accent-muted font-semibold'
-                  : 'opacity-80 hover:opacity-100'
+                  ? 'bg-eve-accent-muted font-semibold text-eve-accent'
+                  : 'text-eve-muted hover:text-eve-text'
               }`}
             >
               3D Map
@@ -1923,10 +1962,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <button
               type="button"
               onClick={() => setMapStyle('cluster')}
-              className={`px-2 py-1 text-[11px] text-white ${
+              className={`px-2 py-1 text-[11px] ${
                 mapStyle === 'cluster'
-                  ? 'bg-eve-accent-muted font-semibold'
-                  : 'opacity-80 hover:opacity-100'
+                  ? 'bg-eve-accent-muted font-semibold text-eve-accent'
+                  : 'text-eve-muted hover:text-eve-text'
               }`}
             >
               2.5D Map
@@ -1934,10 +1973,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <button
               type="button"
               onClick={() => setMapStyle('eve2d')}
-              className={`px-2 py-1 text-[11px] text-white ${
+              className={`px-2 py-1 text-[11px] ${
                 mapStyle === 'eve2d' || mapStyle === 'schematic'
-                  ? 'bg-eve-accent-muted font-semibold'
-                  : 'opacity-80 hover:opacity-100'
+                  ? 'bg-eve-accent-muted font-semibold text-eve-accent'
+                  : 'text-eve-muted hover:text-eve-text'
               }`}
             >
               2D Map
@@ -2049,7 +2088,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           </button>
           <button
             type="button"
-            onClick={() => setView({ offsetX: 0, offsetY: 0, zoom: 1 })}
+            onClick={() => {
+              setView({ offsetX: 0, offsetY: 0, zoom: 1 });
+              setMapResetNonce((n) => n + 1);
+            }}
             className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-muted hover:text-eve-text"
             title="Reset zoom & pan"
           >
@@ -2238,9 +2280,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               step={0.2}
               value={eve2dLabelZoom}
               onChange={(e) => setEve2dLabelZoom(Number(e.target.value))}
-              className="w-20 accent-sky-400"
+              className="w-20 accent-[var(--eve-accent)]"
             />
-            <span className="num-mono w-7 text-sky-300">{eve2dLabelZoom.toFixed(1)}x</span>
+            <span className="num-mono w-7 text-eve-accent">{eve2dLabelZoom.toFixed(1)}x</span>
           </div>
         </div>
       </div>
@@ -2367,6 +2409,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               stats={eve2dStats}
               labelZoomThreshold={eve2dLabelZoom}
               focusRequest={eve2dFocusRequest}
+              resetNonce={mapResetNonce}
               onSelectSystem={(sysId) => {
                 const found = mapData.systems.find((x) => x.solarSystemId === sysId) ?? null;
                 setSelectedSystem(found);
@@ -2374,11 +2417,18 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                   setSelectedRegionId(found.regionId);
                 }
               }}
+              onContextMenuSystem={(sysId, clientX, clientY) => {
+                const found = mapData.systems.find((x) => x.solarSystemId === sysId) ?? null;
+                if (!found) return;
+                selectSystemObj(found);
+                setContextMenu({ system: found, x: clientX, y: clientY });
+              }}
             />
           ) : mapStyle === '3d' ? (
             <TacticalMap3D
               systems={visibleSystems}
               edges={mapData.edges}
+              resetNonce={mapResetNonce}
               getSystemColor={(sys) => {
                 if (overlay === 'shipKills') return heatHex(sys.shipKills, projected.maxHeat);
                 if (overlay === 'podKills') return heatHex(sys.podKills, projected.maxHeat);
@@ -2582,7 +2632,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
 
           {hoveredSystem && !contextMenu && (
             <div
-              className="pointer-events-none absolute z-30 w-60 border border-slate-700 bg-slate-950 p-2.5 text-[11px] shadow-2xl"
+              className="pointer-events-none absolute z-30 w-60 border border-eve-border-strong bg-eve-panel p-2.5 text-[11px] shadow-2xl"
               style={{
                 left: Math.min(hoveredSystem.x, (containerRef.current?.clientWidth ?? 600) - 250),
                 top: Math.min(hoveredSystem.y, (containerRef.current?.clientHeight ?? 400) - 160)
@@ -2626,11 +2676,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           )}
 
           {mapStyle === 'schematic' && selectedRegionId !== null && (
-            <div className="pointer-events-none absolute bottom-3 right-3 border border-slate-700 bg-slate-950 px-3 py-2 text-[10px] text-eve-muted">
+            <div className="pointer-events-none absolute bottom-3 right-3 border border-eve-border-strong bg-eve-panel px-3 py-2 text-[10px] text-eve-muted">
               <div className="mb-1 font-semibold uppercase tracking-wider text-eve-text">Legend</div>
               <div className="flex flex-wrap gap-3">
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block h-0.5 w-3 bg-slate-400" /> Same Constellation
+                  <span className="inline-block h-0.5 w-3 bg-eve-muted" /> Same Constellation
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="inline-block h-0.5 w-3 bg-rose-500" /> Inter-Constellation
@@ -2643,7 +2693,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           )}
 
           {statusMsg && (
-            <div className="absolute bottom-12 right-3 z-20 border border-eve-border bg-eve-panel/90 px-3 py-1.5 text-xs text-eve-accent">
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute bottom-12 right-3 z-20 border border-eve-border bg-eve-panel/90 px-3 py-1.5 text-xs text-eve-accent"
+            >
               {statusMsg}
             </div>
           )}
@@ -2895,6 +2949,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               <button
                 type="button"
                 onClick={() => void handleAutopilot(selectedSystem, true)}
+                title={
+                  effectiveMapPilotName
+                    ? `Set autopilot destination for ${effectiveMapPilotName}`
+                    : 'Set Destination'
+                }
                 className="flex-1 border border-eve-accent/60 bg-eve-accent-muted py-1.5 text-[11px] font-semibold text-eve-accent hover:bg-eve-accent/25"
               >
                 Set Destination
@@ -2902,6 +2961,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               <button
                 type="button"
                 onClick={() => void handleAutopilot(selectedSystem, false)}
+                title={
+                  effectiveMapPilotName
+                    ? `Add autopilot waypoint for ${effectiveMapPilotName}`
+                    : 'Add Waypoint'
+                }
                 className="flex-1 border border-eve-border bg-eve-bg py-1.5 text-[11px] text-eve-text hover:border-eve-accent"
               >
                 + Waypoint
@@ -2952,14 +3016,16 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                       <div key={st.id} className="border border-eve-border bg-eve-bg/60 p-1.5 text-[10px]">
                         <div className="flex items-start justify-between gap-2">
                           <div className="font-semibold text-eve-text">{st.name}</div>
-                          {activeCharacterId && (
+                          {effectiveMapCharId && (
                             <button
                               type="button"
-                              onClick={() =>
-                                void window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, st.id, true, false)
-                              }
+                              onClick={() => void handleSetStationDest(st.id, st.name)}
                               className="shrink-0 border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[9px] font-semibold text-eve-accent hover:bg-eve-accent/25"
-                              title={`Set in-game autopilot destination to ${st.name}`}
+                              title={
+                                effectiveMapPilotName
+                                  ? `Set autopilot destination to ${st.name} for ${effectiveMapPilotName}`
+                                  : `Set autopilot destination to ${st.name}`
+                              }
                             >
                               Set Dest
                             </button>
@@ -2976,7 +3042,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                                     ? `NPC LP Store: ${st.ownerName ?? st.name.split(' - ').pop() ?? 'NPC Corp'}`
                                     : undefined
                                 }
-                                className="border border-eve-border bg-eve-panel px-1 py-0.2 text-[9px] text-sky-300"
+                                className="border border-eve-border bg-eve-panel px-1 py-0.5 text-[9px] text-sky-300"
                               >
                                 {svcLabels[sv]}
                               </span>
@@ -3024,7 +3090,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                       <th className="px-2.5 py-2">System</th>
                       <th className="px-2.5 py-2 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          <span>Jumps</span>
+                          <span>Jumps ({currentSystemId ? 'Pilot' : 'Jita'})</span>
                           <button
                             type="button"
                             onClick={() => setLpSortByDist((v) => !v)}
@@ -3041,13 +3107,15 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-eve-border/50">
-                    {lpStations.map((st) => (
+                    {displayedLpStations.map((st) => (
                       <tr key={st.stationId} className="hover:bg-eve-bg/50">
                         <td className="px-2.5 py-1.5 text-eve-text">{st.stationName}</td>
                         <td className="px-2.5 py-1.5 text-eve-accent">
                           {st.solarSystemName} ({showTrueSec ? st.security.toFixed(2) : st.security.toFixed(1)})
                         </td>
-                        <td className="px-2.5 py-1.5 text-right font-mono text-eve-muted">&mdash;</td>
+                        <td className="num-mono px-2.5 py-1.5 text-right text-eve-muted">
+                          {st.jumps !== null ? st.jumps : '-'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

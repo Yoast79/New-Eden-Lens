@@ -265,7 +265,7 @@ export function MultiboxGridBar({ storageKey, activeCharacterId, modeLabel, hide
                     return (
                       <div className="shrink-0 border border-eve-border/60 bg-eve-panel/60 px-2 py-0.5 text-right text-[9px]">
                         <div className="uppercase text-eve-muted">Effective Rate</div>
-                        <div className="font-mono font-bold text-eve-accent">{effM3Hr.toLocaleString()} m³/hr</div>
+                        <div className="num-mono font-bold text-eve-accent">{effM3Hr.toLocaleString()} m³/hr</div>
                         <div className="text-eve-muted">Fills {hullName} ({hs.hold.toLocaleString()} m³) every {fillMin} min</div>
                       </div>
                     );
@@ -303,27 +303,27 @@ export function MultiboxGridBar({ storageKey, activeCharacterId, modeLabel, hide
                     <div className="grid grid-cols-2 gap-1.5 text-[10px]">
                       <div className="border border-eve-border/60 bg-eve-panel/60 p-1.5">
                         <div className="text-[9px] uppercase text-eve-muted">Mined</div>
-                        <div className="font-mono font-bold text-eve-text">{st?.bounties ?? '0 m³'} ({st?.runs ?? '0'} units)</div>
+                        <div className="num-mono font-bold text-eve-text">{st?.bounties ?? '0 m³'} ({st?.runs ?? '0'} units)</div>
                       </div>
                       <div className="border border-eve-border/60 bg-eve-panel/60 p-1.5">
                         <div className="text-[9px] uppercase text-eve-muted">Mined / HR</div>
-                        <div className="font-mono font-bold text-emerald-300">{st?.rate ?? '0 m³/hr'}</div>
+                        <div className="num-mono font-bold text-emerald-300">{st?.rate ?? '0 m³/hr'}</div>
                       </div>
                       <div className="border border-eve-border/60 bg-eve-panel/60 p-1.5">
                         <div className="text-[9px] uppercase text-eve-muted">Est ISK (Uncompressed)</div>
-                        <div className="font-mono font-bold text-eve-text">{st?.loot ?? '0.00 ISK'}</div>
+                        <div className="num-mono font-bold text-eve-text">{st?.loot ?? '0.00 ISK'}</div>
                       </div>
                       <div className="border border-eve-border/60 bg-eve-panel/60 p-1.5">
                         <div className="text-[9px] uppercase text-eve-muted">Est ISK (Compressed)</div>
-                        <div className="font-mono font-bold text-eve-accent">{st?.missions ?? '0.00 ISK'}</div>
+                        <div className="num-mono font-bold text-eve-accent">{st?.missions ?? '0.00 ISK'}</div>
                       </div>
                       <div className="border border-eve-border/60 bg-eve-panel/60 p-1.5">
                         <div className="text-[9px] uppercase text-eve-muted">Est ISK/HR (Uncompressed)</div>
-                        <div className="font-mono font-bold text-eve-text">{st?.rawIskHr ?? '0 ISK/hr'}</div>
+                        <div className="num-mono font-bold text-eve-text">{st?.rawIskHr ?? '0 ISK/hr'}</div>
                       </div>
                       <div className="border border-eve-border/60 bg-eve-panel/60 p-1.5">
                         <div className="text-[9px] uppercase text-eve-muted">Est ISK/HR (Compressed)</div>
-                        <div className="font-mono font-bold text-eve-accent">{st?.compIskHr ?? '0 ISK/hr'}</div>
+                        <div className="num-mono font-bold text-eve-accent">{st?.compIskHr ?? '0 ISK/hr'}</div>
                       </div>
                     </div>
                     <div className="border-t border-eve-border/60 pt-1.5 text-[10px]">
@@ -347,36 +347,36 @@ export function MultiboxGridBar({ storageKey, activeCharacterId, modeLabel, hide
                 ) : (
                   <div className="grid grid-cols-4 gap-1 text-[10px]">
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
-                    <div className="truncate text-[9px] text-eve-muted">{modeLabel === 'Miner' ? 'EST. ISK' : 'NET ISK'}</div>
-                    <div className="font-mono font-bold text-eve-text">{st?.net ?? st?.primary ?? '0'}</div>
+                    <div className="truncate text-[9px] text-eve-muted">NET ISK</div>
+                    <div className="num-mono font-bold text-eve-text">{st?.net ?? st?.primary ?? '0'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="truncate text-[9px] text-eve-muted">ISK / HR</div>
-                    <div className="font-mono font-bold text-eve-accent">{st?.rate ?? st?.secondary ?? '0/hr'}</div>
+                    <div className="num-mono font-bold text-eve-accent">{st?.rate ?? st?.secondary ?? '0/hr'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="truncate text-[9px] text-eve-muted">HRS TO 500 PLEX</div>
-                    <div className="font-mono font-bold text-eve-muted">{st?.hoursToPlex ?? '-'}</div>
+                    <div className="num-mono font-bold text-eve-muted">{st?.hoursToPlex ?? '-'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
-                    <div className="truncate text-[9px] text-eve-muted">{modeLabel === 'Miner' ? 'VOLUME M³' : 'BOUNTIES'}</div>
-                    <div className="font-mono font-bold text-emerald-300">{st?.bounties ?? '0'}</div>
+                    <div className="truncate text-[9px] text-eve-muted">BOUNTIES</div>
+                    <div className="num-mono font-bold text-emerald-300">{st?.bounties ?? '0'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="truncate text-[9px] text-eve-muted">MISSIONS</div>
-                    <div className="font-mono font-bold text-eve-text">{st?.missions ?? '0'}</div>
+                    <div className="num-mono font-bold text-eve-text">{st?.missions ?? '0'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="truncate text-[9px] text-eve-muted">LP EARNED</div>
-                    <div className="font-mono font-bold text-amber-300">{st?.lp ?? '0 LP'}</div>
+                    <div className="num-mono font-bold text-amber-300">{st?.lp ?? '0 LP'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="truncate text-[9px] text-eve-muted">LOOT BOX</div>
-                    <div className="font-mono font-bold text-sky-300">{st?.loot ?? '0'}</div>
+                    <div className="num-mono font-bold text-sky-300">{st?.loot ?? '0'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="flex items-center justify-between">
-                      <span className="truncate text-[9px] text-eve-muted">{modeLabel === 'Miner' ? 'M³ / MIN' : 'RUNS / SITES'}</span>
+                      <span className="truncate text-[9px] text-eve-muted">RUNS / SITES</span>
                       {onAdjustRuns && (
                         <span className="flex items-center gap-1">
                           <button
@@ -396,23 +396,23 @@ export function MultiboxGridBar({ storageKey, activeCharacterId, modeLabel, hide
                         </span>
                       )}
                     </div>
-                    <div className="font-mono font-bold text-sky-300">{st?.runs ?? '0'}</div>
+                    <div className="num-mono font-bold text-sky-300">{st?.runs ?? '0'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="truncate text-[9px] text-eve-muted">MAX HIT</div>
-                    <div className="font-mono font-bold text-emerald-300">{st?.maxHit ?? '0'}</div>
+                    <div className="num-mono font-bold text-emerald-300">{st?.maxHit ?? '0'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="truncate text-[9px] text-eve-muted">MAX TAKEN</div>
-                    <div className="font-mono font-bold text-rose-300">{st?.maxTaken ?? '0'}</div>
+                    <div className="num-mono font-bold text-rose-300">{st?.maxTaken ?? '0'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="truncate text-[9px] text-eve-muted">KILLS</div>
-                    <div className="font-mono font-bold text-eve-accent">{st?.kills ?? '0'}</div>
+                    <div className="num-mono font-bold text-eve-accent">{st?.kills ?? '0'}</div>
                   </div>
                   <div className="border border-eve-border/60 bg-eve-panel/60 p-1">
                     <div className="truncate text-[9px] text-eve-muted">JUMPS</div>
-                    <div className="font-mono font-bold text-eve-text">{st?.jumps ?? '0'}</div>
+                    <div className="num-mono font-bold text-eve-text">{st?.jumps ?? '0'}</div>
                   </div>
                 </div>
                 )}

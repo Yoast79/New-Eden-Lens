@@ -13,6 +13,12 @@ import {
 } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import {
+  OwnerScopeSelector,
+  ownerScopeToQueryParams,
+  type OwnerScopeValue
+} from '@/core/components/OwnerScopeSelector';
+import { usePlayerCorporations } from '@/core/hooks/usePlayerCorporations';
 import { ALERT_SOUND_OPTIONS, playAlertSound } from '@/core/utils/alertSounds';
 import type { AlertSoundId } from '@shared/types/modules-data';
 import type { ModuleProps } from '@shared/types/module';
@@ -24,6 +30,11 @@ import type {
   OwnedBlueprintDto
 } from '@shared/types/modules-data';
 import { formatIsk } from '@/core/utils/format';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 type IndustryTab = 'calculator' | 'blueprints' | 'jobs';
 
@@ -222,6 +233,7 @@ interface SavedIndustryCalcState {
   mfgImplantOverride?: number | null;
   useOwnedMaterials?: boolean;
   useAllCharactersAssets?: boolean;
+  calcScope?: OwnerScopeValue;
   listTab?: 'shopping' | 'gathering' | 'steps' | 'missing';
 }
 
@@ -232,6 +244,25 @@ function loadSavedCalcState(): SavedIndustryCalcState {
   } catch {
     return {};
   }
+}
+
+export type IndustryJobStatusFilter = 'all' | 'active' | 'ready' | 'delivered' | 'cancelled';
+
+export function filterIndustryJobs<T extends { status: string; endDate: number | string }>(
+  jobs: T[],
+  statusFilter: IndustryJobStatusFilter,
+  nowMs: number = Date.now()
+): T[] {
+  if (statusFilter === 'all') return jobs;
+  return jobs.filter((job) => {
+    const endMs = typeof job.endDate === 'number' ? job.endDate : Date.parse(job.endDate);
+    const isReady =
+      job.status === 'ready' ||
+      (job.status === 'active' && Number.isFinite(endMs) && endMs <= nowMs);
+    if (statusFilter === 'ready') return isReady;
+    if (statusFilter === 'active') return job.status === 'active' && !isReady;
+    return job.status === statusFilter;
+  });
 }
 
 export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
@@ -270,12 +301,16 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   );
   const [showImplantsPanel, setShowImplantsPanel] = useState(false);
   const [useOwnedMaterials, setUseOwnedMaterials] = useState(savedInit.useOwnedMaterials ?? false);
-  const [useAllCharactersAssets, setUseAllCharactersAssets] = useState(
-    savedInit.useAllCharactersAssets ?? true
-  );
   const [listTab, setListTab] = useState<'shopping' | 'gathering' | 'steps' | 'missing'>(
     savedInit.listTab ?? 'shopping'
   );
+
+  const playerCorps = usePlayerCorporations(characters);
+
+  const initialScope = (): OwnerScopeValue =>
+    activeCharacterId
+      ? { kind: 'char', characterId: activeCharacterId, includeCorp: true }
+      : { kind: 'all_with_corp' };
 
   const [calcResult, setCalcResult] = useState<IndustryCalculationResultDto | null>(null);
   const [calcLoading, setCalcLoading] = useState(false);
@@ -283,21 +318,22 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const [copiedMultibuy, setCopiedMultibuy] = useState(false);
 
   // Blueprint Browser state
-  const [bpCharScope, setBpCharScope] = useState<number | null>(activeCharacterId);
-  const [includeCorpBps, setIncludeCorpBps] = useState(true);
+  const [bpScope, setBpScope] = useState<OwnerScopeValue>(initialScope);
   const [blueprints, setBlueprints] = useState<OwnedBlueprintDto[]>([]);
   const [bpLoading, setBpLoading] = useState(false);
   const [bpFilterText, setBpFilterText] = useState('');
   const [bpTypeFilter, setBpTypeFilter] = useState<'all' | 'bpo' | 'bpc'>('all');
   const [bpSortBy, setBpSortBy] = useState<'name' | 'me' | 'te' | 'runs'>('name');
   const [bpSortDir, setBpSortDir] = useState<'asc' | 'desc'>('asc');
-  const [calcCharScope, setCalcCharScope] = useState<number | null>(activeCharacterId);
+  const [calcScope, setCalcScope] = useState<OwnerScopeValue>(
+    () => savedInit.calcScope ?? initialScope()
+  );
   const [expandedTreeNodes, setExpandedTreeNodes] = useState<Set<string>>(() => new Set());
   const [completedCraftSteps, setCompletedCraftSteps] = useState<Set<number>>(() => new Set());
 
   // Jobs state
-  const [jobsCharScope, setJobsCharScope] = useState<number | null>(activeCharacterId);
-  const [jobStatusFilter, setJobStatusFilter] = useState<'all' | 'active' | 'ready' | 'delivered' | 'cancelled'>('all');
+  const [jobsScope, setJobsScope] = useState<OwnerScopeValue>(initialScope);
+  const [jobStatusFilter, setJobStatusFilter] = useState<IndustryJobStatusFilter>('all');
   const [jobReadyAlert, setJobReadyAlert] = useState<boolean>(
     () => localStorage.getItem('eveLens:industryReadyAlert') === 'true'
   );
@@ -307,6 +343,11 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const notifiedReadyJobsRef = useRef<Set<number>>(new Set());
   const [jobs, setJobs] = useState<CharacterIndustryJobDto[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
+
+  const filteredJobs = useMemo(
+    () => filterIndustryJobs(jobs, jobStatusFilter, nowMs),
+    [jobs, jobStatusFilter, nowMs]
+  );
 
   useEffect(() => {
     if (activeTab !== 'jobs') return;
@@ -333,7 +374,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
           mineOverrides,
           mfgImplantOverride,
           useOwnedMaterials,
-          useAllCharactersAssets,
+          calcScope,
           listTab
         };
         window.localStorage.setItem(INDUSTRY_CALC_STORAGE_KEY, JSON.stringify(payload));
@@ -358,7 +399,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     mineOverrides,
     mfgImplantOverride,
     useOwnedMaterials,
-    useAllCharactersAssets,
+    calcScope,
     listTab
   ]);
 
@@ -384,6 +425,11 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     if (rigPreset === 't1') return { me: 2.0, te: 20 };
     return { me: 2.4, te: 24 };
   }, [rigPreset]);
+
+  const calcQueryParams = useMemo(
+    () => ownerScopeToQueryParams(calcScope, activeCharacterId, characters),
+    [calcScope, activeCharacterId, characters]
+  );
 
   const runCalculation = useCallback(
     async (override?: {
@@ -415,13 +461,16 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
           solarSystemId: null,
           inputRegionId: marketRegionId,
           outputRegionId: marketRegionId,
-          characterId: calcCharScope,
+          characterId: calcQueryParams.skillPilotId,
           expandSubComponents: effMode !== 'fastest',
           optimizationMode: effMode,
           craftOverrides: override?.overrides ?? craftOverrides,
           mineOverrides: override?.mineOverrides ?? mineOverrides,
           useOwnedMaterials,
-          useAllCharactersAssets: useOwnedMaterials && calcCharScope === null,
+          useAllCharactersAssets: useOwnedMaterials && calcQueryParams.useAllCharactersAssets,
+          includeCorpAssets: calcQueryParams.includeCorp,
+          corporationId: calcQueryParams.corporationId,
+          corpOnly: calcQueryParams.corpOnly,
           mfgImplantBonusPct:
             override?.mfgImplantBonusPct !== undefined
               ? override.mfgImplantBonusPct
@@ -443,12 +492,11 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
       rigBonuses,
       facilityTaxPct,
       marketRegionId,
-      calcCharScope,
+      calcQueryParams,
       optimizationMode,
       craftOverrides,
       mineOverrides,
       useOwnedMaterials,
-      useAllCharactersAssets,
       mfgImplantOverride
     ]
   );
@@ -457,10 +505,9 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     if (selectedBp) void runCalculation();
   }, [
     selectedBp,
-    calcCharScope,
+    calcQueryParams,
     optimizationMode,
     useOwnedMaterials,
-    useAllCharactersAssets,
     mfgImplantOverride,
     marketRegionId
   ]);
@@ -502,22 +549,30 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const loadBlueprints = useCallback(async () => {
     setBpLoading(true);
     try {
-      const list = await window.eveLens.industry.listOwnedBlueprints(bpCharScope, includeCorpBps);
+      const p = ownerScopeToQueryParams(bpScope, activeCharacterId, characters);
+      const list = await window.eveLens.industry.listOwnedBlueprints(p.characterId, p.includeCorp, {
+        corporationId: p.corporationId,
+        corpOnly: p.corpOnly
+      });
       setBlueprints(list);
     } finally {
       setBpLoading(false);
     }
-  }, [bpCharScope, includeCorpBps]);
+  }, [bpScope, activeCharacterId, characters]);
 
   const loadJobs = useCallback(async () => {
     setJobsLoading(true);
     try {
-      const list = await window.eveLens.industry.listCharacterJobs(jobsCharScope);
+      const p = ownerScopeToQueryParams(jobsScope, activeCharacterId, characters);
+      const list = await window.eveLens.industry.listCharacterJobs(p.characterId, p.includeCorp, {
+        corporationId: p.corporationId,
+        corpOnly: p.corpOnly
+      });
       setJobs(list);
     } finally {
       setJobsLoading(false);
     }
-  }, [jobsCharScope]);
+  }, [jobsScope, activeCharacterId, characters]);
 
   useEffect(() => {
     if (!jobReadyAlert || jobs.length === 0) return;
@@ -547,12 +602,26 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     void loadJobs();
   }, [loadJobs]);
 
-  const handleSetDest = async (destinationId: number | null, label: string, ownerCharId: number) => {
+  const handleSetDest = async (
+    destinationId: number | null,
+    label: string,
+    ownerCharId: number,
+    scopedCharId?: number | null
+  ) => {
     if (!destinationId) return;
-    const targetCharId = activeCharacterId ?? ownerCharId;
+    const targetCharId = resolveTargetPilotId(
+      scopedCharId ?? ownerCharId,
+      activeCharacterId,
+      characters
+    );
+    if (!targetCharId) {
+      setDestMsg('Link or select a pilot first to set autopilot destination.');
+      return;
+    }
+    const pilotName = getPilotName(targetCharId, characters);
     try {
       await window.eveLens.nav.setAutopilotWaypoint(targetCharId, destinationId, true, false);
-      setDestMsg(`Autopilot set to ${label}`);
+      setDestMsg(formatAutopilotStatus('destination', label, pilotName));
       setTimeout(() => setDestMsg(null), 3000);
     } catch (err) {
       setDestMsg(err instanceof Error ? err.message : 'Failed to set destination');
@@ -584,8 +653,16 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     });
   }, [blueprints, bpFilterText, bpTypeFilter, bpSortBy, bpSortDir]);
 
-  const activeMfgJobsCount = jobs.filter((j) => j.status === 'active' && j.activityId === 1).length;
-  const activeReactionJobsCount = jobs.filter((j) => j.status === 'active' && j.activityId === 11).length;
+  const activeMfgJobsCount = jobs.filter((j) => {
+    if (j.status !== 'active' || j.activityId !== 1) return false;
+    if (!calcQueryParams.skillPilotId) return true;
+    return j.installerId === calcQueryParams.skillPilotId || (!j.isCorp && j.characterId === calcQueryParams.skillPilotId);
+  }).length;
+  const activeReactionJobsCount = jobs.filter((j) => {
+    if (j.status !== 'active' || j.activityId !== 11) return false;
+    if (!calcQueryParams.skillPilotId) return true;
+    return j.installerId === calcQueryParams.skillPilotId || (!j.isCorp && j.characterId === calcQueryParams.skillPilotId);
+  }).length;
 
   const handleCopyMultibuy = () => {
     if (!calcResult) return;
@@ -593,7 +670,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
       .filter((m) => m.quantity > 0 && m.acquireMode === 'buy')
       .map((m) => `${m.typeName} ${m.quantity}`)
       .join('\n');
-    void navigator.clipboard.writeText(text);
+    void window.eveLens.clipboard.writeText(text);
     setCopiedMultibuy(true);
     setTimeout(() => setCopiedMultibuy(false), 1800);
   };
@@ -875,28 +952,23 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                 </button>
               </div>
               <div className="flex items-center gap-2">
-                <select
-                  value={calcCharScope ?? ''}
-                  onChange={(e) =>
-                    setCalcCharScope(e.target.value ? Number(e.target.value) : null)
-                  }
-                  aria-label="Select character for owned materials"
-                  className="border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] text-eve-text"
+                <OwnerScopeSelector
+                  characters={characters}
+                  corporations={playerCorps}
+                  value={calcScope}
+                  onChange={setCalcScope}
+                  label="Assets"
+                />
+                <label
+                  className="inline-flex cursor-pointer items-center gap-1"
+                  title="Deduct owned materials and blueprints from the selected pilot and/or corporation assets"
                 >
-                  <option value="">All Characters</option>
-                  {characters.map((c) => (
-                    <option key={c.characterId} value={c.characterId}>
-                      {c.characterName}
-                    </option>
-                  ))}
-                </select>
-                <label className="inline-flex items-center gap-1">
                   <input
                     type="checkbox"
                     checked={useOwnedMaterials}
                     onChange={(e) => setUseOwnedMaterials(e.target.checked)}
                   />
-                  <span>Use Own Materials</span>
+                  <span>Use Owned Materials</span>
                 </label>
               </div>
             </div>
@@ -948,6 +1020,12 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
           {calcError && (
             <div className="border border-eve-danger/60 bg-eve-danger/10 px-3 py-2 text-xs text-eve-danger">
               {calcError}
+            </div>
+          )}
+
+          {calcResult?.corpAccessWarning && (
+            <div className="border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300">
+              Corporation access notice: {calcResult.corpAccessWarning}
             </div>
           )}
 
@@ -1319,18 +1397,6 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
         <div className="photon-panel flex min-h-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border bg-eve-panel/60 px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={bpCharScope === null ? 'all' : String(bpCharScope)}
-                onChange={(e) => setBpCharScope(e.target.value === 'all' ? null : Number(e.target.value))}
-                className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-              >
-                <option value="all">All Registered Characters</option>
-                {characters.map((c) => (
-                  <option key={c.characterId} value={c.characterId}>
-                    {c.characterName}
-                  </option>
-                ))}
-              </select>
               <input
                 type="text"
                 value={bpFilterText}
@@ -1352,14 +1418,6 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                   {f === 'all' ? 'All' : f.toUpperCase()}
                 </button>
               ))}
-              <label className="ml-1 inline-flex items-center gap-1 text-[11px] text-eve-muted">
-                <input
-                  type="checkbox"
-                  checked={includeCorpBps}
-                  onChange={(e) => setIncludeCorpBps(e.target.checked)}
-                />
-                <span>Corp BPs</span>
-              </label>
               <div className="ml-2 flex items-center gap-1">
                 <span className="text-[10px] text-eve-muted">Sort:</span>
                 {(
@@ -1392,7 +1450,18 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {destMsg && <span className="text-[11px] text-eve-accent">{destMsg}</span>}
+              {destMsg && (
+                <span role="status" aria-live="polite" className="text-[11px] text-eve-accent">
+                  {destMsg}
+                </span>
+              )}
+              <OwnerScopeSelector
+                characters={characters}
+                corporations={playerCorps}
+                value={bpScope}
+                onChange={setBpScope}
+                label="Owner"
+              />
               <button
                 type="button"
                 disabled={bpLoading}
@@ -1415,7 +1484,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                 <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase text-eve-muted">
                   <tr className="border-b border-eve-border">
                     <th className="px-3 py-2">Blueprint</th>
-                    <th className="px-3 py-2">Pilot</th>
+                    <th className="px-3 py-2">Owner</th>
                     <th className="px-3 py-2">Type</th>
                     <th className="px-3 py-2 text-right">ME</th>
                     <th className="px-3 py-2 text-right">TE</th>
@@ -1433,7 +1502,16 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                         <div className="font-semibold text-eve-text">{b.typeName}</div>
                         <div className="text-[10px] text-eve-muted">Output: {b.productName}</div>
                       </td>
-                      <td className="px-3 py-2 text-eve-muted">{b.characterName}</td>
+                      <td className="px-3 py-2 text-eve-muted">
+                        <div className="flex items-center gap-1.5">
+                          {b.isCorp && (
+                            <span className="border border-eve-accent/50 bg-eve-accent-muted px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-accent">
+                              CORP
+                            </span>
+                          )}
+                          <span>{b.characterName}</span>
+                        </div>
+                      </td>
                       <td className="px-3 py-2">
                         <span
                           className={`border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
@@ -1475,18 +1553,39 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          {b.destinationId && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleSetDest(b.destinationId, b.locationName, b.characterId)
-                              }
-                              className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] text-eve-text hover:border-eve-accent hover:text-eve-accent"
-                            >
-                              <Navigation className="h-2.5 w-2.5" />
-                              Set Dest
-                            </button>
-                          )}
+                          {b.destinationId && (() => {
+                            const bpTargetCharId = bpScope.kind === 'char' ? bpScope.characterId : null;
+                            const bpPilotName = getPilotName(
+                              resolveTargetPilotId(
+                                bpTargetCharId ?? b.characterId,
+                                activeCharacterId,
+                                characters
+                              ),
+                              characters
+                            );
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleSetDest(
+                                    b.destinationId,
+                                    b.locationName,
+                                    b.characterId,
+                                    bpTargetCharId
+                                  )
+                                }
+                                title={
+                                  bpPilotName
+                                    ? `Set destination for ${bpPilotName}`
+                                    : 'Set destination'
+                                }
+                                className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] text-eve-accent hover:bg-eve-accent/25"
+                              >
+                                <Navigation className="h-2.5 w-2.5" />
+                                Set Dest
+                              </button>
+                            );
+                          })()}
                           {b.hasRecipe && (
                             <button
                               type="button"
@@ -1512,7 +1611,8 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border bg-eve-panel/60 px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold uppercase tracking-wider">
-                Industry Jobs ({jobs.length})
+                Industry Jobs ({filteredJobs.length}
+                {jobStatusFilter !== 'all' ? ` / ${jobs.length}` : ''})
               </span>
               <div className="flex items-center gap-1">
                 {(['all', 'active', 'ready', 'delivered', 'cancelled'] as const).map((st) => (
@@ -1568,21 +1668,18 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
               )}
             </div>
             <div className="flex items-center gap-2">
-              {destMsg && <span className="text-[11px] text-eve-accent">{destMsg}</span>}
-              <select
-                value={jobsCharScope === null ? 'all' : String(jobsCharScope)}
-                onChange={(e) =>
-                  setJobsCharScope(e.target.value === 'all' ? null : Number(e.target.value))
-                }
-                className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-              >
-                <option value="all">All Registered Characters</option>
-                {characters.map((c) => (
-                  <option key={c.characterId} value={c.characterId}>
-                    {c.characterName}
-                  </option>
-                ))}
-              </select>
+              {destMsg && (
+                <span role="status" aria-live="polite" className="text-[11px] text-eve-accent">
+                  {destMsg}
+                </span>
+              )}
+              <OwnerScopeSelector
+                characters={characters}
+                corporations={playerCorps}
+                value={jobsScope}
+                onChange={setJobsScope}
+                label="Owner"
+              />
               <button
                 type="button"
                 disabled={jobsLoading}
@@ -1595,16 +1692,18 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
             </div>
           </div>
           <div className="flex-1 overflow-auto">
-            {jobs.length === 0 ? (
+            {filteredJobs.length === 0 ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-                No industry jobs found. Click Sync Jobs to fetch from ESI.
+                {jobs.length === 0
+                  ? 'No industry jobs found. Click Sync Jobs to fetch from ESI.'
+                  : `No ${jobStatusFilter} industry jobs match this filter.`}
               </div>
             ) : (
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase text-eve-muted">
                   <tr className="border-b border-eve-border">
                     <th className="px-3 py-2">Activity</th>
-                    <th className="px-3 py-2">Pilot</th>
+                    <th className="px-3 py-2">Owner</th>
                     <th className="px-3 py-2">Blueprint / Product</th>
                     <th className="px-3 py-2">Facility</th>
                     <th className="px-3 py-2 text-right">Runs</th>
@@ -1615,10 +1714,22 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/40">
-                  {jobs.map((j) => (
+                  {filteredJobs.map((j) => (
                     <tr key={`${j.characterId}-${j.jobId}`} className="hover:bg-eve-elevated/40">
                       <td className="px-3 py-2 font-semibold text-eve-accent">{j.activityName}</td>
-                      <td className="px-3 py-2 text-eve-muted">{j.characterName}</td>
+                      <td className="px-3 py-2 text-eve-muted">
+                        <div className="flex items-center gap-1.5">
+                          {j.isCorp && (
+                            <span className="border border-eve-accent/50 bg-eve-accent-muted px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-accent">
+                              CORP
+                            </span>
+                          )}
+                          <span>{j.characterName}</span>
+                        </div>
+                        {j.isCorp && j.installerName && (
+                          <div className="text-[10px] text-eve-muted/80">by {j.installerName}</div>
+                        )}
+                      </td>
                       <td className="px-3 py-2">
                         <div className="font-semibold text-eve-text">{j.productName}</div>
                         <div className="text-[10px] text-eve-muted">{j.blueprintName}</div>
@@ -1643,16 +1754,39 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                         {j.status === 'active' ? formatCountdown(j.endDate, nowMs) : 'DONE'}
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleSetDest(j.facilityId, j.facilityName, j.characterId)
-                          }
-                          className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] text-eve-text hover:border-eve-accent hover:text-eve-accent"
-                        >
-                          <Navigation className="h-2.5 w-2.5" />
-                          Set Dest
-                        </button>
+                        {(() => {
+                          const jobTargetCharId = jobsScope.kind === 'char' ? jobsScope.characterId : null;
+                          const jobPilotName = getPilotName(
+                            resolveTargetPilotId(
+                              jobTargetCharId ?? j.characterId,
+                              activeCharacterId,
+                              characters
+                            ),
+                            characters
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleSetDest(
+                                  j.facilityId,
+                                  j.facilityName,
+                                  j.characterId,
+                                  jobTargetCharId
+                                )
+                              }
+                              title={
+                                jobPilotName
+                                  ? `Set destination for ${jobPilotName}`
+                                  : 'Set destination'
+                              }
+                              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] text-eve-accent hover:bg-eve-accent/25"
+                            >
+                              <Navigation className="h-2.5 w-2.5" />
+                              Set Dest
+                            </button>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))}

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, RefreshCw, Search } from 'lucide-react';
-import type { OrgSummaryDto } from '@shared/types/modules-data';
+import type {
+  AccessibleCorpWalletDto,
+  CorpWalletJournalEntryDto
+} from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate } from '@/core/utils/format';
@@ -10,15 +13,7 @@ interface CorpWalletDivision {
   balance: number;
 }
 
-interface CorpJournalEntry {
-  id: number;
-  date: string;
-  ref_type: string;
-  amount?: number;
-  balance?: number;
-  description?: string;
-  reason?: string;
-}
+type CorpJournalEntry = CorpWalletJournalEntryDto;
 
 function formatIsk(v: number): string {
   const abs = Math.abs(v);
@@ -27,18 +22,14 @@ function formatIsk(v: number): string {
   return `${Math.round(v).toLocaleString()} ISK`;
 }
 
-let cachedAccessibleCorps: Array<{
-  corporationId: number;
-  corporationName: string;
-  characterId: number;
-  balances: CorpWalletDivision[];
-}> | null = null;
+let cachedAccessibleCorps: AccessibleCorpWalletDto[] | null = null;
 let cachedCorpsCharSig = '';
+let inFlightAccessibleCorps: Promise<AccessibleCorpWalletDto[]> | null = null;
 
 export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'history' }) {
   const { characters } = useAccounts();
   const { settings } = useTheme();
-  const [corps, setCorps] = useState<Array<{ corporationId: number; corporationName: string; characterId: number }>>([]);
+  const [corps, setCorps] = useState<AccessibleCorpWalletDto[]>([]);
   const [selectedCorpId, setSelectedCorpId] = useState<number | null>(null);
   const [division, setDivision] = useState<number>(1);
   const [balances, setBalances] = useState<CorpWalletDivision[]>([]);
@@ -46,6 +37,14 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [corpsLoading, setCorpsLoading] = useState(false);
+  const [corpsRefreshNonce, setCorpsRefreshNonce] = useState(0);
+
+  const handleRefreshBalances = useCallback(() => {
+    cachedAccessibleCorps = null;
+    cachedCorpsCharSig = '';
+    setCorpsRefreshNonce((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     if (characters.length === 0) return;
@@ -55,47 +54,30 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
       .join('|');
     if (cachedAccessibleCorps && cachedCorpsCharSig === charSig) {
       setCorps(cachedAccessibleCorps);
-      if (cachedAccessibleCorps.length > 0 && selectedCorpId === null) {
-        setSelectedCorpId(cachedAccessibleCorps[0].corporationId);
-      }
+      setSelectedCorpId((prev) =>
+        prev !== null && cachedAccessibleCorps!.some((c) => c.corporationId === prev)
+          ? prev
+          : cachedAccessibleCorps![0]?.corporationId ?? null
+      );
       return;
     }
     let cancelled = false;
-    void window.eveLens.analytics
-      .getOrgSummaries()
-      .then(async (list: OrgSummaryDto[]) => {
-        const candidates = list.filter((o) => o.corporationId && o.corporationId >= 98_000_000);
-        const accessible = new Map<
-          number,
-          { corporationId: number; corporationName: string; characterId: number; balances: CorpWalletDivision[] }
-        >();
-        await Promise.all(
-          candidates.map(async (o) => {
-            if (!o.corporationId || accessible.has(o.corporationId)) return;
-            const char = characters.find((c) => c.characterId === o.characterId);
-            if (!char?.scopes.includes('esi-wallet.read_corporation_wallets.v1')) return;
-            try {
-              const bals = await window.eveLens.esi.request<CorpWalletDivision[]>(
-                `/corporations/${o.corporationId}/wallets/`,
-                { characterId: o.characterId }
-              );
-              if (!accessible.has(o.corporationId)) {
-                accessible.set(o.corporationId, {
-                  corporationId: o.corporationId,
-                  corporationName: o.corporationName ?? `Corp #${o.corporationId}`,
-                  characterId: o.characterId,
-                  balances: Array.isArray(bals) ? bals : []
-                });
-              }
-            } catch {
-              // Character lacks Director/Accountant role for this corp
-            }
-          })
-        );
+    setCorpsLoading(true);
+    if (!inFlightAccessibleCorps) {
+      inFlightAccessibleCorps = window.eveLens.analytics
+        .listAccessibleCorpWallets()
+        .then((arr) => {
+          cachedAccessibleCorps = arr;
+          cachedCorpsCharSig = charSig;
+          return arr;
+        })
+        .finally(() => {
+          inFlightAccessibleCorps = null;
+        });
+    }
+    void inFlightAccessibleCorps
+      .then((arr) => {
         if (cancelled) return;
-        const arr = Array.from(accessible.values());
-        cachedAccessibleCorps = arr;
-        cachedCorpsCharSig = charSig;
         setCorps(arr);
         setSelectedCorpId((prev) =>
           prev !== null && arr.some((c) => c.corporationId === prev)
@@ -103,11 +85,14 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
             : arr[0]?.corporationId ?? null
         );
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCorpsLoading(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [characters]);
+  }, [characters, corpsRefreshNonce]);
 
   const activeCorp = useMemo(
     () => corps.find((c) => c.corporationId === selectedCorpId) ?? null,
@@ -115,7 +100,7 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
   );
 
   const loadCorpWallet = useCallback(async () => {
-    if (!activeCorp) {
+    if (mode !== 'history' || !activeCorp) {
       setBalances([]);
       setJournal([]);
       return;
@@ -123,18 +108,25 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
     setLoading(true);
     setError(null);
     try {
-      const [balRes, jrRes] = await Promise.all([
-        window.eveLens.esi.request<CorpWalletDivision[]>(
-          `/corporations/${activeCorp.corporationId}/wallets/`,
-          { characterId: activeCorp.characterId }
-        ),
-        window.eveLens.esi.request<CorpJournalEntry[]>(
-          `/corporations/${activeCorp.corporationId}/wallets/${division}/journal/`,
-          { characterId: activeCorp.characterId }
-        )
-      ]);
-      setBalances(Array.isArray(balRes) ? balRes : []);
-      setJournal(Array.isArray(jrRes) ? jrRes : []);
+      const res = await window.eveLens.analytics.getCorpWalletJournal(
+        activeCorp.corporationId,
+        activeCorp.characterId,
+        division
+      );
+      if (res.accessDenied) {
+        setError('Corporation wallet access requires Director or Accountant role.');
+        setBalances([]);
+        setJournal([]);
+        return;
+      }
+      if (res.error) {
+        setError(res.error);
+        setBalances([]);
+        setJournal([]);
+        return;
+      }
+      setBalances(res.balances);
+      setJournal(res.journal);
     } catch (err) {
       setError(
         err instanceof Error
@@ -146,7 +138,7 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
     } finally {
       setLoading(false);
     }
-  }, [activeCorp, division]);
+  }, [activeCorp, division, mode]);
 
   useEffect(() => {
     void loadCorpWallet();
@@ -167,47 +159,62 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
   const totalCorpBalance = balances.reduce((s, b) => s + (b.balance || 0), 0);
 
   if (mode === 'balances') {
-    const cached = cachedAccessibleCorps ?? [];
-    if (cached.length === 0) {
-      return (
-        <div className="photon-panel p-6 text-center text-xs text-eve-muted">
-          No accessible corporation wallets found (requires Director/Accountant role).
-        </div>
-      );
-    }
     return (
-      <div className="flex-1 space-y-3 overflow-auto">
-        {cached.map((corp) => {
-          const total = corp.balances.reduce((s, b) => s + (b.balance || 0), 0);
-          return (
-            <div key={corp.corporationId} className="photon-panel p-3">
-              <div className="mb-2 flex items-center justify-between border-b border-eve-border pb-1.5">
-                <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
-                  {corp.corporationName}
-                </span>
-                <span className="num-mono text-xs font-bold text-eve-text">
-                  Total: {formatIsk(total)}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-                {[1, 2, 3, 4, 5, 6, 7].map((divNum) => {
-                  const bal = corp.balances.find((b) => b.division === divNum)?.balance ?? 0;
-                  return (
-                    <div
-                      key={divNum}
-                      className="border border-eve-border bg-eve-bg/60 px-2.5 py-2"
-                    >
-                      <div className="text-[10px] uppercase text-eve-muted">Division {divNum}</div>
-                      <div className="num-mono mt-0.5 text-xs font-semibold text-eve-text">
-                        {formatIsk(bal)}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+      <div className="flex flex-1 flex-col gap-3 overflow-hidden">
+        <div className="photon-panel flex items-center justify-between px-3 py-2">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-eve-accent">
+            <Building2 className="h-4 w-4" />
+            Corporation Wallet Balances ({corps.length})
+          </div>
+          <button
+            type="button"
+            disabled={corpsLoading}
+            onClick={handleRefreshBalances}
+            className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${corpsLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+        {corps.length === 0 ? (
+          <div className="photon-panel p-6 text-center text-xs text-eve-muted">
+            No accessible corporation wallets found (requires Director/Accountant role).
+          </div>
+        ) : (
+          <div className="flex-1 space-y-3 overflow-auto">
+            {corps.map((corp) => {
+              const total = corp.balances.reduce((s, b) => s + (b.balance || 0), 0);
+              return (
+                <div key={corp.corporationId} className="photon-panel p-3">
+                  <div className="mb-2 flex items-center justify-between border-b border-eve-border pb-1.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-eve-accent">
+                      {corp.corporationName}
+                    </span>
+                    <span className="num-mono text-xs font-bold text-eve-text">
+                      Total: {formatIsk(total)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                    {[1, 2, 3, 4, 5, 6, 7].map((divNum) => {
+                      const bal = corp.balances.find((b) => b.division === divNum)?.balance ?? 0;
+                      return (
+                        <div
+                          key={divNum}
+                          className="border border-eve-border bg-eve-bg/60 px-2.5 py-2"
+                        >
+                          <div className="text-[10px] uppercase text-eve-muted">Division {divNum}</div>
+                          <div className="num-mono mt-0.5 text-xs font-semibold text-eve-text">
+                            {formatIsk(bal)}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }
@@ -223,12 +230,22 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
             aria-label="Select corporation"
             className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text"
           >
-            {corps.length === 0 && <option value="">No corporations found</option>}
-            {corps.map((c) => (
-              <option key={c.corporationId} value={c.corporationId}>
-                {c.corporationName}
+            {corps.length === 0 && (
+              <option value="" className="bg-eve-bg text-eve-text">
+                No corporations found
               </option>
-            ))}
+            )}
+            {[...corps]
+              .sort((a, b) =>
+                a.corporationName.localeCompare(b.corporationName, undefined, {
+                  sensitivity: 'base'
+                })
+              )
+              .map((c) => (
+                <option key={c.corporationId} value={c.corporationId} className="bg-eve-bg text-eve-text">
+                  {c.corporationName}
+                </option>
+              ))}
           </select>
           <select
             value={division}
@@ -237,7 +254,7 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
             className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
           >
             {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-              <option key={d} value={d}>
+              <option key={d} value={d} className="bg-eve-bg text-eve-text">
                 Division {d}
               </option>
             ))}

@@ -8,7 +8,9 @@ import type {
   ImplantDetailDto,
   SkillRequirementNode
 } from '@shared/types/modules-data';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { EveIcon } from '@/core/components/EveIcon';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 import { formatSp } from '@/core/utils/format';
@@ -52,6 +54,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
   });
   const [sortBy, setSortBy] = useState<'skillName' | 'rank' | 'currentSp' | 'missingSp'>('missingSp');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [confirmClearTreeOpen, setConfirmClearTreeOpen] = useState(false);
 
   const handleSort = (field: 'skillName' | 'rank' | 'currentSp' | 'missingSp') => {
     if (sortBy === field) setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
@@ -182,34 +185,31 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         {/* Left: Target Search or EFT Fit Paste */}
         <div className="photon-panel relative z-30 flex flex-col gap-3 p-3 lg:col-span-5">
-          <div className="flex items-center justify-between border-b border-eve-border pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border pb-2">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
               <GraduationCap className="h-4 w-4 text-eve-accent" />
               Target Ship, Skill, or EFT Fit
-              <select
-                value={targetCharId ?? ''}
-                onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
-                className="ml-2 border border-eve-border bg-eve-bg px-2 py-0.5 text-[11px] font-normal normal-case text-eve-text"
-              >
-                {characters.map((c) => (
-                  <option key={c.characterId} value={c.characterId}>
-                    {c.characterName}
-                  </option>
-                ))}
-              </select>
             </div>
-            <button
-              type="button"
-              onClick={async () => {
-                const txt = await window.eveLens.clipboard.readText();
-                setEftText(txt);
-                void analyzeEft(txt);
-              }}
-              className="inline-flex items-center gap-1 text-[11px] text-eve-accent hover:underline"
-            >
-              <ClipboardPaste className="h-3 w-3" />
-              Paste EFT
-            </button>
+            <div className="flex items-center gap-2">
+              <PilotSelector
+                characters={characters}
+                value={targetCharId}
+                onChange={setSelectedCharId}
+                label="Pilot"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const txt = await window.eveLens.clipboard.readText();
+                  setEftText(txt);
+                  void analyzeEft(txt);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] text-eve-accent hover:underline"
+              >
+                <ClipboardPaste className="h-3 w-3" />
+                Paste EFT
+              </button>
+            </div>
           </div>
 
           <div className="flex gap-2">
@@ -428,12 +428,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setNodes([]);
-                  setEftText('');
-                  setLastSource(null);
-                  localStorage.removeItem('eveLens:skillPlannerLast');
-                }}
+                onClick={() => setConfirmClearTreeOpen(true)}
                 className="border border-eve-border-strong bg-eve-elevated px-2.5 py-1 text-[11px] text-eve-muted hover:border-rose-400 hover:text-rose-300"
               >
                 Clear Tree
@@ -490,6 +485,22 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={confirmClearTreeOpen}
+        title="Clear Skill Tree"
+        message="Clear the current skill requirement tree and saved planner source?"
+        confirmLabel="Clear Tree"
+        variant="danger"
+        onConfirm={() => {
+          setNodes([]);
+          setEftText('');
+          setLastSource(null);
+          localStorage.removeItem('eveLens:skillPlannerLast');
+          setConfirmClearTreeOpen(false);
+        }}
+        onCancel={() => setConfirmClearTreeOpen(false)}
+      />
     </div>
   );
 }

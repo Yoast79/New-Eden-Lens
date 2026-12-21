@@ -30,6 +30,10 @@ import type {
   SavedFittingRow
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { ModalShell } from '@/core/components/ModalShell';
+import { PilotSelector } from '@/core/components/PilotSelector';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 import { formatIsk } from '@/core/utils/format';
 
@@ -167,6 +171,22 @@ function loadInitialTabs(): { tabs: FitTabState[]; activeId: string } {
 }
 
 export function ShipFitterModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) {
+      setSelectedCharId(activeCharacterId);
+    } else if (
+      selectedCharId !== null &&
+      characters.length > 0 &&
+      !characters.some((c) => c.characterId === selectedCharId)
+    ) {
+      setSelectedCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
+  const selectedPilotName =
+    characters.find((c) => c.characterId === effectiveCharId)?.characterName ?? null;
   const initialWorkspace = useMemo(() => loadInitialTabs(), []);
   const [fitTabs, setFitTabs] = useState<FitTabState[]>(initialWorkspace.tabs);
   const [activeTabId, setActiveTabId] = useState<string>(initialWorkspace.activeId);
@@ -323,7 +343,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     void Promise.all(
       validTabs.map(async (t) => {
         const override = t.skillMode === 'character' ? null : Number(t.skillMode);
-        const s = await window.eveLens.fitting.simulate(t.shipTypeId, t.items, activeCharacterId, {
+        const s = await window.eveLens.fitting.simulate(t.shipTypeId, t.items, effectiveCharId, {
           skillOverrideLevel: override,
           implantTypeIds: simImplants.map((i) => i.typeId),
           priceRegionId: t.priceRegionId
@@ -336,7 +356,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     return () => {
       cancelled = true;
     };
-  }, [compareOpen, fitTabs, activeCharacterId, simImplants]);
+  }, [compareOpen, fitTabs, effectiveCharId, simImplants]);
   const [chargePickerTarget, setChargePickerTarget] = useState<{
     slot: FittingSlotItem['slot'];
     indexInSlot: number;
@@ -362,9 +382,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const [dragOverSlot, setDragOverSlot] = useState<string | null>(null);
 
   const loadSaved = useCallback(async () => {
-    const list = await window.eveLens.fitting.list(activeCharacterId);
+    const list = await window.eveLens.fitting.list(effectiveCharId);
     setSavedFits(list);
-  }, [activeCharacterId]);
+  }, [effectiveCharId]);
 
   useEffect(() => {
     void loadSaved();
@@ -375,7 +395,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const recalc = useCallback(async () => {
     const seq = ++recalcSeqRef.current;
     const override = skillMode === 'character' ? null : Number(skillMode);
-    const s = await window.eveLens.fitting.simulate(shipTypeId, items, activeCharacterId, {
+    const s = await window.eveLens.fitting.simulate(shipTypeId, items, effectiveCharId, {
       skillOverrideLevel: override,
       implantTypeIds: simImplants.map((i) => i.typeId),
       priceRegionId
@@ -383,7 +403,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     if (seq === recalcSeqRef.current) {
       setRawStats(s);
     }
-  }, [shipTypeId, items, activeCharacterId, skillMode, simImplants, priceRegionId]);
+  }, [shipTypeId, items, effectiveCharId, skillMode, simImplants, priceRegionId]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -718,7 +738,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const handleSaveLocal = async () => {
     const desc = saveDescription.trim() ? `[${saveLabel}] ${saveDescription.trim()}` : `[${saveLabel}]`;
     const list = await window.eveLens.fitting.save({
-      characterId: activeCharacterId,
+      characterId: effectiveCharId,
       name: fitName,
       shipTypeId,
       description: desc,
@@ -1196,7 +1216,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                     closeFitTab(tab.id);
                   }}
                   title="Close fitting tab"
-                  className="ml-0.5 rounded p-0.5 text-eve-muted hover:bg-eve-danger hover:text-white"
+                  className="ml-0.5 p-0.5 text-eve-muted hover:bg-eve-danger hover:text-white"
                 >
                   <X className="h-2.5 w-2.5" />
                 </button>
@@ -1234,7 +1254,11 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
           >
             <option value="character">
-              {activeCharacterId ? 'Skills: Selected Pilot' : 'Skills: All Level 5 (Default)'}
+              {effectiveCharId && selectedPilotName
+                ? `Skills: ${selectedPilotName}`
+                : effectiveCharId
+                  ? 'Skills: Selected Pilot'
+                  : 'Skills: All Level 5 (Default)'}
             </option>
             <option value="5">Skills: All Level 5</option>
             <option value="4">Skills: All Level 4</option>
@@ -1286,7 +1310,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             }}
             className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-eve-muted hover:text-eve-text"
           >
-            <Plus className="h-3 w-3" />
+            <Trash2 className="h-3 w-3" />
             Strip
           </button>
           <button
@@ -1333,12 +1357,18 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             <Save className="h-3 w-3" />
             Save
           </button>
-          {activeCharacterId && (
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setSelectedCharId}
+            label="Pilot"
+          />
+          {effectiveCharId && (
             <>
               <button
                 type="button"
                 onClick={async () => {
-                  const list = await window.eveLens.fitting.syncFromEsi(activeCharacterId);
+                  const list = await window.eveLens.fitting.syncFromEsi(effectiveCharId);
                   setSavedFits(list);
                   setStatusMsg(`Synced ${list.length} fittings from ESI.`);
                 }}
@@ -1351,7 +1381,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
               <button
                 type="button"
                 onClick={async () => {
-                  await window.eveLens.fitting.pushToEsi(activeCharacterId, {
+                  await window.eveLens.fitting.pushToEsi(effectiveCharId, {
                     name: fitName,
                     shipTypeId,
                     description: 'Created in New Eden Lens',
@@ -1370,8 +1400,12 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         </div>
       </div>
 
-      {false && statusMsg && (
-        <div className="flex items-center justify-between border border-eve-accent/40 bg-eve-accent-muted/30 px-3 py-1 text-[11px] text-eve-accent">
+      {statusMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between border border-eve-accent/40 bg-eve-accent-muted/30 px-3 py-1 text-[11px] text-eve-accent"
+        >
           <span>{statusMsg}</span>
           <button type="button" onClick={() => setStatusMsg(null)} className="underline">
             Dismiss
@@ -1670,7 +1704,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                         )}
                         <span className="truncate">Hardware</span>
                       </span>
-                      <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.2 num-mono text-[10px] text-eve-accent">
+                      <span className="bg-eve-accent-muted/40 px-1.5 py-0.5 num-mono text-[10px] text-eve-accent">
                         {groupedBrowser.reduce((s, c) => s + c.totalCount, 0)}
                       </span>
                     </button>
@@ -1700,7 +1734,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                             )}
                             <span className="truncate">{cat}</span>
                           </span>
-                          <span className="rounded bg-eve-accent-muted/40 px-1.5 py-0.2 num-mono text-[10px] text-eve-accent">
+                          <span className="bg-eve-accent-muted/40 px-1.5 py-0.5 num-mono text-[10px] text-eve-accent">
                             {totalCount}
                           </span>
                         </button>
@@ -1808,7 +1842,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                                   <button
                                     type="button"
                                     onClick={() => toggleKey(subKey)}
-                                    className="flex w-full items-center justify-between px-1.5 py-1 text-left text-[11px] text-slate-300 hover:bg-eve-elevated/60"
+                                    className="flex w-full items-center justify-between px-1.5 py-1 text-left text-[11px] text-eve-text hover:bg-eve-elevated/60"
                                   >
                                     <span className="inline-flex items-center gap-1 truncate">
                                       {isSubOpen ? (
@@ -1832,7 +1866,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                                                 <button
                                                   type="button"
                                                   onClick={() => toggleKey(sizeKey)}
-                                                  className="flex w-full items-center justify-between px-1.5 py-0.5 text-left text-[10.5px] text-slate-300 hover:bg-eve-elevated/50"
+                                                  className="flex w-full items-center justify-between px-1.5 py-0.5 text-left text-[10.5px] text-eve-text hover:bg-eve-elevated/50"
                                                 >
                                                   <span className="inline-flex items-center gap-1 truncate">
                                                     {isSizeOpen ? (
@@ -1941,7 +1975,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         </div>
 
         {/* CENTER PANE: EveWorkbench-Style 31-Slot Fitting Wheel */}
-        <div className="photon-panel relative flex min-h-0 flex-col items-center justify-between overflow-hidden bg-[radial-gradient(circle_at_center,#101926_0%,#070b11_75%)] p-2">
+        <div className="photon-panel relative flex min-h-0 flex-col items-center justify-between overflow-hidden bg-[radial-gradient(circle_at_center,var(--eve-panel-elevated)_0%,var(--eve-bg)_75%)] p-2">
           <div className="relative flex w-full items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <span className="font-bold uppercase tracking-wider text-eve-text">
@@ -1953,7 +1987,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
               <button
                 type="button"
                 onClick={() => setBonusOpen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded border border-eve-border bg-eve-bg/80 px-1.5 py-0.5 text-[10px] text-eve-accent hover:border-eve-accent"
+                className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg/80 px-1.5 py-0.5 text-[10px] text-eve-accent hover:border-eve-accent"
               >
                 <Info className="h-3 w-3" />
                 Bonuses
@@ -1994,7 +2028,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
           {/* In-Game Style Ship Traits & Bonuses Window (Screenshot 1) */}
           {bonusOpen && (
-            <div className="z-40 mt-1 w-full rounded border border-eve-accent/40 bg-[#080f18]/95 p-2.5 text-[11px] shadow-2xl">
+            <div className="z-40 mt-1 w-full border border-eve-accent/40 bg-eve-bg p-2.5 text-[11px] shadow-2xl">
               <div className="mb-1.5 flex items-center justify-between border-b border-eve-border/50 pb-1">
                 <span className="font-semibold text-eve-text">{stats?.shipName} - Ship Traits</span>
                 <button type="button" onClick={() => setBonusOpen(false)}>
@@ -2007,7 +2041,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                     <div key={sb.skillName}>
                       <div className="font-semibold text-sky-400">{sb.skillName} bonuses (per skill level):</div>
                       {sb.lines.map((ln, idx) => (
-                        <div key={idx} className="pl-3 text-slate-200">
+                        <div key={idx} className="pl-3 text-eve-text">
                           {ln}
                         </div>
                       ))}
@@ -2017,7 +2051,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                     <div>
                       <div className="font-semibold text-sky-400">Role Bonus:</div>
                       {stats.shipTraits.roleBonuses.map((ln, idx) => (
-                        <div key={idx} className="pl-3 text-slate-200">
+                        <div key={idx} className="pl-3 text-eve-text">
                           {ln}
                         </div>
                       ))}
@@ -2025,7 +2059,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   )}
                 </div>
               ) : (
-                <p className="py-2 text-[11px] text-slate-400">
+                <p className="py-2 text-[11px] text-eve-muted">
                   Traits not loaded yet (restart Electron once after update, or fit T3C subsystems).
                 </p>
               )}
@@ -2570,57 +2604,35 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
       </div>
 
       {/* Confirm Ship / Saved Fit Switch Modal */}
-      {pendingShipSelect && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Switch Fitting?
-              </span>
-              <button type="button" onClick={() => setPendingShipSelect(null)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-300">
-              Are you sure you want to load <strong className="text-eve-text">{pendingShipSelect.label}</strong>? Your current fitted modules will be replaced.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingShipSelect(null)}
-                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShipTypeId(pendingShipSelect.shipTypeId);
-                  setFitName(pendingShipSelect.fitName);
-                  setItems(pendingShipSelect.items);
-                  setPendingShipSelect(null);
-                }}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
-              >
-                Yes, Load
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={pendingShipSelect !== null}
+        title="Switch Fitting?"
+        message={
+          pendingShipSelect
+            ? `Are you sure you want to load ${pendingShipSelect.label}? Your current fitted modules will be replaced.`
+            : ''
+        }
+        confirmLabel="Yes, Load"
+        variant="accent"
+        onCancel={() => setPendingShipSelect(null)}
+        onConfirm={() => {
+          if (pendingShipSelect) {
+            setShipTypeId(pendingShipSelect.shipTypeId);
+            setFitName(pendingShipSelect.fitName);
+            setItems(pendingShipSelect.items);
+          }
+          setPendingShipSelect(null);
+        }}
+      />
 
       {/* Compare Fittings Modal */}
       {compareOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-5xl space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Compare Fittings
-              </span>
-              <button type="button" onClick={() => setCompareOpen(false)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+        <ModalShell
+          onClose={() => setCompareOpen(false)}
+          title="Compare Fittings"
+          maxWidthClass="max-w-5xl"
+          bodyClassName="p-4"
+        >
 
             {compareTabStats.length < 2 ? (
               <div className="py-10 text-center text-xs text-eve-muted">
@@ -2691,100 +2703,65 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 </div>
               </div>
             )}
-          </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Confirm Strip Fit Modal */}
-      {stripConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Strip Current Fitting?
-              </span>
-              <button type="button" onClick={() => setStripConfirmOpen(false)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-300">
-              Are you sure you want to remove all modules, drones, and cargo from this ship?
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setStripConfirmOpen(false)}
-                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setItems([]);
-                  setFitName('New Fit');
-                  setStripConfirmOpen(false);
-                }}
-                className="border border-eve-danger/60 bg-eve-danger/15 px-3 py-1.5 text-xs font-semibold text-eve-danger"
-              >
-                Yes, Strip Fit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={stripConfirmOpen}
+        title="Strip Current Fitting?"
+        message="Are you sure you want to remove all modules, drones, and cargo from this ship?"
+        confirmLabel="Yes, Strip Fit"
+        variant="danger"
+        onCancel={() => setStripConfirmOpen(false)}
+        onConfirm={() => {
+          setItems([]);
+          setFitName('New Fit');
+          setStripConfirmOpen(false);
+        }}
+      />
 
       {/* Confirm Load EFT Modal */}
-      {pendingEftRaw && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-sm space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Replace Current Fitting?
-              </span>
-              <button type="button" onClick={() => setPendingEftRaw(null)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-300">
-              Are you sure you want to load this EFT fitting? Your current fitted modules will be replaced.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingEftRaw(null)}
-                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const raw = pendingEftRaw;
-                  setPendingEftRaw(null);
-                  await executeImportEft(raw);
-                }}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
-              >
-                Yes, Load Fit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={pendingEftRaw !== null}
+        title="Replace Current Fitting?"
+        message="Are you sure you want to load this EFT fitting? Your current fitted modules will be replaced."
+        confirmLabel="Yes, Load Fit"
+        variant="accent"
+        onCancel={() => setPendingEftRaw(null)}
+        onConfirm={() => {
+          const raw = pendingEftRaw;
+          setPendingEftRaw(null);
+          if (raw) void executeImportEft(raw);
+        }}
+      />
 
       {/* Save Fitting Modal */}
       {saveModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Save Fitting
-              </span>
-              <button type="button" onClick={() => setSaveModalOpen(false)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
+        <ModalShell
+          onClose={() => setSaveModalOpen(false)}
+          title="Save Fitting"
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-3 p-4"
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setSaveModalOpen(false)}
+                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
+              >
+                Cancel
               </button>
-            </div>
+              <button
+                type="button"
+                onClick={() => void handleSaveLocal()}
+                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
+              >
+                Save Fitting
+              </button>
+            </>
+          }
+        >
             <div className="space-y-2 text-xs">
               <div>
                 <label className="mb-1 block text-[10px] uppercase tracking-wider text-eve-muted">
@@ -2832,24 +2809,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSaveModalOpen(false)}
-                className="border border-eve-border bg-eve-bg px-3 py-1.5 text-xs text-eve-muted hover:text-eve-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSaveLocal()}
-                className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-1.5 text-xs font-semibold text-eve-accent"
-              >
-                Save Fitting
-              </button>
-            </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Buy All (Multibuy) Modal */}
@@ -3066,28 +3026,28 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 function SlotGlyph({ slotType }: { slotType: SlotKind }) {
   if (slotType === 'high') {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400/70">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-eve-muted">
         <path fill="currentColor" d="M3 10h2v3H3zm4-3h2v6H7zm4-4h2v10h-2z" />
       </svg>
     );
   }
   if (slotType === 'mid') {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400/70">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-eve-muted">
         <path fill="currentColor" d="M4 6h8v2H4zm0 4h8v2H4z" />
       </svg>
     );
   }
   if (slotType === 'low') {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400/70">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-eve-muted">
         <path fill="currentColor" d="M3 7h10v2.5H3z" />
       </svg>
     );
   }
   if (slotType === 'rig') {
     return (
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400/70">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-eve-muted">
         <path fill="none" stroke="currentColor" strokeWidth="1.4" d="M8 3l4.5 8h-9z" />
       </svg>
     );
@@ -3284,14 +3244,14 @@ const TrapezoidSlot = memo(function TrapezoidSlot({
               onClick={(e) => e.stopPropagation()}
               className="absolute -top-7 left-1/2 z-40 hidden -translate-x-1/2 pb-1.5 group-hover:flex"
             >
-              <div className="flex items-center gap-1 rounded border border-eve-border-strong bg-[#0b131e]/95 px-1.5 py-1 shadow-xl">
+              <div className="flex items-center gap-1 border border-eve-border-strong bg-eve-panel px-1.5 py-1 shadow-xl">
               {canOffline && (
                 <button
                   type="button"
                   onClick={onToggleOffline}
                   title={item.inactive || item.offline ? 'Turn On' : 'Turn Off (Keep Online)'}
-                  className={`rounded p-1 hover:bg-eve-elevated ${
-                    item.inactive || item.offline ? 'text-slate-400' : 'text-emerald-400'
+                  className={`p-1 hover:bg-eve-elevated ${
+                    item.inactive || item.offline ? 'text-eve-muted' : 'text-emerald-400'
                   }`}
                 >
                   <Power className="h-3.5 w-3.5" />
@@ -3302,8 +3262,8 @@ const TrapezoidSlot = memo(function TrapezoidSlot({
                   type="button"
                   onClick={onToggleOverheat}
                   title={item.overheated ? 'Stop Overheat' : 'Overheat'}
-                  className={`rounded p-1 hover:bg-eve-elevated ${
-                    item.overheated ? 'text-orange-400' : 'text-slate-300 hover:text-orange-300'
+                  className={`p-1 hover:bg-eve-elevated ${
+                    item.overheated ? 'text-orange-400' : 'text-eve-text hover:text-orange-300'
                   }`}
                 >
                   <Flame className="h-3.5 w-3.5" />
@@ -3313,7 +3273,7 @@ const TrapezoidSlot = memo(function TrapezoidSlot({
                 type="button"
                 onClick={onFindInBrowser}
                 title="Find in Browser"
-                className="rounded p-1 text-slate-300 hover:bg-eve-elevated hover:text-eve-accent"
+                className="p-1 text-eve-text hover:bg-eve-elevated hover:text-eve-accent"
               >
                 <Search className="h-3.5 w-3.5" />
               </button>
@@ -3321,7 +3281,7 @@ const TrapezoidSlot = memo(function TrapezoidSlot({
                 type="button"
                 onClick={onRemove}
                 title="Unfit Module"
-                className="rounded p-1 text-slate-300 hover:bg-eve-danger hover:text-white"
+                className="p-1 text-eve-text hover:bg-eve-danger hover:text-white"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>

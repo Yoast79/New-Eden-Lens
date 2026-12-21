@@ -29,6 +29,7 @@ import { useTheme } from '@/core/contexts/ThemeContext';
 import { EveIcon } from './EveIcon';
 import { EveLoginButton } from './EveLoginButton';
 import { ConfirmModal } from './ConfirmModal';
+import { useModalEscape } from './ModalShell';
 
 const PKCE_CALLBACK = 'http://127.0.0.1:14580/callback';
 const CHAR_COLORS = ['#00F0FF', '#E5A93C', '#2EE59D', '#E8683C', '#A855F7', '#F43F5E', ''];
@@ -76,7 +77,6 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
     loginCharacter,
     removeCharacter,
     setMainCharacter,
-    setDefaultCharacter,
     updateCharacterMeta,
     reloadCharacterApi,
     createAccount,
@@ -330,6 +330,14 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
     }
   }, [omegaDates, omegaWarn7d]);
 
+  useModalEscape(true, () => {
+    if (addPopupAccountId !== undefined) {
+      setAddPopupAccountId(undefined);
+      return;
+    }
+    onClose();
+  });
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
@@ -337,7 +345,11 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="photon-panel relative flex h-[88vh] w-full max-w-5xl flex-col shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="photon-panel relative flex h-[88vh] w-full max-w-5xl flex-col shadow-2xl"
+      >
         {/* Header */}
         <div className="photon-header flex items-center justify-between px-4 py-2.5">
           <div className="flex items-center gap-2">
@@ -363,7 +375,12 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
               </label>
             </span>
           </div>
-          <button type="button" onClick={onClose} className="text-eve-muted hover:text-eve-text">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="text-eve-muted hover:text-eve-text"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -448,7 +465,6 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
                       onClose();
                     }}
                     onSetMain={(id) => void setMainCharacter(id)}
-                    onSetDefault={(id) => void setDefaultCharacter(id)}
                     onUpdateMeta={(id, patch) => void updateCharacterMeta(id, patch)}
                     onAssignAccount={(charId, nextAccId) =>
                       void assignCharacterAccount(charId, nextAccId)
@@ -491,7 +507,6 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
                           onClose();
                         }}
                         onSetMain={() => void setMainCharacter(char.characterId)}
-                        onSetDefault={() => void setDefaultCharacter(char.characterId)}
                         onUpdateMeta={(patch) => void updateCharacterMeta(char.characterId, patch)}
                         onAssignAccount={(accId) =>
                           void assignCharacterAccount(char.characterId, accId)
@@ -803,7 +818,6 @@ function AccountGroupCard({
   onOpenAddChar,
   onSelectCharacter,
   onSetMain,
-  onSetDefault,
   onUpdateMeta,
   onAssignAccount,
   onMoveToNewAccount,
@@ -834,7 +848,6 @@ function AccountGroupCard({
   onOpenAddChar: () => void;
   onSelectCharacter: (id: number) => void;
   onSetMain: (id: number) => void;
-  onSetDefault: (id: number) => void;
   onUpdateMeta: (id: number, patch: { description?: string; accentColor?: string }) => void;
   onAssignAccount: (charId: number, accId: number | null) => void;
   onMoveToNewAccount: (charId: number, label: string) => void;
@@ -958,7 +971,6 @@ function AccountGroupCard({
               isSyncing={syncingCharId === char.characterId}
               onSelect={() => onSelectCharacter(char.characterId)}
               onSetMain={() => onSetMain(char.characterId)}
-              onSetDefault={() => onSetDefault(char.characterId)}
               onUpdateMeta={(patch) => onUpdateMeta(char.characterId, patch)}
               onAssignAccount={(accId) => onAssignAccount(char.characterId, accId)}
               onMoveToNewAccount={(label) => onMoveToNewAccount(char.characterId, label)}
@@ -982,7 +994,6 @@ function CharacterRow({
   isSyncing,
   onSelect,
   onSetMain,
-  onSetDefault,
   onUpdateMeta,
   onAssignAccount,
   onMoveToNewAccount,
@@ -998,7 +1009,6 @@ function CharacterRow({
   isSyncing: boolean;
   onSelect: () => void;
   onSetMain: () => void;
-  onSetDefault: () => void;
   onUpdateMeta: (patch: { description?: string; accentColor?: string }) => void;
   onAssignAccount: (accId: number | null) => void;
   onMoveToNewAccount: (label: string) => void;
@@ -1060,9 +1070,14 @@ function CharacterRow({
               {char.characterName}
             </span>
             {char.isMain && (
-              <span className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.2 text-[10px] font-bold uppercase tracking-wider text-eve-accent">
+              <span className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-eve-accent">
                 <Crown className="h-2.5 w-2.5" />
                 Main
+              </span>
+            )}
+            {isActive && !char.isMain && (
+              <span className="inline-flex items-center gap-1 border border-eve-success/50 bg-eve-success/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-eve-success">
+                Active
               </span>
             )}
           </div>
@@ -1237,6 +1252,19 @@ function CharacterRow({
                   )}
                 </div>
               )}
+              {!isActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelect();
+                    setMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-eve-text hover:bg-eve-accent-muted"
+                >
+                  <Star className="h-3.5 w-3.5 text-eve-accent" />
+                  Set Active Pilot
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1315,6 +1343,13 @@ function CharacterRow({
                 <div className="flex items-center justify-between gap-1.5 bg-eve-danger/10 px-3 py-1.5">
                   <button
                     type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text hover:border-eve-border-strong"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       onRemove();
                       setMenuOpen(false);
@@ -1323,13 +1358,6 @@ function CharacterRow({
                     className="flex-1 border border-eve-danger bg-eve-danger px-2 py-1 text-[11px] font-semibold text-white"
                   >
                     Confirm Delete
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="border border-eve-border bg-eve-panel px-2 py-1 text-[11px] text-eve-text"
-                  >
-                    Cancel
                   </button>
                 </div>
               )}

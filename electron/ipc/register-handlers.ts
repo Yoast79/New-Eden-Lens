@@ -4,6 +4,7 @@ import { createRequire } from 'module';
 import { BrowserWindow, Notification, app, clipboard, desktopCapturer, dialog, ipcMain, screen, shell } from 'electron';
 import { errorLogger } from '../services/error-logger';
 import { listRegularTxtFiles, readRegularFileCapped } from '../utils/safeLogFs';
+import { FUZZWORK_DUMP_BASE } from '@shared/constants/eve';
 import type { SdeImportProgress } from '@shared/types/esi';
 import type { AppSettings, EsiRequestOptions } from '@shared/types/ipc';
 import type { ModuleConfigRecord } from '@shared/types/module';
@@ -297,7 +298,6 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   });
   ipcMain.handle('sde:checkUpdate', async () => {
     try {
-      const { FUZZWORK_DUMP_BASE } = await import('@shared/constants/eve');
       const res = await fetch(`${FUZZWORK_DUMP_BASE}/invTypes.csv`, { method: 'HEAD' });
       if (!res.ok) return { available: false, remoteTag: null };
       const remoteTag = res.headers.get('last-modified') || res.headers.get('etag') || null;
@@ -499,6 +499,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('assets:sync', (_e, characterId: number | null, includeCorp?: boolean) =>
     deps.assetsService.syncAssets(characterId, includeCorp)
   );
+  ipcMain.handle('assets:syncCorp', (_e, corporationId?: number | null) =>
+    deps.assetsService.syncCorpAssets(corporationId ?? null)
+  );
 
   ipcMain.handle('analytics:getPilotAnalytics', (_e, characterId: number | null) =>
     deps.analyticsService.syncAndGetAnalytics(characterId)
@@ -514,6 +517,14 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   );
   ipcMain.handle('analytics:getAllCorporations', () =>
     deps.analyticsService.getAllCorporations()
+  );
+  ipcMain.handle('analytics:listAccessibleCorpWallets', () =>
+    deps.analyticsService.listAccessibleCorpWallets()
+  );
+  ipcMain.handle(
+    'analytics:getCorpWalletJournal',
+    (_e, corporationId: number, characterId: number, division: number) =>
+      deps.analyticsService.getCorpWalletDivisionJournal(corporationId, characterId, division)
   );
   ipcMain.handle('mail:getMailbox', (_e, characterId: number | null, forceRefresh?: boolean) =>
     deps.mailService.getMailbox(characterId, Boolean(forceRefresh))
@@ -1008,11 +1019,23 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('industry:getSystemCostIndex', (_e, solarSystemId: number) =>
     deps.industryService.getSystemCostIndex(solarSystemId)
   );
-  ipcMain.handle('industry:listOwnedBlueprints', (_e, characterId: number | null, includeCorp?: boolean) =>
-    deps.industryService.listOwnedBlueprints(characterId, includeCorp)
+  ipcMain.handle(
+    'industry:listOwnedBlueprints',
+    (
+      _e,
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => deps.industryService.listOwnedBlueprints(characterId, includeCorp, options)
   );
-  ipcMain.handle('industry:listCharacterJobs', (_e, characterId: number | null) =>
-    deps.industryService.listCharacterJobs(characterId)
+  ipcMain.handle(
+    'industry:listCharacterJobs',
+    (
+      _e,
+      characterId: number | null,
+      includeCorp?: boolean,
+      options?: { corporationId?: number | null; corpOnly?: boolean }
+    ) => deps.industryService.listCharacterJobs(characterId, includeCorp, options)
   );
   ipcMain.handle(
     'planetary:getOverview',
