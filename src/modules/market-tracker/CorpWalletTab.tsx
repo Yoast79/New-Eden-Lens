@@ -223,12 +223,22 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
             aria-label="Select corporation"
             className="border border-eve-border bg-eve-bg px-2.5 py-1 text-xs text-eve-text"
           >
-            {corps.length === 0 && <option value="">No corporations found</option>}
-            {corps.map((c) => (
-              <option key={c.corporationId} value={c.corporationId}>
-                {c.corporationName}
+            {corps.length === 0 && (
+              <option value="" className="bg-eve-bg text-eve-text">
+                No corporations found
               </option>
-            ))}
+            )}
+            {[...corps]
+              .sort((a, b) =>
+                a.corporationName.localeCompare(b.corporationName, undefined, {
+                  sensitivity: 'base'
+                })
+              )
+              .map((c) => (
+                <option key={c.corporationId} value={c.corporationId} className="bg-eve-bg text-eve-text">
+                  {c.corporationName}
+                </option>
+              ))}
           </select>
           <select
             value={division}
@@ -237,7 +247,7 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
             className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
           >
             {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-              <option key={d} value={d}>
+              <option key={d} value={d} className="bg-eve-bg text-eve-text">
                 Division {d}
               </option>
             ))}

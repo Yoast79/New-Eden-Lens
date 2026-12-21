@@ -13,6 +13,7 @@ import {
 import type { ModuleProps } from '@shared/types/module';
 import type { SkillMonitorDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatSp } from '@/core/utils/format';
@@ -158,20 +159,12 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex items-center gap-2">
-          {characters.length > 0 && (
-            <select
-              value={effectiveCharId ?? ''}
-              onChange={(e) => setSelectedCharId(e.target.value ? Number(e.target.value) : null)}
-              aria-label="Select character"
-              className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
-            >
-              {characters.map((c) => (
-                <option key={c.characterId} value={c.characterId}>
-                  {c.characterName}
-                </option>
-              ))}
-            </select>
-          )}
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setSelectedCharId}
+            label="Pilot"
+          />
           <button
             type="button"
             onClick={() => void loadMonitor()}

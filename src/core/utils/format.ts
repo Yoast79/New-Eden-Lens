@@ -23,24 +23,24 @@ export function formatDate(
 }
 
 export function formatIsk(value: number, compact = false): string {
-  if (!Number.isFinite(value)) return '0.00 ISK';
+  if (!Number.isFinite(value)) return '0.00\u00A0ISK';
   if (compact) {
     const abs = Math.abs(value);
-    if (abs >= 1_000_000_000_000) return `${(value / 1_000_000_000_000).toFixed(2)}T ISK`;
-    if (abs >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B ISK`;
-    if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M ISK`;
-    if (abs >= 1_000) return `${(value / 1_000).toFixed(1)}K ISK`;
+    if (abs >= 1_000_000_000_000) return `${(value / 1_000_000_000_000).toFixed(2)}T\u00A0ISK`;
+    if (abs >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B\u00A0ISK`;
+    if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M\u00A0ISK`;
+    if (abs >= 1_000) return `${(value / 1_000).toFixed(1)}K\u00A0ISK`;
   }
-  return `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ISK`;
+  return `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00A0ISK`;
 }
 
 export function formatVolume(m3: number): string {
-  if (!Number.isFinite(m3)) return '0 m³';
-  return `${m3.toLocaleString('en-US', { maximumFractionDigits: 2 })} m³`;
+  if (!Number.isFinite(m3)) return '0\u00A0m³';
+  return `${m3.toLocaleString('en-US', { maximumFractionDigits: 2 })}\u00A0m³`;
 }
 
 export function formatSp(sp: number): string {
-  return `${Math.round(sp).toLocaleString('en-US')} SP`;
+  return `${Math.round(sp).toLocaleString('en-US')}\u00A0SP`;
 }
 
 export function getSecurityColorClass(sec: number): string {

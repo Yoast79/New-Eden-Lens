@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import type { ModuleProps } from '@shared/types/module';
 import type {
   PlanetaryCommodityProfitDto,
@@ -168,18 +169,13 @@ export function PlanetaryInteractionModule({ activeCharacterId }: ModuleProps) {
               {destMsg}
             </span>
           )}
-          <select
-            value={charScope === null ? 'all' : String(charScope)}
-            onChange={(e) => setCharScope(e.target.value === 'all' ? null : Number(e.target.value))}
-            className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
-          >
-            <option value="all">All Registered Characters</option>
-            {characters.map((c) => (
-              <option key={c.characterId} value={c.characterId}>
-                {c.characterName}
-              </option>
-            ))}
-          </select>
+          <PilotSelector
+            characters={characters}
+            value={charScope}
+            onChange={setCharScope}
+            label="Pilot"
+            allLabel="All Characters"
+          />
 
           <select
             value={regionId}

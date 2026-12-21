@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useId, useMemo } from 'react';
 import { User } from 'lucide-react';
 
 export interface PilotSelectorCharacter {
@@ -12,6 +12,7 @@ interface PilotSelectorProps {
   onChange: (characterId: number | null) => void;
   label?: string;
   emptyText?: string;
+  allLabel?: string;
 }
 
 /**
@@ -22,11 +23,19 @@ export const PilotSelector: React.FC<PilotSelectorProps> = ({
   value,
   onChange,
   label = 'Pilot',
-  emptyText
+  emptyText,
+  allLabel
 }) => {
   const selectId = useId();
+  const sortedCharacters = useMemo(
+    () =>
+      [...characters].sort((a, b) =>
+        a.characterName.localeCompare(b.characterName, undefined, { sensitivity: 'base' })
+      ),
+    [characters]
+  );
 
-  if (characters.length === 0) {
+  if (sortedCharacters.length === 0) {
     if (!emptyText) return null;
     return (
       <span className="border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-muted">
@@ -46,11 +55,22 @@ export const PilotSelector: React.FC<PilotSelectorProps> = ({
       </label>
       <select
         id={selectId}
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
+        value={allLabel ? (value === null ? 'all' : String(value)) : (value ?? '')}
+        onChange={(e) => {
+          if (allLabel) {
+            onChange(e.target.value === 'all' ? null : Number(e.target.value));
+          } else {
+            onChange(e.target.value ? Number(e.target.value) : null);
+          }
+        }}
         className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus-visible:ring-1 focus-visible:ring-eve-accent"
       >
-        {characters.map((c) => (
+        {allLabel && (
+          <option value="all" className="bg-eve-bg text-eve-text">
+            {allLabel}
+          </option>
+        )}
+        {sortedCharacters.map((c) => (
           <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
             {c.characterName}
           </option>
