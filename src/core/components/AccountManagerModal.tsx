@@ -1058,7 +1058,7 @@ function CharacterRow({
               </span>
             )}
             {isActive && !char.isMain && (
-              <span className="inline-flex items-center gap-1 border border-eve-success/50 bg-eve-success/10 px-1.5 py-0.2 text-[10px] font-bold uppercase tracking-wider text-eve-success">
+              <span className="inline-flex items-center gap-1 border border-eve-success/50 bg-eve-success/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-eve-success">
                 Active
               </span>
             )}
