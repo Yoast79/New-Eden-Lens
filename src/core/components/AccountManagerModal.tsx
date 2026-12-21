@@ -77,7 +77,6 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
     loginCharacter,
     removeCharacter,
     setMainCharacter,
-    setDefaultCharacter,
     updateCharacterMeta,
     reloadCharacterApi,
     createAccount,
@@ -466,7 +465,6 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
                       onClose();
                     }}
                     onSetMain={(id) => void setMainCharacter(id)}
-                    onSetDefault={(id) => void setDefaultCharacter(id)}
                     onUpdateMeta={(id, patch) => void updateCharacterMeta(id, patch)}
                     onAssignAccount={(charId, nextAccId) =>
                       void assignCharacterAccount(charId, nextAccId)
@@ -509,7 +507,6 @@ export function AccountManagerModal({ onClose }: { onClose: () => void }) {
                           onClose();
                         }}
                         onSetMain={() => void setMainCharacter(char.characterId)}
-                        onSetDefault={() => void setDefaultCharacter(char.characterId)}
                         onUpdateMeta={(patch) => void updateCharacterMeta(char.characterId, patch)}
                         onAssignAccount={(accId) =>
                           void assignCharacterAccount(char.characterId, accId)
@@ -821,7 +818,6 @@ function AccountGroupCard({
   onOpenAddChar,
   onSelectCharacter,
   onSetMain,
-  onSetDefault,
   onUpdateMeta,
   onAssignAccount,
   onMoveToNewAccount,
@@ -852,7 +848,6 @@ function AccountGroupCard({
   onOpenAddChar: () => void;
   onSelectCharacter: (id: number) => void;
   onSetMain: (id: number) => void;
-  onSetDefault: (id: number) => void;
   onUpdateMeta: (id: number, patch: { description?: string; accentColor?: string }) => void;
   onAssignAccount: (charId: number, accId: number | null) => void;
   onMoveToNewAccount: (charId: number, label: string) => void;
@@ -976,7 +971,6 @@ function AccountGroupCard({
               isSyncing={syncingCharId === char.characterId}
               onSelect={() => onSelectCharacter(char.characterId)}
               onSetMain={() => onSetMain(char.characterId)}
-              onSetDefault={() => onSetDefault(char.characterId)}
               onUpdateMeta={(patch) => onUpdateMeta(char.characterId, patch)}
               onAssignAccount={(accId) => onAssignAccount(char.characterId, accId)}
               onMoveToNewAccount={(label) => onMoveToNewAccount(char.characterId, label)}
@@ -1000,7 +994,6 @@ function CharacterRow({
   isSyncing,
   onSelect,
   onSetMain,
-  onSetDefault,
   onUpdateMeta,
   onAssignAccount,
   onMoveToNewAccount,
@@ -1016,7 +1009,6 @@ function CharacterRow({
   isSyncing: boolean;
   onSelect: () => void;
   onSetMain: () => void;
-  onSetDefault: () => void;
   onUpdateMeta: (patch: { description?: string; accentColor?: string }) => void;
   onAssignAccount: (accId: number | null) => void;
   onMoveToNewAccount: (label: string) => void;
@@ -1081,6 +1073,11 @@ function CharacterRow({
               <span className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-eve-accent">
                 <Crown className="h-2.5 w-2.5" />
                 Main
+              </span>
+            )}
+            {isActive && !char.isMain && (
+              <span className="inline-flex items-center gap-1 border border-eve-success/50 bg-eve-success/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-eve-success">
+                Active
               </span>
             )}
           </div>
@@ -1254,6 +1251,19 @@ function CharacterRow({
                     </form>
                   )}
                 </div>
+              )}
+              {!isActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelect();
+                    setMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-eve-text hover:bg-eve-accent-muted"
+                >
+                  <Star className="h-3.5 w-3.5 text-eve-accent" />
+                  Set Active Pilot
+                </button>
               )}
               <button
                 type="button"

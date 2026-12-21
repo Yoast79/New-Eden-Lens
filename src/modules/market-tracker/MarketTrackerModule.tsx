@@ -25,6 +25,7 @@ import type {
 import { EveIcon } from '@/core/components/EveIcon';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
@@ -128,9 +129,9 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   }, [investments, sortBy, sortDir]);
 
   const loadInvestments = useCallback(async () => {
-    const list = await window.eveLens.market.listInvestments(activeCharacterId);
+    const list = await window.eveLens.market.listInvestments(selectedCharId);
     setInvestments(list);
-  }, [activeCharacterId]);
+  }, [selectedCharId]);
 
   useEffect(() => {
     void loadInvestments();
@@ -287,7 +288,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
     if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) return;
 
     await window.eveLens.market.addInvestment({
-      characterId: activeCharacterId,
+      characterId: selectedCharId ?? activeCharacterId,
       typeId: selectedItem.typeId,
       quantity: qty,
       buyPrice: price,
@@ -391,39 +392,39 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
           </div>
         )}
 
-        {activeTab !== 'market' && (
+        {activeTab !== 'corpWallet' && (
           <div className="flex items-center gap-2">
-            {activeTab !== 'corpWallet' && (
-              <PilotSelector
-                characters={characters}
-                value={selectedCharId}
-                onChange={setSelectedCharId}
-                label="Pilot"
-                allLabel="All Characters"
-              />
+            <PilotSelector
+              characters={characters}
+              value={selectedCharId}
+              onChange={setSelectedCharId}
+              label="Pilot"
+              allLabel="All Characters"
+            />
+            {activeTab !== 'market' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab === 'wallet') setWalletRefreshNonce((n) => n + 1);
+                  else if (activeTab === 'orders') void loadOrders(true);
+                  else if (activeTab === 'contracts') void loadContracts(true);
+                  else if (activeTab === 'journal') void loadJournal();
+                }}
+                disabled={ordersLoading || contractsLoading || journalLoading}
+                className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${ordersLoading || contractsLoading || journalLoading ? 'animate-spin' : ''}`}
+                />
+                {activeTab === 'wallet'
+                  ? 'Sync Wallet'
+                  : activeTab === 'orders'
+                    ? 'Sync Orders'
+                    : activeTab === 'contracts'
+                      ? 'Sync Contracts'
+                      : 'Sync Market'}
+              </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (activeTab === 'wallet') setWalletRefreshNonce((n) => n + 1);
-                else if (activeTab === 'orders') void loadOrders(true);
-                else if (activeTab === 'contracts') void loadContracts(true);
-                else if (activeTab === 'journal') void loadJournal();
-              }}
-              disabled={ordersLoading || contractsLoading || journalLoading}
-              className="inline-flex items-center gap-1.5 border border-eve-accent/60 bg-eve-accent-muted px-3 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-accent/25 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${ordersLoading || contractsLoading || journalLoading ? 'animate-spin' : ''}`}
-              />
-              {activeTab === 'wallet'
-                ? 'Sync Wallet'
-                : activeTab === 'orders'
-                  ? 'Sync Orders'
-                  : activeTab === 'contracts'
-                    ? 'Sync Contracts'
-                    : 'Sync Market'}
-            </button>
           </div>
         )}
       </div>

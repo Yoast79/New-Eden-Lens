@@ -32,6 +32,8 @@ import type {
 import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { ModalShell } from '@/core/components/ModalShell';
+import { PilotSelector } from '@/core/components/PilotSelector';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 import { formatIsk } from '@/core/utils/format';
 
@@ -169,6 +171,22 @@ function loadInitialTabs(): { tabs: FitTabState[]; activeId: string } {
 }
 
 export function ShipFitterModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) {
+      setSelectedCharId(activeCharacterId);
+    } else if (
+      selectedCharId !== null &&
+      characters.length > 0 &&
+      !characters.some((c) => c.characterId === selectedCharId)
+    ) {
+      setSelectedCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
+  const selectedPilotName =
+    characters.find((c) => c.characterId === effectiveCharId)?.characterName ?? null;
   const initialWorkspace = useMemo(() => loadInitialTabs(), []);
   const [fitTabs, setFitTabs] = useState<FitTabState[]>(initialWorkspace.tabs);
   const [activeTabId, setActiveTabId] = useState<string>(initialWorkspace.activeId);
@@ -325,7 +343,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     void Promise.all(
       validTabs.map(async (t) => {
         const override = t.skillMode === 'character' ? null : Number(t.skillMode);
-        const s = await window.eveLens.fitting.simulate(t.shipTypeId, t.items, activeCharacterId, {
+        const s = await window.eveLens.fitting.simulate(t.shipTypeId, t.items, effectiveCharId, {
           skillOverrideLevel: override,
           implantTypeIds: simImplants.map((i) => i.typeId),
           priceRegionId: t.priceRegionId
@@ -338,7 +356,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     return () => {
       cancelled = true;
     };
-  }, [compareOpen, fitTabs, activeCharacterId, simImplants]);
+  }, [compareOpen, fitTabs, effectiveCharId, simImplants]);
   const [chargePickerTarget, setChargePickerTarget] = useState<{
     slot: FittingSlotItem['slot'];
     indexInSlot: number;
@@ -364,9 +382,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const [dragOverSlot, setDragOverSlot] = useState<string | null>(null);
 
   const loadSaved = useCallback(async () => {
-    const list = await window.eveLens.fitting.list(activeCharacterId);
+    const list = await window.eveLens.fitting.list(effectiveCharId);
     setSavedFits(list);
-  }, [activeCharacterId]);
+  }, [effectiveCharId]);
 
   useEffect(() => {
     void loadSaved();
@@ -377,7 +395,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const recalc = useCallback(async () => {
     const seq = ++recalcSeqRef.current;
     const override = skillMode === 'character' ? null : Number(skillMode);
-    const s = await window.eveLens.fitting.simulate(shipTypeId, items, activeCharacterId, {
+    const s = await window.eveLens.fitting.simulate(shipTypeId, items, effectiveCharId, {
       skillOverrideLevel: override,
       implantTypeIds: simImplants.map((i) => i.typeId),
       priceRegionId
@@ -385,7 +403,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     if (seq === recalcSeqRef.current) {
       setRawStats(s);
     }
-  }, [shipTypeId, items, activeCharacterId, skillMode, simImplants, priceRegionId]);
+  }, [shipTypeId, items, effectiveCharId, skillMode, simImplants, priceRegionId]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -720,7 +738,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const handleSaveLocal = async () => {
     const desc = saveDescription.trim() ? `[${saveLabel}] ${saveDescription.trim()}` : `[${saveLabel}]`;
     const list = await window.eveLens.fitting.save({
-      characterId: activeCharacterId,
+      characterId: effectiveCharId,
       name: fitName,
       shipTypeId,
       description: desc,
@@ -1236,7 +1254,11 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
           >
             <option value="character">
-              {activeCharacterId ? 'Skills: Selected Pilot' : 'Skills: All Level 5 (Default)'}
+              {effectiveCharId && selectedPilotName
+                ? `Skills: ${selectedPilotName}`
+                : effectiveCharId
+                  ? 'Skills: Selected Pilot'
+                  : 'Skills: All Level 5 (Default)'}
             </option>
             <option value="5">Skills: All Level 5</option>
             <option value="4">Skills: All Level 4</option>
@@ -1335,12 +1357,18 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             <Save className="h-3 w-3" />
             Save
           </button>
-          {activeCharacterId && (
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setSelectedCharId}
+            label="Pilot"
+          />
+          {effectiveCharId && (
             <>
               <button
                 type="button"
                 onClick={async () => {
-                  const list = await window.eveLens.fitting.syncFromEsi(activeCharacterId);
+                  const list = await window.eveLens.fitting.syncFromEsi(effectiveCharId);
                   setSavedFits(list);
                   setStatusMsg(`Synced ${list.length} fittings from ESI.`);
                 }}
@@ -1353,7 +1381,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
               <button
                 type="button"
                 onClick={async () => {
-                  await window.eveLens.fitting.pushToEsi(activeCharacterId, {
+                  await window.eveLens.fitting.pushToEsi(effectiveCharId, {
                     name: fitName,
                     shipTypeId,
                     description: 'Created in New Eden Lens',

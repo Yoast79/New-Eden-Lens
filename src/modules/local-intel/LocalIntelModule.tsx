@@ -20,7 +20,9 @@ import type {
 import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { ModalShell } from '@/core/components/ModalShell';
+import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
+import { useAccounts } from '@/core/contexts/AccountContext';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 
 const THREAT_BADGE_STYLES: Record<DScanGroupSummary['threatTag'], string> = {
@@ -47,6 +49,22 @@ type DScanSort = 'priority' | 'count' | 'name';
 type LocalSortField = 'default' | 'name' | 'corporationName' | 'allianceName' | 'standing' | 'dangerRatio' | 'shipsDestroyed';
 
 export function LocalIntelModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  useEffect(() => {
+    if (selectedCharId === null && activeCharacterId !== null) {
+      setSelectedCharId(activeCharacterId);
+    } else if (
+      selectedCharId !== null &&
+      characters.length > 0 &&
+      !characters.some((c) => c.characterId === selectedCharId)
+    ) {
+      setSelectedCharId(activeCharacterId ?? characters[0].characterId);
+    }
+  }, [activeCharacterId, characters, selectedCharId]);
+  const effectiveCharId = selectedCharId ?? activeCharacterId ?? characters[0]?.characterId ?? null;
+  const selectedPilotName =
+    characters.find((c) => c.characterId === effectiveCharId)?.characterName ?? null;
   const [rawText, setRawText] = useState('');
   const [mode, setMode] = useState<'dscan' | 'local'>('dscan');
   const [dscanGroups, setDscanGroups] = useState<DScanGroupSummary[]>([]);
@@ -153,7 +171,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
           setMode('local');
           const pilots = await window.eveLens.intel.analyzeLocalPilots(
             parsed.pilotNames,
-            activeCharacterId
+            effectiveCharId
           );
           setLocalPilots(pilots);
         }
@@ -161,7 +179,7 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
         setLoading(false);
       }
     },
-    [activeCharacterId]
+    [effectiveCharId]
   );
 
   useEffect(() => {
@@ -254,10 +272,10 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
     if (!editingPilot) return;
     setStandError(null);
     try {
-      if (popupWriteToGame && activeCharacterId) {
+      if (popupWriteToGame && effectiveCharId) {
         await window.eveLens.standings.writeStanding({
           writeToGame: true,
-          characterId: activeCharacterId,
+          characterId: effectiveCharId,
           targetName: editingPilot.name,
           targetId: editingPilot.characterId,
           standing: Number(popupStanding),
@@ -358,8 +376,16 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
 
         {/* Summary Counters */}
         <div className="photon-panel flex flex-col justify-between p-3 lg:col-span-6">
-          <div className="border-b border-eve-border pb-2 text-xs font-semibold uppercase tracking-wider">
-            {mode === 'dscan' ? 'D-Scan Fleet Composition' : 'Local Chat Threat Summary'}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border pb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider">
+              {mode === 'dscan' ? 'D-Scan Fleet Composition' : 'Local Chat Threat Summary'}
+            </span>
+            <PilotSelector
+              characters={characters}
+              value={effectiveCharId}
+              onChange={setSelectedCharId}
+              label="Pilot"
+            />
           </div>
 
           {mode === 'dscan' ? (
@@ -639,10 +665,10 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                 if (!standTarget.trim()) return;
                 setStandError(null);
                 try {
-                  if (standWriteToGame && activeCharacterId) {
+                  if (standWriteToGame && effectiveCharId) {
                     await window.eveLens.standings.writeStanding({
                       writeToGame: true,
-                      characterId: activeCharacterId,
+                      characterId: effectiveCharId,
                       targetName: standTarget.trim(),
                       standing: Number(standValue)
                     });
@@ -687,17 +713,17 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
                 <input
                   type="checkbox"
                   checked={standWriteToGame}
-                  disabled={!activeCharacterId}
+                  disabled={!effectiveCharId}
                   onChange={(e) => setStandWriteToGame(e.target.checked)}
                 />
-                <span>Push to EVE</span>
+                <span>Push to EVE{selectedPilotName ? ` (${selectedPilotName})` : ''}</span>
               </label>
               <button
                 type="submit"
                 className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] text-eve-accent"
               >
                 <Plus className="h-3 w-3" />
-                {standWriteToGame && activeCharacterId ? 'Push to EVE' : 'Set Standing'}
+                {standWriteToGame && effectiveCharId ? 'Push to EVE' : 'Set Standing'}
               </button>
 
               <div className="flex flex-wrap gap-1.5">
@@ -765,13 +791,13 @@ export function LocalIntelModule({ activeCharacterId, incomingClipboard }: Modul
               <label className="block space-y-1">
                 <span className="text-[10px] uppercase text-eve-muted">Destination</span>
                 <select
-                  value={popupWriteToGame && activeCharacterId ? 'game' : 'app'}
-                  disabled={!activeCharacterId}
+                  value={popupWriteToGame && effectiveCharId ? 'game' : 'app'}
+                  disabled={!effectiveCharId}
                   onChange={(e) => setPopupWriteToGame(e.target.value === 'game')}
                   className="w-full border border-eve-border bg-eve-bg px-2 py-1.5 text-xs text-eve-text disabled:opacity-50"
                 >
                   <option value="app">In-App Only</option>
-                  <option value="game">Push to EVE (Active Pilot)</option>
+                  <option value="game">Push to EVE ({selectedPilotName ?? 'Selected Pilot'})</option>
                 </select>
               </label>
             </div>
