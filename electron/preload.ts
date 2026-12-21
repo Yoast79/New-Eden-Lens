@@ -170,7 +170,8 @@ const bridgeApi: ElectronBridgeApi = {
   },
   assets: {
     list: (characterId, includeCorp) => ipcRenderer.invoke('assets:list', characterId, includeCorp),
-    sync: (characterId, includeCorp) => ipcRenderer.invoke('assets:sync', characterId, includeCorp)
+    sync: (characterId, includeCorp) => ipcRenderer.invoke('assets:sync', characterId, includeCorp),
+    syncCorp: (corporationId) => ipcRenderer.invoke('assets:syncCorp', corporationId ?? null)
   },
   analytics: {
     getPilotAnalytics: (characterId) => ipcRenderer.invoke('analytics:getPilotAnalytics', characterId),

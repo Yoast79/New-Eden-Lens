@@ -74,6 +74,23 @@ CREATE TABLE IF NOT EXISTS character_assets (
 );
 CREATE INDEX IF NOT EXISTS idx_assets_char_type ON character_assets(character_id, type_id);
 
+CREATE TABLE IF NOT EXISTS corporation_assets (
+  corporation_id INTEGER NOT NULL,
+  character_id INTEGER NOT NULL,
+  corp_label TEXT NOT NULL,
+  item_id INTEGER NOT NULL,
+  type_id INTEGER NOT NULL,
+  location_id INTEGER NOT NULL,
+  location_type TEXT NOT NULL,
+  location_flag TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  is_singleton INTEGER NOT NULL,
+  is_blueprint_copy INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (corporation_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_corp_assets_corp ON corporation_assets(corporation_id);
+
 CREATE TABLE IF NOT EXISTS character_skills (
   character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
   skill_id INTEGER NOT NULL,

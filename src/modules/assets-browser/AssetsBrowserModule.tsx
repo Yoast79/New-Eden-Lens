@@ -94,7 +94,10 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const handleSync = async () => {
     setLoading(true);
     try {
-      const list = await window.eveLens.assets.sync(targetCharId, includeCorp);
+      const list =
+        assetScope === 'corp'
+          ? await window.eveLens.assets.syncCorp(selectedCorpId)
+          : await window.eveLens.assets.sync(targetCharId, includeCorp);
       setAssets(list);
     } finally {
       setLoading(false);
@@ -267,13 +270,23 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                   const v = e.target.value;
                   const nextCorpId = v === 'all' ? null : Number(v);
                   setSelectedCorpId(nextCorpId);
-                  const charIdForCorp =
+                  const corpCharIds =
                     nextCorpId === null
                       ? null
-                      : characters.find((c) => c.corporationId === nextCorpId)?.characterId ?? null;
+                      : new Set(
+                          characters
+                            .filter((c) => c.corporationId === nextCorpId)
+                            .map((c) => c.characterId)
+                        );
+                  const hasCached = assets.some((a) =>
+                    nextCorpId === null
+                      ? a.isCorp
+                      : a.isCorp && corpCharIds !== null && corpCharIds.has(a.characterId)
+                  );
+                  if (hasCached) return;
                   setLoading(true);
                   void window.eveLens.assets
-                    .sync(charIdForCorp, true)
+                    .syncCorp(nextCorpId)
                     .then((list) => setAssets(list))
                     .finally(() => setLoading(false));
                 }}

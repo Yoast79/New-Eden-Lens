@@ -499,6 +499,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('assets:sync', (_e, characterId: number | null, includeCorp?: boolean) =>
     deps.assetsService.syncAssets(characterId, includeCorp)
   );
+  ipcMain.handle('assets:syncCorp', (_e, corporationId?: number | null) =>
+    deps.assetsService.syncCorpAssets(corporationId ?? null)
+  );
 
   ipcMain.handle('analytics:getPilotAnalytics', (_e, characterId: number | null) =>
     deps.analyticsService.syncAndGetAnalytics(characterId)

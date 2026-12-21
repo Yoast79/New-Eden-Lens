@@ -334,6 +334,7 @@ export interface ElectronBridgeApi {
   assets: {
     list: (characterId: number | null, includeCorp?: boolean) => Promise<AssetItemDto[]>;
     sync: (characterId: number | null, includeCorp?: boolean) => Promise<AssetItemDto[]>;
+    syncCorp: (corporationId?: number | null) => Promise<AssetItemDto[]>;
   };
   analytics: {
     getPilotAnalytics: (characterId: number | null) => Promise<PilotAnalyticsDto>;
