@@ -25,7 +25,6 @@ import type {
 import { EveIcon } from '@/core/components/EveIcon';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
-import { PilotSelector } from '@/core/components/PilotSelector';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
@@ -392,7 +391,6 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
           </div>
         )}
 
-        {activeTab !== 'corpWallet' && (
           <div className="flex items-center gap-2">
             <PilotSelector
               characters={characters}
@@ -401,7 +399,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
               label="Pilot"
               allLabel="All Characters"
             />
-            {activeTab !== 'corpWallet' && (
+            {activeTab !== 'market' && (
               <button
                 type="button"
                 onClick={() => {
@@ -426,7 +424,6 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
               </button>
             )}
           </div>
-        )}
       </div>
 
       {activeTab === 'wallet' && (

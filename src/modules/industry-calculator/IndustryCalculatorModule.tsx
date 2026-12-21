@@ -1554,9 +1554,10 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                       <td className="px-3 py-2 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           {b.destinationId && (() => {
+                            const bpTargetCharId = bpScope.kind === 'char' ? bpScope.characterId : null;
                             const bpPilotName = getPilotName(
                               resolveTargetPilotId(
-                                bpCharScope ?? b.characterId,
+                                bpTargetCharId ?? b.characterId,
                                 activeCharacterId,
                                 characters
                               ),
@@ -1570,7 +1571,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                                     b.destinationId,
                                     b.locationName,
                                     b.characterId,
-                                    bpCharScope
+                                    bpTargetCharId
                                   )
                                 }
                                 title={
@@ -1754,9 +1755,10 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                       </td>
                       <td className="px-3 py-2 text-right">
                         {(() => {
+                          const jobTargetCharId = jobsScope.kind === 'char' ? jobsScope.characterId : null;
                           const jobPilotName = getPilotName(
                             resolveTargetPilotId(
-                              jobsCharScope ?? j.characterId,
+                              jobTargetCharId ?? j.characterId,
                               activeCharacterId,
                               characters
                             ),
@@ -1770,7 +1772,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                                   j.facilityId,
                                   j.facilityName,
                                   j.characterId,
-                                  jobsCharScope
+                                  jobTargetCharId
                                 )
                               }
                               title={

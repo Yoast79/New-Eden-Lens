@@ -67,7 +67,7 @@ describe('Character-scoped pilot selectors & AccountManagerModal selection (Issu
   it('MarketTrackerModule scopes investments to selectedCharId and uses PilotSelector on Market & Investments', () => {
     const market = readRepoFile('src/modules/market-tracker/MarketTrackerModule.tsx');
     expect(market).toContain('listInvestments(selectedCharId)');
-    expect(market).toContain("activeTab !== 'corpWallet'");
+    expect(market).toContain("activeTab !== 'market'");
     expect(market).toContain('<PilotSelector');
     expect(market).not.toContain("activeTab !== 'market' && (\n          <div className=\"flex items-center gap-2\">");
   });

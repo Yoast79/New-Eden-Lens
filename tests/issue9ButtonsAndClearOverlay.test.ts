@@ -67,7 +67,7 @@ describe('Issue #9: buttons, icons, empty-state copy, double clear X, and clipbo
 
     const market = readSrc('src/modules/market-tracker/MarketTrackerModule.tsx');
     expect(market).toContain("'Sync Journal'");
-    expect(market).toContain("activeTab !== 'corpWallet'");
+    expect(market).toContain("activeTab !== 'market'");
     expect(market.match(/>[\s\r\n]*Sync Journal[\s\r\n]*</g)?.length ?? 0).toBe(0);
 
     const killboard = readSrc('src/modules/killboard/KillboardModule.tsx');

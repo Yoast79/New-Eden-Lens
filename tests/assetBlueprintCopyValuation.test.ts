@@ -70,6 +70,44 @@ describe('BPO vs BPC asset tracking and valuation', () => {
             }
           ];
         }
+        if (sql.includes('FROM corporation_assets ca')) {
+          return [
+            {
+              corporation_id: 98000001,
+              character_id: 1001,
+              corp_label: 'Corp [TSTC]',
+              item_id: 10,
+              type_id: 17477,
+              type_name: 'Covetor Blueprint',
+              group_name: 'Mining Barge Blueprint',
+              category_id: 9,
+              location_id: 60003760,
+              location_flag: 'CorpSAG1',
+              quantity: 1,
+              is_blueprint_copy: 1,
+              unit_price: 2_000_000_000,
+              sys_name: null,
+              loc_name: 'Jita IV - Moon 4'
+            },
+            {
+              corporation_id: 98000001,
+              character_id: 1001,
+              corp_label: 'Corp [TSTC]',
+              item_id: 11,
+              type_id: 17477,
+              type_name: 'Covetor Blueprint',
+              group_name: 'Mining Barge Blueprint',
+              category_id: 9,
+              location_id: 60003760,
+              location_flag: 'CorpSAG1',
+              quantity: 1,
+              is_blueprint_copy: 0,
+              unit_price: 2_000_000_000,
+              sys_name: null,
+              loc_name: 'Jita IV - Moon 4'
+            }
+          ];
+        }
         return [];
       },
       transaction: (fn: (raw: { run: (...args: unknown[]) => void; prepare: () => { run: (vals: unknown[]) => void; free: () => void } }) => void) => {
@@ -97,6 +135,7 @@ describe('BPO vs BPC asset tracking and valuation', () => {
     const mockEsi = {
       request: async (reqPath: string) => {
         if (reqPath === '/corporations/98000001/') return { name: 'Test Corp', ticker: 'TSTC' };
+        if (reqPath === '/characters/1001/roles/') return { roles: ['Director'] };
         return [];
       },
       requestAllPages: async (reqPath: string) => {
