@@ -97,14 +97,14 @@ export function IncomeGraph({
                 y1={y}
                 x2={padLeft + plotW}
                 y2={y}
-                stroke="rgba(148, 163, 184, 0.15)"
+                stroke="var(--eve-border)"
                 strokeWidth="1"
               />
               <text
                 x={padLeft - 4}
                 y={y + fontSize * 0.35}
                 textAnchor="end"
-                fill="#94a3b8"
+                fill="var(--eve-text-muted)"
                 fontSize={fontSize}
                 fontFamily="monospace"
               >
@@ -125,14 +125,14 @@ export function IncomeGraph({
                 y1={padTop}
                 x2={x}
                 y2={padTop + plotH}
-                stroke="rgba(148, 163, 184, 0.1)"
+                stroke="var(--eve-border)"
                 strokeWidth="1"
               />
               <text
                 x={x}
                 y={height - 4}
                 textAnchor={anchor}
-                fill="#94a3b8"
+                fill="var(--eve-text-muted)"
                 fontSize={fontSize}
                 fontFamily="monospace"
               >
@@ -142,8 +142,8 @@ export function IncomeGraph({
           );
         })}
 
-        <polygon points={areaPoints} fill="rgba(56, 189, 248, 0.12)" />
-        <polyline fill="none" stroke="#38bdf8" strokeWidth="2" points={linePoints} />
+        <polygon points={areaPoints} fill="var(--eve-accent-muted)" />
+        <polyline fill="none" stroke="var(--eve-accent)" strokeWidth="2" points={linePoints} />
       </svg>
     </div>
   );

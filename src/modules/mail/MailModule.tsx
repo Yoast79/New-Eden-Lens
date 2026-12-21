@@ -16,7 +16,7 @@ import {
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { EveIcon } from '@/core/components/EveIcon';
-import { useLoadingDiagnostics } from '@/core/hooks/useLoadingDiagnostics';
+import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import {
   COMM_CATEGORY_LIST,
   MAIL_SOUND_OPTIONS,
@@ -164,11 +164,6 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
   const [confirmBulkDeleteCommOpen, setConfirmBulkDeleteCommOpen] = useState(false);
   const [confirmEmptyTrashOpen, setConfirmEmptyTrashOpen] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
-  const mailLoadDiag = useLoadingDiagnostics(
-    loading || bulkDeleting,
-    `${loadProgress}:${loadLabel}`,
-    loadLabel
-  );
   const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [notifSettings, setNotifSettings] = useState<MailNotificationSettings>(() =>
     loadMailNotificationSettings()
@@ -906,43 +901,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
 
       {/* Split Mail List + Reader (or Loading Data Progress Bar) */}
       {loading || bulkDeleting ? (
-        <div className="photon-panel flex flex-1 flex-col items-center justify-center gap-3 p-10">
-          <div className="text-xs font-semibold uppercase tracking-widest text-eve-accent">
-            {loadLabel || 'Loading Data...'}
-          </div>
-          <div className="h-2 w-72 overflow-hidden border border-eve-border bg-eve-bg">
-            <div
-              className={`h-full transition-all duration-200 ${
-                mailLoadDiag.tone === 'warning' ? 'bg-eve-warning' : 'bg-eve-accent'
-              }`}
-              style={{ width: `${loadProgress}%` }}
-            />
-          </div>
-          <div className="num-mono text-[11px] text-eve-muted">{loadProgress}%</div>
-          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
-            <span
-              className={`border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
-                mailLoadDiag.tone === 'warning'
-                  ? 'border-eve-warning/60 bg-eve-warning/10 text-eve-warning'
-                  : 'border-eve-accent/40 bg-eve-accent-muted text-eve-accent'
-              }`}
-            >
-              {mailLoadDiag.badge}
-            </span>
-            <span className="num-mono text-eve-muted">Elapsed: {mailLoadDiag.elapsedLabel}</span>
-            {mailLoadDiag.queueSummary && (
-              <span className="num-mono text-eve-muted">{mailLoadDiag.queueSummary}</span>
-            )}
-          </div>
-          {mailLoadDiag.phase !== 'processing' && mailLoadDiag.phase !== 'idle' && (
-            <div className="max-w-md text-center text-xs text-eve-warning">{mailLoadDiag.detail}</div>
-          )}
-          {mailLoadDiag.lastError && (
-            <div className="max-w-md truncate text-center text-[11px] text-eve-danger" title={mailLoadDiag.lastError}>
-              Last error: {mailLoadDiag.lastError}
-            </div>
-          )}
-        </div>
+        <LoadingOverlay variant="panel" label={loadLabel || 'Loading Data...'} progressPct={loadProgress} showSpinner={false} />
       ) : (
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="photon-panel flex min-h-0 flex-col lg:col-span-5">

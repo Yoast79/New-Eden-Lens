@@ -4,11 +4,11 @@ import {
   Bar,
   CartesianGrid,
   ComposedChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis
 } from 'recharts';
+import { SafeResponsiveContainer } from '@/core/components/SafeResponsiveContainer';
 import { Check, FileText, LineChart, Loader2, Plus, RefreshCw, ScrollText, Search, ShoppingBag, Trash2, Wallet } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
 import type { InvTypeRow } from '@shared/types/esi';
@@ -829,25 +829,25 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                   : 'Search and click an item above to load ESI historical prices.'}
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
+              <SafeResponsiveContainer>
                 <ComposedChart data={history}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#8b9bb4' }} minTickGap={24} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--eve-border)" />
+                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }} minTickGap={24} />
                   <YAxis
                     yAxisId="price"
-                    tick={{ fontSize: 10, fill: '#8b9bb4' }}
+                    tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }}
                     tickFormatter={(v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v.toLocaleString())}
                     width={64}
                   />
                   <YAxis
                     yAxisId="vol"
                     orientation="right"
-                    tick={{ fontSize: 10, fill: '#64748b' }}
+                    tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }}
                     tickFormatter={(v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(v))}
                     width={46}
                   />
                   <Tooltip
-                    contentStyle={{ backgroundColor: '#131822', borderColor: '#232d3f', fontSize: 11 }}
+                    contentStyle={{ backgroundColor: 'var(--eve-panel)', borderColor: 'var(--eve-border)', fontSize: 11, color: 'var(--eve-text)' }}
                     formatter={(val: number, name: string) =>
                       name === 'volume' ? [`${val.toLocaleString()} units`, 'Velocity'] : [formatIsk(val), 'Avg Price']
                     }
@@ -867,7 +867,7 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                     strokeWidth={2}
                   />
                 </ComposedChart>
-              </ResponsiveContainer>
+              </SafeResponsiveContainer>
             )}
           </div>
         </div>

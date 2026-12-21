@@ -5,7 +5,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis
@@ -31,9 +30,10 @@ import type { ModuleProps } from '@shared/types/module';
 import type { CorpAllianceDetailDto, PilotAnalyticsDto } from '@shared/types/modules-data';
 import { AllPilotsOverviewTab } from './AllPilotsOverviewTab';
 import { EveIcon } from '@/core/components/EveIcon';
+import { LoadingOverlay } from '@/core/components/LoadingOverlay';
+import { SafeResponsiveContainer } from '@/core/components/SafeResponsiveContainer';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
-import { useLoadingDiagnostics } from '@/core/hooks/useLoadingDiagnostics';
 import { formatDate, formatIsk } from '@/core/utils/format';
 
 type CharInfoTab = 'character' | 'all' | 'overview' | 'corporation' | 'alliance';
@@ -68,7 +68,6 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
   const [loadLabel, setLoadLabel] = useState('Loading Data...');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cooldownSec, setCooldownSec] = useState(0);
-  const loadDiag = useLoadingDiagnostics(loading, `${loadProgress}:${loadLabel}`, loadLabel);
 
   const [selectedMetric, setSelectedMetric] = useState<MetricSpec | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>('30d');
@@ -501,43 +500,7 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
       </div>
 
       {loading ? (
-        <div className="photon-panel flex flex-1 flex-col items-center justify-center gap-3 p-10">
-          <div className="text-xs font-semibold uppercase tracking-widest text-eve-accent">
-            {loadLabel || 'Loading Data...'}
-          </div>
-          <div className="h-2 w-72 overflow-hidden border border-eve-border bg-eve-bg">
-            <div
-              className={`h-full transition-all duration-200 ${
-                loadDiag.tone === 'warning' ? 'bg-eve-warning' : 'bg-eve-accent'
-              }`}
-              style={{ width: `${loadProgress}%` }}
-            />
-          </div>
-          <div className="num-mono text-[11px] text-eve-muted">{loadProgress}%</div>
-          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
-            <span
-              className={`border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
-                loadDiag.tone === 'warning'
-                  ? 'border-eve-warning/60 bg-eve-warning/10 text-eve-warning'
-                  : 'border-eve-accent/40 bg-eve-accent-muted text-eve-accent'
-              }`}
-            >
-              {loadDiag.badge}
-            </span>
-            <span className="num-mono text-eve-muted">Elapsed: {loadDiag.elapsedLabel}</span>
-            {loadDiag.queueSummary && (
-              <span className="num-mono text-eve-muted">{loadDiag.queueSummary}</span>
-            )}
-          </div>
-          {loadDiag.phase !== 'processing' && loadDiag.phase !== 'idle' && (
-            <div className="max-w-md text-center text-xs text-eve-warning">{loadDiag.detail}</div>
-          )}
-          {loadDiag.lastError && (
-            <div className="max-w-md truncate text-center text-[11px] text-eve-danger" title={loadDiag.lastError}>
-              Last error: {loadDiag.lastError}
-            </div>
-          )}
-        </div>
+        <LoadingOverlay variant="panel" label={loadLabel || 'Loading Data...'} progressPct={loadProgress} showSpinner={false} />
       ) : loadError ? (
         <div className="photon-panel flex flex-1 flex-col items-center justify-center gap-3 p-10">
           <div className="text-xs font-semibold uppercase tracking-wider text-eve-danger">
@@ -668,17 +631,17 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
                     No timeline data available for this timeframe yet.
                   </div>
                 ) : selectedMetric.kind === 'wealth' ? (
-                  <ResponsiveContainer width="100%" height="100%">
+                  <SafeResponsiveContainer>
                     <AreaChart data={timelineData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#8b9bb4' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--eve-border)" />
+                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }} />
                       <YAxis
-                        tick={{ fontSize: 10, fill: '#8b9bb4' }}
+                        tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }}
                         tickFormatter={(v: number) => `${(v / 1e9).toFixed(1)}B`}
                         width={56}
                       />
                       <Tooltip
-                        contentStyle={{ backgroundColor: '#131822', borderColor: '#232d3f', fontSize: 11 }}
+                        contentStyle={{ backgroundColor: 'var(--eve-panel)', borderColor: 'var(--eve-border)', fontSize: 11, color: 'var(--eve-text)' }}
                         formatter={(val: number, name: string) => [
                           formatIsk(val),
                           name === 'primary' ? 'Liquid ISK' : 'Net Worth'
@@ -694,25 +657,25 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
                       <Area
                         type="monotone"
                         dataKey="primary"
-                        stroke="#10b981"
+                        stroke="var(--eve-success)"
                         fill="rgba(16,185,129,0.15)"
                         strokeWidth={1.5}
                       />
                     </AreaChart>
-                  </ResponsiveContainer>
+                  </SafeResponsiveContainer>
                 ) : (
-                  <ResponsiveContainer width="100%" height="100%">
+                  <SafeResponsiveContainer>
                     <BarChart data={timelineData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
-                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#8b9bb4' }} />
-                      <YAxis tick={{ fontSize: 10, fill: '#8b9bb4' }} width={40} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--eve-border)" />
+                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }} />
+                      <YAxis tick={{ fontSize: 10, fill: 'var(--eve-text-muted)' }} width={40} />
                       <Tooltip
-                        contentStyle={{ backgroundColor: '#131822', borderColor: '#232d3f', fontSize: 11 }}
+                        contentStyle={{ backgroundColor: 'var(--eve-panel)', borderColor: 'var(--eve-border)', fontSize: 11, color: 'var(--eve-text)' }}
                       />
-                      <Bar dataKey="primary" name="Kills" fill="#10b981" />
-                      <Bar dataKey="secondary" name="Losses" fill="#ef4444" />
+                      <Bar dataKey="primary" name="Kills" fill="var(--eve-success)" />
+                      <Bar dataKey="secondary" name="Losses" fill="var(--eve-danger)" />
                     </BarChart>
-                  </ResponsiveContainer>
+                  </SafeResponsiveContainer>
                 )}
               </div>
             </div>

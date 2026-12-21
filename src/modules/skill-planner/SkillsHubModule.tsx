@@ -2,20 +2,8 @@ import { useEffect, useState } from 'react';
 import { Calculator, GraduationCap, Sparkles } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import { SkillMonitorModule } from '@/modules/skill-monitor/SkillMonitorModule';
-import { createWipComponent } from '@/modules/shared/WorkInProgressModule';
 import { SkillPlannerModule } from './SkillPlannerModule';
 import { SkillFarmingTab } from './SkillFarmingTab';
-
-const SpFarmingPanel = createWipComponent({
-  title: 'Skillpoint Farming',
-  description: 'Track SP farm characters, extractor timers, and net ISK profit per account.',
-  icon: Sparkles,
-  plannedFeatures: [
-    'Monitor 5.5M+ SP thresholds and queued extractor dates across all accounts',
-    'Calculate live Large Skill Injector vs Skill Extractor + PLEX margins',
-    'Track implant/remaps and SP/hour efficiency per farm slot'
-  ]
-});
 
 export function SkillsHubModule(props: ModuleProps) {
   const [tab, setTab] = useState<'monitor' | 'planner' | 'farming'>('monitor');

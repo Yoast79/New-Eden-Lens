@@ -15,7 +15,7 @@ export const shipFitterModule: ModuleDefinition = {
   ],
   acceptedClipboardFormats: ['eft'],
   defaultEnabled: true,
-  defaultOrder: 7,
+  defaultOrder: 11,
   component: ShipFitterModule
 };
 

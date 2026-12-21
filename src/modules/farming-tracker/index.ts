@@ -8,6 +8,7 @@ export const farmingTrackerModule: ModuleDefinition = {
   category: 'market',
   description: 'Track ratting, mission, incursion, and Abyssal Deadspace ISK/hr, loot, and fun-fact stats.',
   icon: Swords,
+  defaultOrder: 5,
   requiredEsiScopes: [
     'esi-wallet.read_character_wallet.v1',
     'esi-characters.read_loyalty.v1',

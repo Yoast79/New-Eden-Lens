@@ -15,7 +15,7 @@ export const marketTrackerModule: ModuleDefinition = {
   ],
   acceptedClipboardFormats: ['hangar'],
   defaultEnabled: true,
-  defaultOrder: 5,
+  defaultOrder: 4,
   component: MarketHubModule
 };
 

@@ -4,7 +4,6 @@ import {
   CartesianGrid,
   Line,
   LineChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis
@@ -13,6 +12,7 @@ import { ChevronDown, ChevronRight, History, Wallet } from 'lucide-react';
 import type { PilotAnalyticsDto } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
+import { SafeResponsiveContainer } from '@/core/components/SafeResponsiveContainer';
 import { formatDate, formatIsk } from '@/core/utils/format';
 import { useTheme } from '@/core/contexts/ThemeContext';
 
@@ -604,40 +604,40 @@ export function WalletTab({
                 <div className="grid grid-cols-1 gap-2">
                   {/* Top Chart: Total ISK + Daily Income */}
                   <div className="h-44 w-full border border-eve-border bg-eve-bg p-1.5">
-                    <ResponsiveContainer width="100%" height="100%">
+                    <SafeResponsiveContainer>
                       <LineChart data={incomeData} margin={{ top: 8, right: 20, left: 14, bottom: 16 }}>
-                        <CartesianGrid stroke="rgba(148, 163, 184, 0.14)" strokeDasharray="3 3" />
+                        <CartesianGrid stroke="var(--eve-border)" strokeDasharray="3 3" />
                         <XAxis
                           dataKey="label"
-                          tick={{ fill: '#94a3b8', fontSize: 10 }}
+                          tick={{ fill: 'var(--eve-text-muted)', fontSize: 10 }}
                           minTickGap={24}
-                          label={{ value: timeFrame === '1d' ? 'Time (Hours)' : 'Time (Days)', position: 'insideBottom', offset: -10, fill: '#94a3b8', fontSize: 10 }}
+                          label={{ value: timeFrame === '1d' ? 'Time (Hours)' : 'Time (Days)', position: 'insideBottom', offset: -10, fill: 'var(--eve-text-muted)', fontSize: 10 }}
                         />
                         <YAxis
                           yAxisId="total"
                           orientation="left"
                           domain={['auto', 'auto']}
-                          tick={{ fill: '#38bdf8', fontSize: 10 }}
+                          tick={{ fill: 'var(--eve-accent)', fontSize: 10 }}
                           tickFormatter={(v: number) => formatCompactIsk(v)}
                           width={68}
-                          label={{ value: 'Total ISK', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fill: '#38bdf8', fontSize: 10 }}
+                          label={{ value: 'Total ISK', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fill: 'var(--eve-accent)', fontSize: 10 }}
                         />
                         <YAxis
                           yAxisId="cats"
                           orientation="right"
                           domain={['auto', 'auto']}
-                          tick={{ fill: '#34d399', fontSize: 10 }}
+                          tick={{ fill: 'var(--eve-success)', fontSize: 10 }}
                           tickFormatter={(v: number) => formatCompactIsk(v)}
                           width={68}
-                          label={{ value: 'Income (ISK)', angle: 90, position: 'insideRight', style: { textAnchor: 'middle' }, fill: '#34d399', fontSize: 10 }}
+                          label={{ value: 'Income (ISK)', angle: 90, position: 'insideRight', style: { textAnchor: 'middle' }, fill: 'var(--eve-success)', fontSize: 10 }}
                         />
                         <Tooltip
                           wrapperStyle={{ zIndex: 50 }}
                           contentStyle={{
-                            backgroundColor: '#0b101b',
-                            border: '1px solid #1e293b',
+                            backgroundColor: 'var(--eve-panel)',
+                            border: '1px solid var(--eve-border)',
                             fontSize: '11px',
-                            color: '#e2e8f0'
+                            color: 'var(--eve-text)'
                           }}
                           labelFormatter={(_label, payload) => {
                             const ts = payload?.[0]?.payload?.date;
@@ -658,34 +658,34 @@ export function WalletTab({
                           />
                         ))}
                       </LineChart>
-                    </ResponsiveContainer>
+                    </SafeResponsiveContainer>
                   </div>
 
                   {/* Bottom Chart: Daily Expenses */}
                   <div className="h-36 w-full border border-eve-border bg-eve-bg p-1.5">
-                    <ResponsiveContainer width="100%" height="100%">
+                    <SafeResponsiveContainer>
                       <LineChart data={expenseData} margin={{ top: 8, right: 88, left: 14, bottom: 16 }}>
-                        <CartesianGrid stroke="rgba(148, 163, 184, 0.14)" strokeDasharray="3 3" />
+                        <CartesianGrid stroke="var(--eve-border)" strokeDasharray="3 3" />
                         <XAxis
                           dataKey="label"
-                          tick={{ fill: '#94a3b8', fontSize: 10 }}
+                          tick={{ fill: 'var(--eve-text-muted)', fontSize: 10 }}
                           minTickGap={24}
-                          label={{ value: timeFrame === '1d' ? 'Time (Hours)' : 'Time (Days)', position: 'insideBottom', offset: -10, fill: '#94a3b8', fontSize: 10 }}
+                          label={{ value: timeFrame === '1d' ? 'Time (Hours)' : 'Time (Days)', position: 'insideBottom', offset: -10, fill: 'var(--eve-text-muted)', fontSize: 10 }}
                         />
                         <YAxis
                           domain={['auto', 'auto']}
-                          tick={{ fill: '#f87171', fontSize: 10 }}
+                          tick={{ fill: 'var(--eve-danger)', fontSize: 10 }}
                           tickFormatter={(v: number) => formatCompactIsk(v)}
                           width={68}
-                          label={{ value: 'Expenses (ISK)', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fill: '#f87171', fontSize: 10 }}
+                          label={{ value: 'Expenses (ISK)', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fill: 'var(--eve-danger)', fontSize: 10 }}
                         />
                         <Tooltip
                           wrapperStyle={{ zIndex: 50 }}
                           contentStyle={{
-                            backgroundColor: '#0b101b',
-                            border: '1px solid #1e293b',
+                            backgroundColor: 'var(--eve-panel)',
+                            border: '1px solid var(--eve-border)',
                             fontSize: '11px',
-                            color: '#e2e8f0'
+                            color: 'var(--eve-text)'
                           }}
                           labelFormatter={(_label, payload) => {
                             const ts = payload?.[0]?.payload?.date;
@@ -708,7 +708,7 @@ export function WalletTab({
                           />
                         ))}
                       </LineChart>
-                    </ResponsiveContainer>
+                    </SafeResponsiveContainer>
                   </div>
                 </div>
               ) : (

@@ -22,7 +22,7 @@ export const pilotAnalyticsModule: ModuleDefinition = {
   ],
   acceptedClipboardFormats: [],
   defaultEnabled: true,
-  defaultOrder: 8,
+  defaultOrder: 6,
   component: PilotAnalyticsModule
 };
 
