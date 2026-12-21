@@ -195,7 +195,7 @@ export function QuickSetupModal({ sdeStatus, onSdeUpdated, onClose }: QuickSetup
             </div>
 
             <p className="text-[11px] text-eve-muted">
-              Sign in with EVE Online SSO to sync your character&apos;s wallet, assets, skills, fittings, standings, and autopilot waypoints. You can add more characters or accounts later from the top bar.
+              Sign in with EVE Online SSO to sync your character&apos;s wallet, assets, skills, fittings, standings, and autopilot waypoints. You can add more characters or accounts later from Account Management in the sidebar.
             </p>
 
             {authError && (

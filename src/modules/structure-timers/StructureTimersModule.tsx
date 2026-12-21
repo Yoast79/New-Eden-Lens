@@ -15,6 +15,13 @@ import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import type { StructureTimerRow } from '@shared/types/modules-data';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
+import { PilotSelector } from '@/core/components/PilotSelector';
+import { useAccounts } from '@/core/contexts/AccountContext';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 type StructuresTab = 'my-structures' | 'custom-timers';
 
@@ -31,6 +38,8 @@ function formatCountdown(targetMs: number | null, nowMs: number): string {
 }
 
 export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
+  const { characters } = useAccounts();
+  const [destCharId, setDestCharId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<StructuresTab>('my-structures');
   const [structures, setStructures] = useState<StructureTimerRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -198,14 +207,17 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
     await load();
   };
 
+  const effectiveCharId = resolveTargetPilotId(destCharId, activeCharacterId, characters);
+  const effectivePilotName = getPilotName(effectiveCharId, characters);
+
   const handleSetDest = async (solarSystemId: number, systemName: string) => {
-    if (activeCharacterId === null) {
-      setStatusMsg('Select a single character in the top bar to set destination.');
+    if (!effectiveCharId) {
+      setStatusMsg('Link or select a pilot first to set autopilot destination.');
       return;
     }
     try {
-      await window.eveLens.nav.setAutopilotWaypoint(activeCharacterId, solarSystemId, true, false);
-      setStatusMsg(`Destination set to ${systemName}.`);
+      await window.eveLens.nav.setAutopilotWaypoint(effectiveCharId, solarSystemId, true, false);
+      setStatusMsg(formatAutopilotStatus('destination', systemName, effectivePilotName));
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Failed to set destination');
     }
@@ -293,8 +305,18 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          {statusMsg && <span className="text-xs text-eve-accent">{statusMsg}</span>}
+        <div className="flex flex-wrap items-center gap-3">
+          {statusMsg && (
+            <span role="status" aria-live="polite" className="text-xs text-eve-accent">
+              {statusMsg}
+            </span>
+          )}
+          <PilotSelector
+            characters={characters}
+            value={effectiveCharId}
+            onChange={setDestCharId}
+            label="Autopilot"
+          />
           <button
             type="button"
             disabled={loading}
@@ -439,7 +461,12 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
                         <button
                           type="button"
                           onClick={() => void handleSetDest(s.solarSystemId, s.solarSystemName)}
-                          className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] text-eve-accent"
+                          title={
+                            effectivePilotName
+                              ? `Set destination for ${effectivePilotName}`
+                              : 'Set destination'
+                          }
+                          className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] text-eve-accent hover:bg-eve-accent/25"
                         >
                           <Navigation className="h-3 w-3" />
                           Set Dest
@@ -605,7 +632,12 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
                             <button
                               type="button"
                               onClick={() => void handleSetDest(s.solarSystemId, s.solarSystemName)}
-                              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] text-eve-accent"
+                              title={
+                                effectivePilotName
+                                  ? `Set destination for ${effectivePilotName}`
+                                  : 'Set destination'
+                              }
+                              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[11px] text-eve-accent hover:bg-eve-accent/25"
                             >
                               <Navigation className="h-3 w-3" />
                               Set Dest

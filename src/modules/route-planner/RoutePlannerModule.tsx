@@ -31,6 +31,7 @@ import type {
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { getSecurityColorClass } from '@/core/utils/format';
+import { getPilotName } from '@/core/utils/targetPilot';
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
@@ -571,6 +572,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
     const targets = pushEveryJump ? route.jumps.slice(1) : route.majorWaypoints.filter((w) => w.waypointIndex !== 0);
     if (targets.length === 0) return;
 
+    const targetPilotName = getPilotName(pushTargetCharId, characters);
     setLoading(true);
     try {
       for (let i = 0; i < targets.length; i++) {
@@ -582,7 +584,9 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
         );
       }
       setStatusMsg(
-        `Pushed ${targets.length} ${pushEveryJump ? 'systems' : 'waypoints'} to EVE Autopilot.`
+        `Pushed ${targets.length} ${pushEveryJump ? 'systems' : 'waypoints'} to EVE Autopilot${
+          targetPilotName ? ` for ${targetPilotName}` : ''
+        }.`
       );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Failed to push waypoints');
@@ -913,6 +917,10 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                 type="button"
                 disabled={!route || route.jumps.length === 0 || loading || pushTargetCharId === null}
                 onClick={() => void handlePushToAutopilot()}
+                title={(() => {
+                  const pName = getPilotName(pushTargetCharId, characters);
+                  return pName ? `Push route to EVE Autopilot for ${pName}` : 'Push route to EVE Autopilot';
+                })()}
                 className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2.5 py-1 text-[11px] font-semibold text-eve-accent disabled:opacity-40"
               >
                 <Send className="h-3 w-3" />
@@ -941,7 +949,11 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
               Chat links can be pasted into an in-game EVE note or chat channel MOTD to automatically generate clickable links for the waypoints.
             </div>
           )}
-          {statusMsg && <div className="text-[11px] text-eve-accent">{statusMsg}</div>}
+          {statusMsg && (
+            <div role="status" aria-live="polite" className="text-[11px] text-eve-accent">
+              {statusMsg}
+            </div>
+          )}
         </div>
       </div>
 

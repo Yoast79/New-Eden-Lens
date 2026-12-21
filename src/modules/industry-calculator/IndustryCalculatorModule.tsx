@@ -24,6 +24,11 @@ import type {
   OwnedBlueprintDto
 } from '@shared/types/modules-data';
 import { formatIsk } from '@/core/utils/format';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 type IndustryTab = 'calculator' | 'blueprints' | 'jobs';
 
@@ -571,12 +576,26 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     void loadJobs();
   }, [loadJobs]);
 
-  const handleSetDest = async (destinationId: number | null, label: string, ownerCharId: number) => {
+  const handleSetDest = async (
+    destinationId: number | null,
+    label: string,
+    ownerCharId: number,
+    scopedCharId?: number | null
+  ) => {
     if (!destinationId) return;
-    const targetCharId = activeCharacterId ?? ownerCharId;
+    const targetCharId = resolveTargetPilotId(
+      scopedCharId ?? ownerCharId,
+      activeCharacterId,
+      characters
+    );
+    if (!targetCharId) {
+      setDestMsg('Link or select a pilot first to set autopilot destination.');
+      return;
+    }
+    const pilotName = getPilotName(targetCharId, characters);
     try {
       await window.eveLens.nav.setAutopilotWaypoint(targetCharId, destinationId, true, false);
-      setDestMsg(`Autopilot set to ${label}`);
+      setDestMsg(formatAutopilotStatus('destination', label, pilotName));
       setTimeout(() => setDestMsg(null), 3000);
     } catch (err) {
       setDestMsg(err instanceof Error ? err.message : 'Failed to set destination');
@@ -1416,7 +1435,11 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {destMsg && <span className="text-[11px] text-eve-accent">{destMsg}</span>}
+              {destMsg && (
+                <span role="status" aria-live="polite" className="text-[11px] text-eve-accent">
+                  {destMsg}
+                </span>
+              )}
               <button
                 type="button"
                 disabled={bpLoading}
@@ -1499,18 +1522,38 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          {b.destinationId && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleSetDest(b.destinationId, b.locationName, b.characterId)
-                              }
-                              className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] text-eve-text hover:border-eve-accent hover:text-eve-accent"
-                            >
-                              <Navigation className="h-2.5 w-2.5" />
-                              Set Dest
-                            </button>
-                          )}
+                          {b.destinationId && (() => {
+                            const bpPilotName = getPilotName(
+                              resolveTargetPilotId(
+                                bpCharScope ?? b.characterId,
+                                activeCharacterId,
+                                characters
+                              ),
+                              characters
+                            );
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleSetDest(
+                                    b.destinationId,
+                                    b.locationName,
+                                    b.characterId,
+                                    bpCharScope
+                                  )
+                                }
+                                title={
+                                  bpPilotName
+                                    ? `Set destination for ${bpPilotName}`
+                                    : 'Set destination'
+                                }
+                                className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] text-eve-accent hover:bg-eve-accent/25"
+                              >
+                                <Navigation className="h-2.5 w-2.5" />
+                                Set Dest
+                              </button>
+                            );
+                          })()}
                           {b.hasRecipe && (
                             <button
                               type="button"
@@ -1593,7 +1636,11 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
               )}
             </div>
             <div className="flex items-center gap-2">
-              {destMsg && <span className="text-[11px] text-eve-accent">{destMsg}</span>}
+              {destMsg && (
+                <span role="status" aria-live="polite" className="text-[11px] text-eve-accent">
+                  {destMsg}
+                </span>
+              )}
               <select
                 value={jobsCharScope === null ? 'all' : String(jobsCharScope)}
                 onChange={(e) =>
@@ -1670,16 +1717,38 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                         {j.status === 'active' ? formatCountdown(j.endDate, nowMs) : 'DONE'}
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleSetDest(j.facilityId, j.facilityName, j.characterId)
-                          }
-                          className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] text-eve-text hover:border-eve-accent hover:text-eve-accent"
-                        >
-                          <Navigation className="h-2.5 w-2.5" />
-                          Set Dest
-                        </button>
+                        {(() => {
+                          const jobPilotName = getPilotName(
+                            resolveTargetPilotId(
+                              jobsCharScope ?? j.characterId,
+                              activeCharacterId,
+                              characters
+                            ),
+                            characters
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleSetDest(
+                                  j.facilityId,
+                                  j.facilityName,
+                                  j.characterId,
+                                  jobsCharScope
+                                )
+                              }
+                              title={
+                                jobPilotName
+                                  ? `Set destination for ${jobPilotName}`
+                                  : 'Set destination'
+                              }
+                              className="inline-flex items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-0.5 text-[10px] text-eve-accent hover:bg-eve-accent/25"
+                            >
+                              <Navigation className="h-2.5 w-2.5" />
+                              Set Dest
+                            </button>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))}

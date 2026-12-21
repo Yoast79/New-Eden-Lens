@@ -653,7 +653,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
           <div className="flex-1 overflow-auto">
             {!activeCharacterId ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-                Select a character in the top bar to sync their EVE mining ledger.
+                Link a character in Account Management to sync their EVE mining ledger.
               </div>
             ) : filteredEntries.length === 0 ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">

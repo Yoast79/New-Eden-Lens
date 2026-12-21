@@ -17,6 +17,11 @@ import type {
   PlanetaryOverviewDto
 } from '@shared/types/modules-data';
 import { formatIsk } from '@/core/utils/format';
+import {
+  formatAutopilotStatus,
+  getPilotName,
+  resolveTargetPilotId
+} from '@/core/utils/targetPilot';
 
 type PiTab = 'colonies' | 'profit' | 'guide';
 
@@ -78,10 +83,19 @@ export function PlanetaryInteractionModule({ activeCharacterId }: ModuleProps) {
   }, [syncOverview]);
 
   const handleSetDest = async (solarSystemId: number, label: string, ownerCharId: number) => {
-    const targetCharId = activeCharacterId ?? ownerCharId;
+    const targetCharId = resolveTargetPilotId(
+      charScope ?? ownerCharId,
+      activeCharacterId,
+      characters
+    );
+    if (!targetCharId) {
+      setDestMsg('Link or select a pilot first to set autopilot destination.');
+      return;
+    }
+    const pilotName = getPilotName(targetCharId, characters);
     try {
       await window.eveLens.nav.setAutopilotWaypoint(targetCharId, solarSystemId, true, false);
-      setDestMsg(`Autopilot set to ${label}`);
+      setDestMsg(formatAutopilotStatus('destination', label, pilotName));
       setTimeout(() => setDestMsg(null), 3000);
     } catch (err) {
       setDestMsg(err instanceof Error ? err.message : 'Failed to set destination');
@@ -149,7 +163,11 @@ export function PlanetaryInteractionModule({ activeCharacterId }: ModuleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {destMsg && <span className="text-[11px] text-eve-accent">{destMsg}</span>}
+          {destMsg && (
+            <span role="status" aria-live="polite" className="text-[11px] text-eve-accent">
+              {destMsg}
+            </span>
+          )}
           <select
             value={charScope === null ? 'all' : String(charScope)}
             onChange={(e) => setCharScope(e.target.value === 'all' ? null : Number(e.target.value))}
@@ -262,7 +280,14 @@ export function PlanetaryInteractionModule({ activeCharacterId }: ModuleProps) {
                     <button
                       type="button"
                       onClick={() => void handleSetDest(c.solarSystemId, c.solarSystemName, c.characterId)}
-                      className="inline-flex shrink-0 items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-[10px] text-eve-text hover:border-eve-accent hover:text-eve-accent"
+                      title={(() => {
+                        const pName = getPilotName(
+                          resolveTargetPilotId(charScope ?? c.characterId, activeCharacterId, characters),
+                          characters
+                        );
+                        return pName ? `Set destination for ${pName}` : 'Set destination';
+                      })()}
+                      className="inline-flex shrink-0 items-center gap-1 border border-eve-accent/60 bg-eve-accent-muted px-2 py-1 text-[10px] text-eve-accent hover:bg-eve-accent/25"
                     >
                       <Navigation className="h-2.5 w-2.5" />
                       Set Dest

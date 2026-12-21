@@ -146,7 +146,7 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
   const [systemNames, setSystemNames] = useState<Map<number, string>>(new Map());
   const [systemSecs, setSystemSecs] = useState<Map<number, number>>(new Map());
   const [stationNames, setStationNames] = useState<Map<number, string>>(new Map());
-  const [destMsg, setDestMsg] = useState<string | null>(null);
+  const [destMsg, setDestMsg] = useState<{ text: string; isError?: boolean } | null>(null);
   const [eligibleChars, setEligibleChars] = useState<Array<{ name: string; standing: number; source: string }>>([]);
 
   const allAgents = useMemo<FlatAgent[]>(() => {
@@ -393,6 +393,9 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
   };
 
   const [targetCharId, setTargetCharId] = useState<number | null>(null);
+  useEffect(() => {
+    setDestMsg(null);
+  }, [selectedId]);
   const destTargetCharId = resolveTargetPilotId(
     targetCharId,
     activeCharacterId,
@@ -404,16 +407,19 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
     const targetId = agent.station_id ?? agent.system_id;
     if (!targetId) return;
     if (!destTargetCharId) {
-      setDestMsg('Select an active pilot first to set autopilot destination.');
+      setDestMsg({ text: 'Select an active pilot first to set autopilot destination.', isError: true });
       return;
     }
     try {
       await window.eveLens.nav.setAutopilotWaypoint(destTargetCharId, targetId, true);
-      setDestMsg(
-        formatAutopilotStatus('destination', `${agent.name}'s station`, destTargetPilotName)
-      );
+      setDestMsg({
+        text: formatAutopilotStatus('destination', `${agent.name}'s station`, destTargetPilotName)
+      });
     } catch (err) {
-      setDestMsg(err instanceof Error ? err.message : 'Failed to set destination.');
+      setDestMsg({
+        text: err instanceof Error ? err.message : 'Failed to set destination.',
+        isError: true
+      });
     }
   };
 
@@ -678,9 +684,13 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
                 <div
                   role="status"
                   aria-live="polite"
-                  className="border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
+                  className={`border px-3 py-2 text-xs ${
+                    destMsg.isError
+                      ? 'border-eve-danger/50 bg-eve-danger/10 text-eve-danger'
+                      : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                  }`}
                 >
-                  {destMsg}
+                  {destMsg.text}
                 </div>
               )}
 

@@ -109,7 +109,8 @@ export function TacticalMapEve2D({
   labelZoomThreshold,
   focusRequest,
   resetNonce = 0,
-  onSelectSystem
+  onSelectSystem,
+  onContextMenuSystem
 }: {
   systems: MapSystemDto[];
   gates: Array<[number, number]>;
@@ -134,6 +135,7 @@ export function TacticalMapEve2D({
   focusRequest?: { systemId: number; nonce: number } | null;
   resetNonce?: number;
   onSelectSystem: (sysId: number) => void;
+  onContextMenuSystem?: (sysId: number, clientX: number, clientY: number) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -662,6 +664,26 @@ export function TacticalMapEve2D({
           panY: pan.y,
           moved: false
         };
+      }}
+      onContextMenu={(e) => {
+        if (!onContextMenuSystem || !canvasRef.current) return;
+        e.preventDefault();
+        const rect = canvasRef.current.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        let bestId: number | null = null;
+        let bestDist = 18;
+        for (const s of normSystems) {
+          const p = toScreen(s.nx, s.ny);
+          const d = Math.hypot(p.x - mx, p.y - my);
+          if (d < bestDist) {
+            bestDist = d;
+            bestId = s.solarSystemId;
+          }
+        }
+        if (bestId !== null) {
+          onContextMenuSystem(bestId, e.clientX, e.clientY);
+        }
       }}
       onMouseMove={(e) => {
         if (dragRef.current.active) {
