@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, RefreshCw, Search } from 'lucide-react';
-import type { OrgSummaryDto } from '@shared/types/modules-data';
+import type {
+  AccessibleCorpWalletDto,
+  CorpWalletJournalEntryDto
+} from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate } from '@/core/utils/format';
@@ -10,15 +13,7 @@ interface CorpWalletDivision {
   balance: number;
 }
 
-interface CorpJournalEntry {
-  id: number;
-  date: string;
-  ref_type: string;
-  amount?: number;
-  balance?: number;
-  description?: string;
-  reason?: string;
-}
+type CorpJournalEntry = CorpWalletJournalEntryDto;
 
 function formatIsk(v: number): string {
   const abs = Math.abs(v);
@@ -27,18 +22,14 @@ function formatIsk(v: number): string {
   return `${Math.round(v).toLocaleString()} ISK`;
 }
 
-let cachedAccessibleCorps: Array<{
-  corporationId: number;
-  corporationName: string;
-  characterId: number;
-  balances: CorpWalletDivision[];
-}> | null = null;
+let cachedAccessibleCorps: AccessibleCorpWalletDto[] | null = null;
 let cachedCorpsCharSig = '';
+let inFlightAccessibleCorps: Promise<AccessibleCorpWalletDto[]> | null = null;
 
 export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'history' }) {
   const { characters } = useAccounts();
   const { settings } = useTheme();
-  const [corps, setCorps] = useState<Array<{ corporationId: number; corporationName: string; characterId: number }>>([]);
+  const [corps, setCorps] = useState<AccessibleCorpWalletDto[]>([]);
   const [selectedCorpId, setSelectedCorpId] = useState<number | null>(null);
   const [division, setDivision] = useState<number>(1);
   const [balances, setBalances] = useState<CorpWalletDivision[]>([]);
@@ -55,47 +46,29 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
       .join('|');
     if (cachedAccessibleCorps && cachedCorpsCharSig === charSig) {
       setCorps(cachedAccessibleCorps);
-      if (cachedAccessibleCorps.length > 0 && selectedCorpId === null) {
-        setSelectedCorpId(cachedAccessibleCorps[0].corporationId);
-      }
+      setSelectedCorpId((prev) =>
+        prev !== null && cachedAccessibleCorps!.some((c) => c.corporationId === prev)
+          ? prev
+          : cachedAccessibleCorps![0]?.corporationId ?? null
+      );
       return;
     }
     let cancelled = false;
-    void window.eveLens.analytics
-      .getOrgSummaries()
-      .then(async (list: OrgSummaryDto[]) => {
-        const candidates = list.filter((o) => o.corporationId && o.corporationId >= 98_000_000);
-        const accessible = new Map<
-          number,
-          { corporationId: number; corporationName: string; characterId: number; balances: CorpWalletDivision[] }
-        >();
-        await Promise.all(
-          candidates.map(async (o) => {
-            if (!o.corporationId || accessible.has(o.corporationId)) return;
-            const char = characters.find((c) => c.characterId === o.characterId);
-            if (!char?.scopes.includes('esi-wallet.read_corporation_wallets.v1')) return;
-            try {
-              const bals = await window.eveLens.esi.request<CorpWalletDivision[]>(
-                `/corporations/${o.corporationId}/wallets/`,
-                { characterId: o.characterId }
-              );
-              if (!accessible.has(o.corporationId)) {
-                accessible.set(o.corporationId, {
-                  corporationId: o.corporationId,
-                  corporationName: o.corporationName ?? `Corp #${o.corporationId}`,
-                  characterId: o.characterId,
-                  balances: Array.isArray(bals) ? bals : []
-                });
-              }
-            } catch {
-              // Character lacks Director/Accountant role for this corp
-            }
-          })
-        );
+    if (!inFlightAccessibleCorps) {
+      inFlightAccessibleCorps = window.eveLens.analytics
+        .listAccessibleCorpWallets()
+        .then((arr) => {
+          cachedAccessibleCorps = arr;
+          cachedCorpsCharSig = charSig;
+          return arr;
+        })
+        .finally(() => {
+          inFlightAccessibleCorps = null;
+        });
+    }
+    void inFlightAccessibleCorps
+      .then((arr) => {
         if (cancelled) return;
-        const arr = Array.from(accessible.values());
-        cachedAccessibleCorps = arr;
-        cachedCorpsCharSig = charSig;
         setCorps(arr);
         setSelectedCorpId((prev) =>
           prev !== null && arr.some((c) => c.corporationId === prev)
@@ -115,7 +88,7 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
   );
 
   const loadCorpWallet = useCallback(async () => {
-    if (!activeCorp) {
+    if (mode !== 'history' || !activeCorp) {
       setBalances([]);
       setJournal([]);
       return;
@@ -123,18 +96,25 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
     setLoading(true);
     setError(null);
     try {
-      const [balRes, jrRes] = await Promise.all([
-        window.eveLens.esi.request<CorpWalletDivision[]>(
-          `/corporations/${activeCorp.corporationId}/wallets/`,
-          { characterId: activeCorp.characterId }
-        ),
-        window.eveLens.esi.request<CorpJournalEntry[]>(
-          `/corporations/${activeCorp.corporationId}/wallets/${division}/journal/`,
-          { characterId: activeCorp.characterId }
-        )
-      ]);
-      setBalances(Array.isArray(balRes) ? balRes : []);
-      setJournal(Array.isArray(jrRes) ? jrRes : []);
+      const res = await window.eveLens.analytics.getCorpWalletJournal(
+        activeCorp.corporationId,
+        activeCorp.characterId,
+        division
+      );
+      if (res.accessDenied) {
+        setError('Corporation wallet access requires Director or Accountant role.');
+        setBalances([]);
+        setJournal([]);
+        return;
+      }
+      if (res.error) {
+        setError(res.error);
+        setBalances([]);
+        setJournal([]);
+        return;
+      }
+      setBalances(res.balances);
+      setJournal(res.journal);
     } catch (err) {
       setError(
         err instanceof Error
@@ -146,7 +126,7 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
     } finally {
       setLoading(false);
     }
-  }, [activeCorp, division]);
+  }, [activeCorp, division, mode]);
 
   useEffect(() => {
     void loadCorpWallet();
@@ -167,8 +147,7 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
   const totalCorpBalance = balances.reduce((s, b) => s + (b.balance || 0), 0);
 
   if (mode === 'balances') {
-    const cached = cachedAccessibleCorps ?? [];
-    if (cached.length === 0) {
+    if (corps.length === 0) {
       return (
         <div className="photon-panel p-6 text-center text-xs text-eve-muted">
           No accessible corporation wallets found (requires Director/Accountant role).
@@ -177,7 +156,7 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
     }
     return (
       <div className="flex-1 space-y-3 overflow-auto">
-        {cached.map((corp) => {
+        {corps.map((corp) => {
           const total = corp.balances.reduce((s, b) => s + (b.balance || 0), 0);
           return (
             <div key={corp.corporationId} className="photon-panel p-3">

@@ -1339,3 +1339,27 @@ export interface CorpAllianceDetailDto {
   } | null;
 }
 
+export interface AccessibleCorpWalletDto {
+  corporationId: number;
+  corporationName: string;
+  characterId: number;
+  balances: Array<{ division: number; balance: number }>;
+}
+
+export interface CorpWalletJournalEntryDto {
+  id: number;
+  date: string;
+  ref_type: string;
+  amount?: number;
+  balance?: number;
+  description?: string;
+  reason?: string;
+}
+
+export interface CorpWalletDivisionJournalDto {
+  balances: Array<{ division: number; balance: number }>;
+  journal: CorpWalletJournalEntryDto[];
+  accessDenied?: boolean;
+  error?: string;
+}
+
