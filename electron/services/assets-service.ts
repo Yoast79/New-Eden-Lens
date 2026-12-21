@@ -429,7 +429,6 @@ export class AssetsService {
       type_id: number;
       type_name: string | null;
       group_name: string | null;
-      category_id: number | null;
       location_id: number;
       location_flag: string;
       quantity: number;
