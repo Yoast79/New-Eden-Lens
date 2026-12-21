@@ -741,6 +741,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                       }
                       className="border border-eve-border bg-eve-bg px-2 py-0.5 text-xs text-eve-text outline-none focus:border-eve-accent"
                     >
+                      <option value="live">Active Pilot Location (Live)</option>
                       <option value="system">Specific Solar System</option>
                       <option value="character">Character Location</option>
                     </select>

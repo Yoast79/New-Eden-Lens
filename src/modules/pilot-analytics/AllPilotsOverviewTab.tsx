@@ -243,7 +243,7 @@ export function AllPilotsOverviewTab() {
               <div className="flex items-center gap-2">
                 <span>{accountName} ({pilots.length})</span>
                 {hasOmega && (
-                  <span className="border border-amber-400/60 bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-bold text-amber-300">
+                  <span className="border border-amber-400/60 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                     Ω OMEGA
                   </span>
                 )}

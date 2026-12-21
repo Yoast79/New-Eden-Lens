@@ -466,7 +466,7 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                       <td className="px-3 py-1.5 font-medium text-slate-100">
                         {s.skillName}
                         {s.isTraining && (
-                          <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.2 text-[10px] text-amber-300">
+                          <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
                             Training → L{s.trainingToLevel}
                           </span>
                         )}

@@ -1421,7 +1421,7 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                               className="h-3.5 w-3.5 cursor-grab text-eve-muted active:cursor-grabbing"
                               aria-label="Drag waypoint to reorder"
                             />
-                            <span className="border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.2 text-[10px] font-bold text-eve-accent">
+                            <span className="border border-eve-accent/60 bg-eve-accent-muted px-1.5 py-0.5 text-[10px] font-bold text-eve-accent">
                               {node.waypointIndex === 0 ? 'START' : `WP ${node.waypointIndex ?? idx}`}
                             </span>
                             {waypoints.length > 2 && (
@@ -1485,18 +1485,18 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
                       <td className="px-2 py-1.5">
                         <div className="flex flex-wrap items-center gap-1">
                           {node.viaJumpGate && (
-                            <span className="border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.2 text-[10px] font-semibold text-sky-300">
+                            <span className="border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
                               ANSIBLEX JUMP GATE
                             </span>
                           )}
                           {node.gankWarning && (
-                            <span className={`inline-flex items-center gap-1 border px-1.5 py-0.2 text-[10px] font-semibold ${threatClass}`}>
+                            <span className={`inline-flex items-center gap-1 border px-1.5 py-0.5 text-[10px] font-semibold ${threatClass}`}>
                               <AlertTriangle className="h-3 w-3" />
                               {node.gankWarning}
                             </span>
                           )}
                           {mentionedInChatlog && (
-                            <span className="inline-flex items-center gap-1 border border-eve-danger/60 bg-eve-danger/15 px-1.5 py-0.2 text-[10px] font-semibold text-eve-danger">
+                            <span className="inline-flex items-center gap-1 border border-eve-danger/60 bg-eve-danger/15 px-1.5 py-0.5 text-[10px] font-semibold text-eve-danger">
                               <AlertTriangle className="h-3 w-3" />
                               Mentioned in Live Chatlog!
                             </span>

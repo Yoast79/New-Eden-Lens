@@ -108,6 +108,7 @@ export function TacticalMapEve2D({
   stats,
   labelZoomThreshold,
   focusRequest,
+  resetNonce = 0,
   onSelectSystem
 }: {
   systems: MapSystemDto[];
@@ -131,6 +132,7 @@ export function TacticalMapEve2D({
   stats: Eve2DStatToggles;
   labelZoomThreshold: number;
   focusRequest?: { systemId: number; nonce: number } | null;
+  resetNonce?: number;
   onSelectSystem: (sysId: number) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -179,7 +181,7 @@ export function TacticalMapEve2D({
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, [systems.length]);
+  }, [systems.length, resetNonce]);
 
   const hasAnyHalo =
     currentSystemId !== null ||

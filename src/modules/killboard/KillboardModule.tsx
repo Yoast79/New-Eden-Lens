@@ -729,7 +729,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                           </div>
                         </td>
                         <td className="px-3 py-2">
-                          <span className={`border px-1.5 py-0.2 text-[10px] font-semibold uppercase ${CLASS_BADGE_STYLES[cls]}`}>
+                          <span className={`border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${CLASS_BADGE_STYLES[cls]}`}>
                             {cls}
                           </span>
                         </td>

@@ -95,6 +95,17 @@ function formatDuration(sec: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+export function resolvePollingCharacterIds(
+  trackerTab: 'solo' | 'multibox' | 'saved',
+  soloCharacterId: number | null,
+  allCharacterIds: number[]
+): number[] {
+  if (trackerTab === 'solo' && soloCharacterId !== null) {
+    return [soloCharacterId];
+  }
+  return allCharacterIds;
+}
+
 export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId: number | null }) {
   const { characters } = useAccounts();
   const [trackerTab, setTrackerTab] = useState<'solo' | 'multibox' | 'saved'>(() => {
@@ -122,6 +133,16 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
     if (activeCharacterId) ids.add(activeCharacterId);
     return Array.from(ids);
   }, [characters, activeCharacterId]);
+
+  const pollingCharacterIds = useMemo(
+    () =>
+      resolvePollingCharacterIds(
+        trackerTab,
+        soloCharacterId ?? activeCharacterId,
+        characterIds
+      ),
+    [trackerTab, soloCharacterId, activeCharacterId, characterIds]
+  );
 
   const [activityType, setActivityType] = useState<FarmingActivityType>('Combat Sites');
   const [sessions, setSessions] = useState<FarmingSession[]>(() => {
@@ -251,6 +272,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       expiresAt: number;
       seenJournalKeys: Set<string>;
       lpBaseline: Map<number, Map<number, number>>;
+      characterIds: number[];
       trackLp: boolean;
     }>
   >([]);
@@ -273,7 +295,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
     if (!running || !startedAt) return;
 
     const pollLoc = async () => {
-      for (const cid of characterIds) {
+      for (const cid of pollingCharacterIds) {
         try {
           const loc = await window.eveLens.esi.request<{ solar_system_id: number }>(
             `/characters/${cid}/location`,
@@ -320,7 +342,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
 
     const pollEsiRewardsAndLp = async () => {
       let addedMissionIskTotal = 0;
-      for (const cid of characterIds) {
+      for (const cid of pollingCharacterIds) {
         try {
           const journal = await window.eveLens.esi.request<
             Array<{ id: number; date: string; ref_type: string; amount?: number }>
@@ -364,7 +386,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       let totalLpGained = 0;
       let anyLpRead = false;
       const lpByCorp = new Map<number, number>();
-      for (const cid of characterIds) {
+      for (const cid of pollingCharacterIds) {
         try {
           const lpRows = await window.eveLens.esi.request<
             Array<{ corporation_id: number; loyalty_points: number }>
@@ -420,19 +442,19 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       window.clearInterval(gamelogTimer);
       window.clearInterval(esiTimer);
     };
-  }, [running, startedAt, characterIds, gamelogsFolder, resolveCorpName]);
+  }, [running, startedAt, pollingCharacterIds, gamelogsFolder, resolveCorpName]);
 
   // Post-save ESI reconciliation: catches delayed ESI wallet journal (up to 60m cache) & LP updates for 65 minutes after a session ends
   useEffect(() => {
     const reconcileTimer = window.setInterval(() => {
       const now = Date.now();
       pendingReconcilesRef.current = pendingReconcilesRef.current.filter((p) => now <= p.expiresAt);
-      if (pendingReconcilesRef.current.length === 0 || characterIds.length === 0) return;
+      if (pendingReconcilesRef.current.length === 0) return;
 
       void (async () => {
         for (const pending of pendingReconcilesRef.current) {
           let lateMissionIsk = 0;
-          for (const cid of characterIds) {
+          for (const cid of pending.characterIds) {
             try {
               const journal = await window.eveLens.esi.request<
                 Array<{ id: number; date: string; ref_type: string; amount?: number }>
@@ -466,7 +488,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
             let lpSum = 0;
             let anyRead = false;
             const lpByCorp = new Map<number, number>();
-            for (const cid of characterIds) {
+            for (const cid of pending.characterIds) {
               try {
                 const lpRows = await window.eveLens.esi.request<
                   Array<{ corporation_id: number; loyalty_points: number }>
@@ -951,6 +973,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
       expiresAt: endedAt + 65 * 60 * 1000,
       seenJournalKeys: new Set(seenJournalKeysRef.current),
       lpBaseline: clonedBaseline,
+      characterIds: pollingCharacterIds,
       trackLp: true
     });
     setRunning(false);
@@ -1170,7 +1193,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                 type="button"
                 onClick={() => setRunsCount((r) => r + 1)}
                 title="Add completed site / run"
-                className="w-6 border border-eve-accent/60 bg-eve-accent-muted py-0.2 text-center text-[10px] font-bold text-eve-accent hover:bg-eve-accent/25"
+                className="w-6 border border-eve-accent/60 bg-eve-accent-muted py-0.5 text-center text-[10px] font-bold text-eve-accent hover:bg-eve-accent/25"
               >
                 +
               </button>
@@ -1178,7 +1201,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
                 type="button"
                 onClick={() => setRunsCount((r) => Math.max(0, r - 1))}
                 title="Remove 1 site / run"
-                className="w-6 border border-eve-danger/60 bg-eve-danger/15 py-0.2 text-center text-[10px] font-bold text-eve-danger hover:bg-eve-danger/25"
+                className="w-6 border border-eve-danger/60 bg-eve-danger/15 py-0.5 text-center text-[10px] font-bold text-eve-danger hover:bg-eve-danger/25"
               >
                 -
               </button>
@@ -1419,8 +1442,8 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
             <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
               <tr className="border-b border-eve-border">
                 <th className="px-3 py-1.5">Session Name</th>
+                <th className="px-3 py-1.5">Mode</th>
                 <th className="px-3 py-1.5">Activity</th>
-                <th className="px-3 py-1.5">Recorded</th>
                 <th className="px-3 py-1.5">Date</th>
                 <th className="px-3 py-1.5">Duration</th>
                 <th className="px-3 py-1.5 text-right">Sites</th>

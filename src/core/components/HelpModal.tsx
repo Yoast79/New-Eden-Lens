@@ -81,7 +81,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
             <span className="text-xs font-semibold uppercase tracking-wider">
               Help &amp; Walkthroughs
             </span>
-            <span className="num-mono border border-eve-border bg-eve-bg px-1.5 py-0.2 text-[10px] text-eve-accent">
+            <span className="num-mono border border-eve-border bg-eve-bg px-1.5 py-0.5 text-[10px] text-eve-accent">
               {APP_VERSION}
             </span>
           </div>

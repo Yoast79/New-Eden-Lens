@@ -6,18 +6,19 @@ const config: Config = {
     extend: {
       colors: {
         eve: {
-          bg: 'var(--eve-bg)',
-          panel: 'var(--eve-panel)',
-          elevated: 'var(--eve-panel-elevated)',
-          border: 'var(--eve-border)',
-          'border-strong': 'var(--eve-border-strong)',
-          accent: 'var(--eve-accent)',
-          'accent-muted': 'var(--eve-accent-muted)',
-          warning: 'var(--eve-warning)',
-          danger: 'var(--eve-danger)',
-          success: 'var(--eve-success)',
-          text: 'var(--eve-text)',
-          muted: 'var(--eve-text-muted)'
+          bg: 'rgb(var(--eve-bg-rgb) / <alpha-value>)',
+          panel: 'rgb(var(--eve-panel-rgb) / <alpha-value>)',
+          elevated: 'rgb(var(--eve-panel-elevated-rgb) / <alpha-value>)',
+          border: 'rgb(var(--eve-border-rgb) / <alpha-value>)',
+          'border-strong': 'rgb(var(--eve-border-strong-rgb) / <alpha-value>)',
+          accent: 'rgb(var(--eve-accent-rgb) / <alpha-value>)',
+          'accent-muted':
+            'rgb(var(--eve-accent-rgb) / calc(var(--eve-accent-muted-alpha) * <alpha-value>))',
+          warning: 'rgb(var(--eve-warning-rgb) / <alpha-value>)',
+          danger: 'rgb(var(--eve-danger-rgb) / <alpha-value>)',
+          success: 'rgb(var(--eve-success-rgb) / <alpha-value>)',
+          text: 'rgb(var(--eve-text-rgb) / <alpha-value>)',
+          muted: 'rgb(var(--eve-text-muted-rgb) / <alpha-value>)'
         }
       },
       fontFamily: {

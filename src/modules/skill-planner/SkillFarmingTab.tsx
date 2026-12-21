@@ -618,14 +618,14 @@ export function SkillFarmingTab() {
                         onClick={() =>
                           setFreeSpClaimed((prev) => ({ ...prev, [accountName]: weekKey }))
                         }
-                        className="border border-amber-400/60 bg-amber-500/15 px-1.5 py-0.2 font-semibold text-amber-300 hover:bg-amber-500/25"
+                        className="border border-amber-400/60 bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-300 hover:bg-amber-500/25"
                         title="Click when Weekly Free SP (NES) is claimed on this account"
                       >
                         Mark Claimed
                       </button>
                     </span>
                   ) : (
-                    <span className="border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.2 text-[10px] text-emerald-300">
+                    <span className="border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300">
                       Free SP Claimed
                     </span>
                   )}
@@ -782,7 +782,7 @@ export function SkillFarmingTab() {
                                   ...prev
                                 ])
                               }
-                              className="border border-emerald-500/60 bg-emerald-500/15 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300"
+                              className="border border-emerald-500/60 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300"
                             >
                               Log Extraction
                             </button>
@@ -1116,7 +1116,7 @@ export function SkillFarmingTab() {
                                   />
                                   <span className="text-eve-text">{s.skillName}</span>
                                   {s.isTraining && (
-                                    <span className="border border-emerald-500/50 bg-emerald-500/15 px-1 py-0.2 text-[9px] text-emerald-300">
+                                    <span className="border border-emerald-500/50 bg-emerald-500/15 px-1 py-0.5 text-[9px] text-emerald-300">
                                       In Queue
                                     </span>
                                   )}

@@ -234,6 +234,25 @@ function loadSavedCalcState(): SavedIndustryCalcState {
   }
 }
 
+export type IndustryJobStatusFilter = 'all' | 'active' | 'ready' | 'delivered' | 'cancelled';
+
+export function filterIndustryJobs<T extends { status: string; endDate: number | string }>(
+  jobs: T[],
+  statusFilter: IndustryJobStatusFilter,
+  nowMs: number = Date.now()
+): T[] {
+  if (statusFilter === 'all') return jobs;
+  return jobs.filter((job) => {
+    const endMs = typeof job.endDate === 'number' ? job.endDate : Date.parse(job.endDate);
+    const isReady =
+      job.status === 'ready' ||
+      (job.status === 'active' && Number.isFinite(endMs) && endMs <= nowMs);
+    if (statusFilter === 'ready') return isReady;
+    if (statusFilter === 'active') return job.status === 'active' && !isReady;
+    return job.status === statusFilter;
+  });
+}
+
 export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const [savedInit] = useState<SavedIndustryCalcState>(() => loadSavedCalcState());
@@ -297,7 +316,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
 
   // Jobs state
   const [jobsCharScope, setJobsCharScope] = useState<number | null>(activeCharacterId);
-  const [jobStatusFilter, setJobStatusFilter] = useState<'all' | 'active' | 'ready' | 'delivered' | 'cancelled'>('all');
+  const [jobStatusFilter, setJobStatusFilter] = useState<IndustryJobStatusFilter>('all');
   const [jobReadyAlert, setJobReadyAlert] = useState<boolean>(
     () => localStorage.getItem('eveLens:industryReadyAlert') === 'true'
   );
@@ -307,6 +326,11 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const notifiedReadyJobsRef = useRef<Set<number>>(new Set());
   const [jobs, setJobs] = useState<CharacterIndustryJobDto[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
+
+  const filteredJobs = useMemo(
+    () => filterIndustryJobs(jobs, jobStatusFilter, nowMs),
+    [jobs, jobStatusFilter, nowMs]
+  );
 
   useEffect(() => {
     if (activeTab !== 'jobs') return;
@@ -1512,7 +1536,8 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-eve-border bg-eve-panel/60 px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold uppercase tracking-wider">
-                Industry Jobs ({jobs.length})
+                Industry Jobs ({filteredJobs.length}
+                {jobStatusFilter !== 'all' ? ` / ${jobs.length}` : ''})
               </span>
               <div className="flex items-center gap-1">
                 {(['all', 'active', 'ready', 'delivered', 'cancelled'] as const).map((st) => (
@@ -1595,9 +1620,11 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
             </div>
           </div>
           <div className="flex-1 overflow-auto">
-            {jobs.length === 0 ? (
+            {filteredJobs.length === 0 ? (
               <div className="flex h-full items-center justify-center p-8 text-xs text-eve-muted">
-                No industry jobs found. Click Sync Jobs to fetch from ESI.
+                {jobs.length === 0
+                  ? 'No industry jobs found. Click Sync Jobs to fetch from ESI.'
+                  : `No ${jobStatusFilter} industry jobs match this filter.`}
               </div>
             ) : (
               <table className="w-full border-collapse text-left text-xs">
@@ -1615,7 +1642,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/40">
-                  {jobs.map((j) => (
+                  {filteredJobs.map((j) => (
                     <tr key={`${j.characterId}-${j.jobId}`} className="hover:bg-eve-elevated/40">
                       <td className="px-3 py-2 font-semibold text-eve-accent">{j.activityName}</td>
                       <td className="px-3 py-2 text-eve-muted">{j.characterName}</td>
