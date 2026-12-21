@@ -790,7 +790,7 @@ export function TacticalMapEve2D({
       {/* Clickable "+N more" Fleet Members Popover */}
       {fleetPopover && (
         <div
-          className="absolute z-30 min-w-[180px] border border-purple-400/70 bg-[#12091f]/95 p-2.5 text-xs shadow-2xl"
+          className="absolute z-30 min-w-[180px] border border-purple-400/70 bg-eve-panel p-2.5 text-xs shadow-2xl"
           style={{ left: Math.min(size.width - 200, Math.max(8, fleetPopover.x)), top: Math.max(48, fleetPopover.y) }}
         >
           <div className="mb-1.5 flex items-center justify-between border-b border-purple-500/40 pb-1 text-[10px] font-bold uppercase text-purple-200">
@@ -809,7 +809,7 @@ export function TacticalMapEve2D({
         </div>
       )}
 
-      <div className="pointer-events-none absolute bottom-3 right-3 flex items-center gap-2.5 border border-slate-800 bg-black/80 px-2.5 py-1 text-[10px] font-mono">
+      <div className="pointer-events-none absolute bottom-3 right-3 flex items-center gap-2.5 border border-eve-border bg-eve-panel px-2.5 py-1 text-[10px] num-mono">
         <span className="text-sky-400">J = Jumps (1h)</span>
         <span className="text-red-400">S = Ship Kills (1h)</span>
         <span className="text-orange-400">P = Pod Kills (1h)</span>

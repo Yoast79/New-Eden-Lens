@@ -1951,10 +1951,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <button
               type="button"
               onClick={() => setMapStyle('3d')}
-              className={`px-2 py-1 text-[11px] text-white ${
+              className={`px-2 py-1 text-[11px] ${
                 mapStyle === '3d'
-                  ? 'bg-eve-accent-muted font-semibold'
-                  : 'opacity-80 hover:opacity-100'
+                  ? 'bg-eve-accent-muted font-semibold text-eve-accent'
+                  : 'text-eve-muted hover:text-eve-text'
               }`}
             >
               3D Map
@@ -1962,10 +1962,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <button
               type="button"
               onClick={() => setMapStyle('cluster')}
-              className={`px-2 py-1 text-[11px] text-white ${
+              className={`px-2 py-1 text-[11px] ${
                 mapStyle === 'cluster'
-                  ? 'bg-eve-accent-muted font-semibold'
-                  : 'opacity-80 hover:opacity-100'
+                  ? 'bg-eve-accent-muted font-semibold text-eve-accent'
+                  : 'text-eve-muted hover:text-eve-text'
               }`}
             >
               2.5D Map
@@ -1973,10 +1973,10 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
             <button
               type="button"
               onClick={() => setMapStyle('eve2d')}
-              className={`px-2 py-1 text-[11px] text-white ${
+              className={`px-2 py-1 text-[11px] ${
                 mapStyle === 'eve2d' || mapStyle === 'schematic'
-                  ? 'bg-eve-accent-muted font-semibold'
-                  : 'opacity-80 hover:opacity-100'
+                  ? 'bg-eve-accent-muted font-semibold text-eve-accent'
+                  : 'text-eve-muted hover:text-eve-text'
               }`}
             >
               2D Map
@@ -2280,9 +2280,9 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               step={0.2}
               value={eve2dLabelZoom}
               onChange={(e) => setEve2dLabelZoom(Number(e.target.value))}
-              className="w-20 accent-sky-400"
+              className="w-20 accent-[var(--eve-accent)]"
             />
-            <span className="num-mono w-7 text-sky-300">{eve2dLabelZoom.toFixed(1)}x</span>
+            <span className="num-mono w-7 text-eve-accent">{eve2dLabelZoom.toFixed(1)}x</span>
           </div>
         </div>
       </div>
@@ -2632,7 +2632,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
 
           {hoveredSystem && !contextMenu && (
             <div
-              className="pointer-events-none absolute z-30 w-60 border border-slate-700 bg-slate-950 p-2.5 text-[11px] shadow-2xl"
+              className="pointer-events-none absolute z-30 w-60 border border-eve-border-strong bg-eve-panel p-2.5 text-[11px] shadow-2xl"
               style={{
                 left: Math.min(hoveredSystem.x, (containerRef.current?.clientWidth ?? 600) - 250),
                 top: Math.min(hoveredSystem.y, (containerRef.current?.clientHeight ?? 400) - 160)
@@ -2676,11 +2676,11 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
           )}
 
           {mapStyle === 'schematic' && selectedRegionId !== null && (
-            <div className="pointer-events-none absolute bottom-3 right-3 border border-slate-700 bg-slate-950 px-3 py-2 text-[10px] text-eve-muted">
+            <div className="pointer-events-none absolute bottom-3 right-3 border border-eve-border-strong bg-eve-panel px-3 py-2 text-[10px] text-eve-muted">
               <div className="mb-1 font-semibold uppercase tracking-wider text-eve-text">Legend</div>
               <div className="flex flex-wrap gap-3">
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block h-0.5 w-3 bg-slate-400" /> Same Constellation
+                  <span className="inline-block h-0.5 w-3 bg-eve-muted" /> Same Constellation
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="inline-block h-0.5 w-3 bg-rose-500" /> Inter-Constellation

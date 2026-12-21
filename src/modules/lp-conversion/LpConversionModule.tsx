@@ -130,7 +130,7 @@ function LpItemSearchInput({
 
   return (
     <div className="relative flex-1 min-w-[170px]">
-      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+      <Search className="w-3.5 h-3.5 text-eve-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
       <input
         type="text"
         value={query}
@@ -140,7 +140,7 @@ function LpItemSearchInput({
           if (!val.trim()) onClear();
         }}
         placeholder="Search items across stores..."
-        className="w-full bg-slate-950 border border-slate-700 rounded pl-8 pr-7 py-1.5 text-xs text-slate-100 placeholder-slate-500"
+        className="w-full border border-eve-border bg-eve-bg pl-8 pr-7 py-1 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
       />
       {query && (
         <button
@@ -150,14 +150,14 @@ function LpItemSearchInput({
             setHits([]);
             onClear();
           }}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-eve-muted hover:text-eve-text"
           title="Clear"
         >
           <X className="w-3.5 h-3.5" />
         </button>
       )}
       {hits.length > 0 && (
-        <div className="absolute z-20 left-0 mt-1 w-72 bg-slate-950 border border-slate-700 rounded shadow-xl max-h-60 overflow-auto">
+        <div className="absolute z-20 left-0 mt-1 w-72 border border-eve-border-strong bg-eve-panel shadow-xl max-h-60 overflow-auto">
           {hits.map((item) => (
             <button
               key={item.typeId}
@@ -168,7 +168,7 @@ function LpItemSearchInput({
                 setHits([]);
                 onSelectItem(item);
               }}
-              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800"
+              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-eve-text hover:bg-eve-elevated"
             >
               <EveIcon path={`types/${item.typeId}/icon?size=32`} size={16} alt={item.typeName} />
               <span className="truncate">{item.typeName}</span>
@@ -430,18 +430,18 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
 
   return (
     <div className="flex flex-col h-full gap-3 p-4 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="photon-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div>
-          <h1 className="text-lg font-semibold text-slate-100 flex items-center gap-2">
-            <Award className="w-5 h-5 text-amber-400" />
-            LP Conversion Optimizer
-            <span className="ml-2 inline-flex items-center gap-1.5 rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-200">
-              <EveIcon path={`corporations/${corpId}/logo?size=32`} size={16} alt={corpName} />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-eve-text">
+            <Award className="h-4 w-4 text-eve-accent" />
+            <span>LP Conversion Optimizer</span>
+            <span className="ml-1 inline-flex items-center gap-1.5 border border-eve-accent bg-eve-accent-muted px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal text-eve-accent">
+              <EveIcon path={`corporations/${corpId}/logo?size=32`} size={14} alt={corpName} />
               {corpName}
             </span>
-          </h1>
-          <p className="text-xs text-slate-400">
-            Showing LP store offers for <span className="text-slate-200 font-medium">{corpName}</span> against live trade hub orders.
+          </div>
+          <p className="mt-0.5 text-[11px] text-eve-muted">
+            Showing LP store offers for <span className="text-eve-text font-medium">{corpName}</span> against live trade hub orders.
           </p>
         </div>
 
@@ -466,8 +466,8 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
 
       {/* Character LP Balances (if available) */}
       {balances.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 bg-slate-900/60 border border-slate-800 rounded-lg p-2">
-          <span className="text-[11px] text-slate-400 mr-1">Pilot LP:</span>
+        <div className="photon-panel flex flex-wrap items-center gap-1.5 p-2">
+          <span className="text-[11px] text-eve-muted mr-1">Pilot LP:</span>
           {balances.slice(0, 8).map((b) => (
             <button
               key={b.corporationId}
@@ -476,21 +476,21 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                 setCorpId(b.corporationId);
                 setCorpName(b.corporationName);
               }}
-              className={`px-2 py-1 rounded text-[11px] border transition-colors ${
+              className={`px-2 py-1 text-[11px] border transition-colors ${
                 corpId === b.corporationId
-                  ? 'bg-amber-500/20 border-amber-500/60 text-amber-200'
-                  : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                  ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                  : 'border-eve-border bg-eve-bg text-eve-text hover:border-eve-border-strong'
               }`}
             >
-              {b.corporationName}: <span className="font-mono">{b.loyaltyPoints.toLocaleString()} LP</span>
+              {b.corporationName}: <span className="num-mono">{b.loyaltyPoints.toLocaleString()} LP</span>
             </button>
           ))}
         </div>
       )}
 
       {scanProgress && (
-        <div className="rounded-lg border border-amber-500/30 bg-slate-900/70 px-3 py-2">
-          <div className="mb-1 flex items-center justify-between text-[11px] text-amber-200">
+        <div className="photon-panel border-eve-warning px-3 py-2">
+          <div className="mb-1 flex items-center justify-between text-[11px] text-eve-warning">
             <span>Scanning wallet LP stores...</span>
             <div className="flex items-center gap-2">
               <span>
@@ -504,13 +504,13 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                   setScanProgress(null);
                   setViewMode('store');
                 }}
-                className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] hover:bg-amber-500/20"
+                className="border border-eve-warning px-1.5 py-0.5 text-[10px] hover:bg-amber-500/20"
               >
                 Cancel
               </button>
             </div>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded bg-slate-800">
+          <div className="h-1.5 w-full overflow-hidden bg-eve-bg">
             <div
               className="h-full bg-amber-400 transition-all duration-300"
               style={{
@@ -522,19 +522,19 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
       )}
 
       {corpId === 1000513 && (
-        <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
+        <div className="border border-eve-accent bg-eve-accent-muted px-3 py-2 text-xs text-eve-accent">
           Nexus FreeNet (Winter Nexus) uses physical event tokens in your hangar rather than LP in your wallet.
         </div>
       )}
 
       {scopeMissing && activeCharacterId && (
-        <div className="px-3 py-1.5 rounded bg-amber-950/40 border border-amber-800/50 text-[11px] text-amber-200">
+        <div className="border border-eve-warning bg-amber-950/40 px-3 py-1.5 text-[11px] text-amber-200">
           Character LP balances require ESI scope <code className="font-mono">esi-characters.read_loyalty.v1</code>; public LP stores still work below.
         </div>
       )}
 
       {/* Controls */}
-      <div className="flex flex-wrap items-center gap-2 bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+      <div className="photon-panel flex flex-wrap items-center gap-2 p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <select
             value={selectedFaction}
@@ -551,7 +551,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                 setCorpName(firstCorp.name);
               }
             }}
-            className="rounded border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-200 outline-none focus:border-sky-500"
+            className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
           >
             <option value="All">All Factions</option>
             {LP_FACTIONS.map((f) => (
@@ -560,7 +560,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
               </option>
             ))}
           </select>
-          <span className="text-xs text-slate-500">&raquo;</span>
+          <span className="text-xs text-eve-muted">&raquo;</span>
           <select
             value={corpId}
             onChange={(e) => {
@@ -575,7 +575,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                 setCorpName(corp.name);
               }
             }}
-            className="rounded border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-200 outline-none focus:border-sky-500"
+            className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
           >
             {(selectedFaction === 'All'
               ? [...npcCorps].sort((a, b) => a.name.localeCompare(b.name))
@@ -602,7 +602,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
               }
             }}
             placeholder="Search LP Store"
-            className="w-52 bg-slate-950 border border-slate-700 rounded pl-2.5 pr-7 py-1.5 text-xs text-slate-100 placeholder-slate-500"
+            className="w-52 border border-eve-border bg-eve-bg pl-2.5 pr-7 py-1 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
           />
           {corpQuery && (
             <button
@@ -611,14 +611,14 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                 setCorpQuery('');
                 setCorpHits([]);
               }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-eve-muted hover:text-eve-text"
               title="Clear"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
           {corpHits.length > 0 && (
-            <div className="absolute z-20 left-0 mt-1 w-64 bg-slate-950 border border-slate-700 rounded shadow-xl max-h-52 overflow-auto">
+            <div className="absolute z-20 left-0 mt-1 w-64 border border-eve-border-strong bg-eve-panel shadow-xl max-h-52 overflow-auto">
               {corpHits.map((c) => (
                 <button
                   key={c.id}
@@ -629,7 +629,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                     setCorpQuery('');
                     setCorpHits([]);
                   }}
-                  className="w-full text-left px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
+                  className="w-full text-left px-2.5 py-1.5 text-xs text-eve-text hover:bg-eve-elevated"
                 >
                   {c.name}
                 </button>
@@ -641,7 +641,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
         <select
           value={regionId}
           onChange={(e) => setRegionId(Number(e.target.value))}
-          className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-200"
+          className="border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text outline-none focus:border-eve-accent"
         >
           {TRADE_HUBS.map((h) => (
             <option key={h.regionId} value={h.regionId}>
@@ -650,12 +650,12 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
           ))}
         </select>
 
-        <div className="flex items-center rounded border border-slate-700 overflow-hidden">
+        <div className="flex items-center divide-x divide-eve-border border border-eve-border overflow-hidden">
           <button
             type="button"
             onClick={() => setPriceMode('buy')}
             className={`px-2.5 py-1 text-xs ${
-              priceMode === 'buy' ? 'bg-sky-600 text-white font-medium' : 'bg-slate-950 text-slate-400'
+              priceMode === 'buy' ? 'bg-eve-accent-muted text-eve-accent font-semibold' : 'bg-eve-bg text-eve-muted hover:text-eve-text'
             }`}
           >
             Instant Buy
@@ -664,7 +664,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
             type="button"
             onClick={() => setPriceMode('sell')}
             className={`px-2.5 py-1 text-xs ${
-              priceMode === 'sell' ? 'bg-sky-600 text-white font-medium' : 'bg-slate-950 text-slate-400'
+              priceMode === 'sell' ? 'bg-eve-accent-muted text-eve-accent font-semibold' : 'bg-eve-bg text-eve-muted hover:text-eve-text'
             }`}
           >
             Sell Order
@@ -676,7 +676,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
           value={minIskPerLp}
           onChange={(e) => setMinIskPerLp(e.target.value)}
           placeholder="Min ISK/LP"
-          className="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
+          className="w-24 border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
           title="Minimum ISK per LP"
         />
 
@@ -693,13 +693,13 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
           disabled={loading}
           onClick={() => setConfirmTop50Open(true)}
           title="Scan LP in wallet and show the top 50 best ISK/LP items across all stores"
-          className={`inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+          className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-semibold disabled:opacity-50 ${
             viewMode === 'top50'
-              ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
-              : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-sky-500'
+              ? 'border-eve-warning bg-amber-500/20 text-eve-warning'
+              : 'border-eve-border bg-eve-bg text-eve-text hover:border-eve-accent'
           }`}
         >
-          <Award className="h-3.5 w-3.5 text-amber-400" />
+          <Award className="h-3.5 w-3.5 text-eve-warning" />
           {scanProgress ? `Scanning ${scanProgress.done}/${scanProgress.total}...` : 'Top 50'}
         </button>
 
@@ -714,7 +714,7 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                 })
               );
             }}
-            className="inline-flex items-center gap-1 rounded border border-sky-500/60 bg-sky-500/15 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+            className="inline-flex items-center gap-1 border border-eve-accent bg-eve-accent-muted px-2.5 py-1 text-xs font-semibold text-eve-accent hover:bg-eve-elevated"
           >
             Show in Structure Browser
           </button>
@@ -722,14 +722,14 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
       </div>
 
       {error && (
-        <div className="px-3 py-2 rounded bg-rose-950/60 border border-rose-800/70 text-xs text-rose-200">
+        <div className="border border-eve-danger bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
           {error}
         </div>
       )}
 
-      <div className="flex-1 overflow-auto bg-slate-900/50 border border-slate-800 rounded-lg">
+      <div className="photon-panel flex-1 overflow-auto">
         <table className="w-full text-left border-collapse text-xs">
-          <thead className="sticky top-0 bg-slate-950/95 text-slate-400 uppercase text-[10px] border-b border-slate-800">
+          <thead className="sticky top-0 bg-eve-panel text-eve-muted uppercase text-[10px] border-b border-eve-border">
             <tr>
               <SortableHeader label="Reward Item" field="typeName" activeField={sortKey} direction={sortDir} onSort={handleSort} />
               <th className="py-2 px-3">NPC Corp</th>
@@ -742,17 +742,17 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
               <SortableHeader label="ISK / LP" field="iskPerLp" activeField={sortKey} direction={sortDir} onSort={handleSort} align="right" />
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/60">
+          <tbody className="divide-y divide-eve-border">
             {loading && offers.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-10 text-center text-slate-400">
-                  <Loader2 className="w-4 h-4 animate-spin inline mr-2 text-sky-400" />
+                <td colSpan={9} className="py-10 text-center text-eve-muted">
+                  <Loader2 className="w-4 h-4 animate-spin inline mr-2 text-eve-accent" />
                   Loading LP store &amp; fetching hub prices...
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-slate-500">
+                <td colSpan={9} className="py-8 text-center text-eve-muted">
                   No LP offers match the current filter.
                 </td>
               </tr>
@@ -762,18 +762,18 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                 const netProfit = priceMode === 'buy' ? o.netProfitBuy : o.netProfitSell;
                 const iskPerLp = priceMode === 'buy' ? o.iskPerLpBuy : o.iskPerLpSell;
                 return (
-                  <tr key={o.offerId} className="hover:bg-slate-800/40">
+                  <tr key={o.offerId} className="hover:bg-eve-elevated">
                     <td className="py-2 px-3">
                       <div className="flex items-center gap-2">
                         <EveIcon path={`types/${o.typeId}/icon?size=64`} size={24} alt={o.typeName} />
                         <div>
-                          <div className="text-slate-100 font-medium">{o.typeName}</div>
-                          <div className="text-[10px] text-slate-400">{o.groupName}</div>
+                          <div className="text-eve-text font-medium">{o.typeName}</div>
+                          <div className="text-[10px] text-eve-muted">{o.groupName}</div>
                         </div>
                       </div>
                     </td>
                     <td className="py-2 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5 text-slate-300">
+                      <div className="flex items-center gap-1.5 text-eve-text">
                         {(() => {
                           const rowCorpName =
                             (o as LpOfferDto & { corporationName?: string }).corporationName ??
@@ -788,16 +788,16 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                         })()}
                       </div>
                     </td>
-                    <td className="py-2 px-3 font-mono text-slate-300">x{o.quantity}</td>
-                    <td className="py-2 px-3 text-right font-mono text-amber-300">
+                    <td className="py-2 px-3 num-mono text-eve-text">x{o.quantity}</td>
+                    <td className="py-2 px-3 text-right num-mono text-eve-warning">
                       {o.lpCost.toLocaleString()}
                     </td>
-                    <td className="py-2 px-3 text-right font-mono text-slate-300">
+                    <td className="py-2 px-3 text-right num-mono text-eve-text">
                       {formatIsk(o.iskCost)}
                     </td>
-                    <td className="py-2 px-3 text-[11px] text-slate-400">
+                    <td className="py-2 px-3 text-[11px] text-eve-muted">
                       {o.requiredItems.length === 0 ? (
-                        <span className="text-slate-600">None</span>
+                        <span className="text-eve-muted">None</span>
                       ) : (
                         <div>
                           {o.requiredItems.map((r) => (
@@ -805,31 +805,31 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
                               {r.quantity}x {r.typeName}
                             </div>
                           ))}
-                          <div className="text-[10px] text-slate-500">
+                          <div className="text-[10px] text-eve-muted">
                             Cost: {formatIsk(o.requiredItemsCost)}
                           </div>
                         </div>
                       )}
                     </td>
-                    <td className="py-2 px-3 text-right font-mono text-slate-200">
+                    <td className="py-2 px-3 text-right num-mono text-eve-text">
                       {unitPrice > 0 ? formatIsk(unitPrice * o.quantity) : '-'}
                     </td>
                     <td
-                      className={`py-2 px-3 text-right font-mono ${
-                        netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      className={`py-2 px-3 text-right num-mono ${
+                        netProfit >= 0 ? 'text-eve-success' : 'text-eve-danger'
                       }`}
                     >
                       {formatIsk(netProfit)}
                     </td>
                     <td
-                      className={`py-2 px-3 text-right font-mono font-semibold ${
+                      className={`py-2 px-3 text-right num-mono font-semibold ${
                         iskPerLp >= 1500
-                          ? 'text-emerald-400'
+                          ? 'text-eve-success'
                           : iskPerLp >= 800
-                            ? 'text-amber-300'
+                            ? 'text-eve-warning'
                             : iskPerLp > 0
-                              ? 'text-slate-200'
-                              : 'text-rose-400'
+                              ? 'text-eve-text'
+                              : 'text-eve-danger'
                       }`}
                     >
                       {Math.round(iskPerLp).toLocaleString()}

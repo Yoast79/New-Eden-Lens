@@ -437,7 +437,7 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                                   return next;
                                 });
                               }}
-                              className="rounded p-0.5 text-eve-accent hover:bg-eve-elevated"
+                              className="p-0.5 text-eve-accent hover:bg-eve-elevated"
                             >
                               {isExpanded ? (
                                 <ChevronDown className="h-3.5 w-3.5" />
