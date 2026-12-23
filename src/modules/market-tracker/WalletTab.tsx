@@ -13,6 +13,7 @@ import type { PilotAnalyticsDto } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import { SafeResponsiveContainer } from '@/core/components/SafeResponsiveContainer';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { formatDate, formatIsk } from '@/core/utils/format';
 import { useTheme } from '@/core/contexts/ThemeContext';
 
@@ -140,6 +141,20 @@ export function WalletTab({
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('14d');
   const [historyFilter, setHistoryFilter] = useState('');
   const [tableFlowFilter, setTableFlowFilter] = useState<'all' | 'income' | 'expenses'>('all');
+  const [historySortBy, setHistorySortBy] = useState<
+    'date' | 'characterName' | 'category' | 'refType' | 'amount' | 'balance'
+  >('date');
+  const [historySortDir, setHistorySortDir] = useState<SortDirection>('desc');
+
+  const handleHistorySort = (
+    field: 'date' | 'characterName' | 'category' | 'refType' | 'amount' | 'balance'
+  ) => {
+    if (historySortBy === field) setHistorySortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setHistorySortBy(field);
+      setHistorySortDir(field === 'date' || field === 'amount' || field === 'balance' ? 'desc' : 'asc');
+    }
+  };
   const [refTypeFilter, setRefTypeFilter] = useState<string>('all');
   const [enabledSeries, setEnabledSeries] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
@@ -383,6 +398,22 @@ export function WalletTab({
       );
     });
   }, [timeFilteredJournal, historyFilter, tableFlowFilter, refTypeFilter]);
+
+  const sortedTableRows = useMemo(() => {
+    const dir = historySortDir === 'asc' ? 1 : -1;
+    return [...filteredTableRows].sort((a, b) => {
+      if (historySortBy === 'characterName') {
+        return (a.characterName ?? '').localeCompare(b.characterName ?? '') * dir;
+      }
+      if (historySortBy === 'category') {
+        return classifyJournalRefType(a.refType).localeCompare(classifyJournalRefType(b.refType)) * dir;
+      }
+      if (historySortBy === 'refType') return a.refType.localeCompare(b.refType) * dir;
+      if (historySortBy === 'amount') return (a.amount - b.amount) * dir;
+      if (historySortBy === 'balance') return ((a.balance ?? 0) - (b.balance ?? 0)) * dir;
+      return (a.date - b.date) * dir;
+    });
+  }, [filteredTableRows, historySortBy, historySortDir]);
 
   const singleChar = selectedCharId !== null ? characters.find((c) => c.characterId === selectedCharId) : null;
 
@@ -768,8 +799,10 @@ export function WalletTab({
                 ))}
               </select>
             </div>
-            <span className="text-[11px] text-eve-muted">
-              Showing {filteredTableRows.length} entries (stored locally)
+            <span className="num-mono text-[11px] text-eve-muted">
+              Showing {Math.min(sortedTableRows.length, 500).toLocaleString()} of{' '}
+              {sortedTableRows.length.toLocaleString()} entries
+              {sortedTableRows.length > 500 ? ' (capped at 500; stored locally)' : ' (stored locally)'}
             </span>
           </div>
 
@@ -777,18 +810,30 @@ export function WalletTab({
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                 <tr className="border-b border-eve-border">
-                  <th className="px-3 py-1.5">Date</th>
-                  {selectedCharId === null && <th className="px-3 py-1.5">Character</th>}
-                  <th className="px-3 py-1.5">Category</th>
-                  <th className="px-3 py-1.5">Ref Type</th>
+                  <SortableHeader label="Date" field="date" activeField={historySortBy} direction={historySortDir} onSort={handleHistorySort} />
+                  {selectedCharId === null && (
+                    <SortableHeader label="Character" field="characterName" activeField={historySortBy} direction={historySortDir} onSort={handleHistorySort} />
+                  )}
+                  <SortableHeader label="Category" field="category" activeField={historySortBy} direction={historySortDir} onSort={handleHistorySort} />
+                  <SortableHeader label="Ref Type" field="refType" activeField={historySortBy} direction={historySortDir} onSort={handleHistorySort} />
                   <th className="px-3 py-1.5">From / To</th>
-                  <th className="px-3 py-1.5 text-right">Amount</th>
-                  <th className="px-3 py-1.5 text-right">Balance</th>
+                  <SortableHeader label="Amount" field="amount" activeField={historySortBy} direction={historySortDir} onSort={handleHistorySort} align="right" />
+                  <SortableHeader label="Balance" field="balance" activeField={historySortBy} direction={historySortDir} onSort={handleHistorySort} align="right" />
                   <th className="px-3 py-1.5">Reason</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-eve-border/50">
-                {filteredTableRows.slice(0, 500).map((j) => (
+                {sortedTableRows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={selectedCharId === null ? 8 : 7}
+                      className="px-3 py-8 text-center text-xs text-eve-muted"
+                    >
+                      No wallet entries match the current filter.
+                    </td>
+                  </tr>
+                ) : (
+                  sortedTableRows.slice(0, 500).map((j) => (
                   <tr key={`${j.characterId ?? 0}-${j.journalId}`} className="hover:bg-eve-elevated/50">
                     <td className="num-mono whitespace-nowrap px-3 py-1.5 text-[11px] text-eve-muted">
                       {formatDate(j.date, settings?.dateFormat ?? 'dd/mm/yyyy', true)}
@@ -818,7 +863,8 @@ export function WalletTab({
                       {j.reason || '-'}
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>

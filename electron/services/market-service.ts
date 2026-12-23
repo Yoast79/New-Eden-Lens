@@ -47,6 +47,12 @@ export class MarketService {
     private readonly esiClient: EsiClient
   ) {}
 
+  invalidateSdeCaches(): void {
+    this.ordersCache.clear();
+    this.contractsCache.clear();
+    this.lpOffersCache.clear();
+  }
+
   async getQuotesForTypes(regionId: number, typeIds: number[]): Promise<Record<number, MarketQuote>> {
     const uniqueIds = Array.from(new Set(typeIds.filter((id) => id > 0)));
     const result: Record<number, MarketQuote> = {};

@@ -25,6 +25,12 @@ export interface EvaluatedItemRow {
   splitTotal: number;
 }
 
+export interface SkillPrerequisiteRef {
+  skillId: number;
+  skillName: string;
+  requiredLevel: number;
+}
+
 export interface SkillRequirementNode {
   skillId: number;
   skillName: string;
@@ -36,6 +42,8 @@ export interface SkillRequirementNode {
   currentSp: number;
   requiredSp: number;
   missingSp: number;
+  prerequisites?: SkillPrerequisiteRef[];
+  dependencyDepth?: number;
 }
 
 export interface CharacterAttributesDto {
@@ -367,6 +375,8 @@ export interface FittingMissingSkill {
   skillName: string;
   requiredLevel: number;
   currentLevel: number;
+  prerequisites?: SkillPrerequisiteRef[];
+  dependencyDepth?: number;
 }
 
 export interface FittingStatsDto {
@@ -471,10 +481,15 @@ export interface AssetItemDto {
   isShip?: boolean;
 }
 
+export type FittingScope = 'character' | 'corporation' | 'alliance';
+export type FittingScopeFilter = 'all' | FittingScope;
+
 export interface SavedFittingRow {
   id: number;
   characterId: number | null;
   esiFittingId: number | null;
+  scope?: FittingScope;
+  ownerLabel?: string;
   name: string;
   shipTypeId: number;
   shipName: string;
@@ -482,6 +497,27 @@ export interface SavedFittingRow {
   eftText: string;
   items: FittingSlotItem[];
   updatedAt: number;
+}
+
+export interface FittingImplantInfoDto {
+  typeId: number;
+  name: string;
+  slot: number | null;
+  effects?: string[];
+  description?: string;
+}
+
+export interface PilotClonesForFittingDto {
+  characterId: number;
+  activeImplants: FittingImplantInfoDto[];
+  jumpClones: Array<{
+    jumpCloneId: number;
+    name: string;
+    locationId: number;
+    locationName?: string;
+    implants: FittingImplantInfoDto[];
+  }>;
+  updatedAt: number | null;
 }
 
 export interface PilotAnalyticsDto {
@@ -555,8 +591,10 @@ export interface PilotAnalyticsDto {
     jumpClones: Array<{
       jumpCloneId: number;
       locationId: number;
+      locationName?: string;
       name: string;
       implants: number[];
+      implantDetails?: ImplantDetailDto[];
     }>;
   };
 }
@@ -863,6 +901,10 @@ export interface SkillCatalogEntryDto {
   skillpointsInSkill: number;
   isTraining: boolean;
   trainingToLevel: number | null;
+  primaryAttributeId?: number | null;
+  secondaryAttributeId?: number | null;
+  prerequisites?: SkillPrerequisiteRef[];
+  dependencyDepth?: number;
 }
 
 export interface SkillMonitorDto {

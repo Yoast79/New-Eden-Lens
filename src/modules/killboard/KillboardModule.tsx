@@ -21,6 +21,7 @@ import {
   X
 } from 'lucide-react';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { sortCharactersByName } from '@/core/hooks/useSyncedPilot';
 import { ALERT_SOUND_OPTIONS, playAlertSound } from '@/core/utils/alertSounds';
 import type { InvTypeRow, SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
@@ -34,6 +35,7 @@ import type {
   KillmailRow
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { formatIsk, getSecurityColorClass } from '@/core/utils/format';
 
@@ -566,6 +568,40 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
     [kills, dismissedState]
   );
 
+  type KillSortField = 'victimShipName' | 'solarSystemName' | 'classification' | 'attackerCount' | 'totalValue' | 'killmailTime';
+  const [sortField, setSortField] = useState<KillSortField>('killmailTime');
+  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+
+  const handleSort = (field: KillSortField) => {
+    if (sortField === field) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'victimShipName' || field === 'solarSystemName' || field === 'classification' ? 'asc' : 'desc');
+    }
+  };
+
+  const sortedVisibleKills = useMemo(() => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...visibleKills].sort((a, b) => {
+      switch (sortField) {
+        case 'victimShipName':
+          return a.victimShipName.localeCompare(b.victimShipName) * dir;
+        case 'solarSystemName':
+          return a.solarSystemName.localeCompare(b.solarSystemName) * dir;
+        case 'classification':
+          return (a.classification ?? 'SMALL GANG').localeCompare(b.classification ?? 'SMALL GANG') * dir;
+        case 'attackerCount':
+          return (a.attackerCount - b.attackerCount) * dir;
+        case 'totalValue':
+          return (a.totalValue - b.totalValue) * dir;
+        case 'killmailTime':
+        default:
+          return (a.killmailTime - b.killmailTime) * dir;
+      }
+    });
+  }, [visibleKills, sortField, sortDir]);
+
   return (
     <div className="flex h-full flex-col gap-3 p-4 overflow-hidden">
       {/* Top Bar */}
@@ -643,17 +679,17 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                   <tr className="border-b border-eve-border">
-                    <th className="px-3 py-2">Ship / Loss</th>
-                    <th className="px-3 py-2">System</th>
-                    <th className="px-3 py-2">Type</th>
-                    <th className="px-3 py-2 text-right">Pilots</th>
-                    <th className="px-3 py-2 text-right">Est. Value</th>
-                    <th className="px-3 py-2 text-right">Time</th>
+                    <SortableHeader label="Ship / Loss" field="victimShipName" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                    <SortableHeader label="System" field="solarSystemName" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                    <SortableHeader label="Type" field="classification" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                    <SortableHeader label="Pilots" field="attackerCount" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
+                    <SortableHeader label="Est. Value" field="totalValue" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
+                    <SortableHeader label="Time" field="killmailTime" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
                     <th className="w-8 px-2 py-2 text-center"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/50">
-                  {visibleKills.map((k) => {
+                  {sortedVisibleKills.map((k) => {
                     const cls = k.classification ?? 'SMALL GANG';
   return (
                       <tr
@@ -1221,7 +1257,7 @@ export function KillboardModule({ onJumpToLookup }: KillboardModuleProps) {
                     >
                       + All of them
                     </button>
-                    {characters.map((ch) => (
+                    {sortCharactersByName(characters).map((ch) => (
                       <button
                         key={ch.characterId}
                         type="button"

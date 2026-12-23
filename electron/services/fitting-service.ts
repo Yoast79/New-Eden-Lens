@@ -12,14 +12,20 @@ import {
   type Slot
 } from '@eveshipfit/dogma-engine';
 import type {
+  FittingImplantInfoDto,
+  FittingScope,
+  FittingScopeFilter,
   FittingShipTraits,
   FittingSlotItem,
   FittingStatsDto,
+  PilotClonesForFittingDto,
   SavedFittingRow
 } from '@shared/types/modules-data';
+import { sortSkillsByDependency } from '@shared/utils/skillDependencies';
 import type { LocalDatabase } from '../db/connection';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
 import type { EsiClient } from './esi-client';
+import { loadAllSkillPrerequisites } from './skill-planner-service';
 import {
   classifySdeHardwareItem,
   getSdeMarketIndex,
@@ -242,6 +248,12 @@ export class FittingService {
     private readonly characterRepo: CharacterRepository,
     private readonly esiClient: EsiClient
   ) {}
+
+  invalidateSdeCaches(): void {
+    this.cachedSkillIds = null;
+    this.cachedActiveModuleTypes = null;
+    this.cachedRestrictionIndex = null;
+  }
 
   private isModuleActiveCapable(typeId: number): boolean {
     if (!this.cachedActiveModuleTypes) {
@@ -588,8 +600,10 @@ export class FittingService {
       capDepletesSec = t;
     }
 
-    // Extract missing skill violations
+    // Extract missing skill violations and expand transitive SDE prerequisites
+    const { prereqMap, skillNameMap } = loadAllSkillPrerequisites(this.db);
     const missingMap = new Map<number, { requiredLevel: number; currentLevel: number }>();
+    const queue: number[] = [];
     for (const v of res.violations ?? []) {
       if (v.rule.type === 'skill') {
         const prev = missingMap.get(v.rule.type_id);
@@ -598,28 +612,50 @@ export class FittingService {
             requiredLevel: v.rule.required,
             currentLevel: v.rule.level
           });
+          queue.push(v.rule.type_id);
         }
       }
     }
+
+    const expandedVisited = new Set<number>();
+    while (queue.length > 0) {
+      const sid = queue.shift()!;
+      if (expandedVisited.has(sid)) continue;
+      expandedVisited.add(sid);
+      for (const req of prereqMap.get(sid) ?? []) {
+        const currentLevel = skillMap[req.skillId] ?? 0;
+        if (currentLevel < req.requiredLevel) {
+          const prev = missingMap.get(req.skillId);
+          if (!prev || req.requiredLevel > prev.requiredLevel) {
+            missingMap.set(req.skillId, {
+              requiredLevel: req.requiredLevel,
+              currentLevel
+            });
+          }
+          queue.push(req.skillId);
+        }
+      }
+    }
+
     const missingIds = Array.from(missingMap.keys());
-    const skillNameMap = new Map<number, string>();
-    if (missingIds.length > 0) {
-      const ph = missingIds.map(() => '?').join(',');
+    const unresolvedIds = missingIds.filter((id) => !skillNameMap.has(id));
+    if (unresolvedIds.length > 0) {
+      const ph = unresolvedIds.map(() => '?').join(',');
       for (const row of this.db.all<{ type_id: number; type_name: string }>(
         `SELECT type_id, type_name FROM sde_inv_types WHERE type_id IN (${ph})`,
-        missingIds
+        unresolvedIds
       )) {
         skillNameMap.set(row.type_id, row.type_name);
       }
     }
-    const missingSkills = missingIds
-      .map((id) => ({
-        skillId: id,
-        skillName: skillNameMap.get(id) ?? `Skill #${id}`,
-        requiredLevel: missingMap.get(id)!.requiredLevel,
-        currentLevel: missingMap.get(id)!.currentLevel
-      }))
-      .sort((a, b) => a.skillName.localeCompare(b.skillName));
+    const rawMissing = missingIds.map((id) => ({
+      skillId: id,
+      skillName: skillNameMap.get(id) ?? `Skill #${id}`,
+      requiredLevel: missingMap.get(id)!.requiredLevel,
+      currentLevel: missingMap.get(id)!.currentLevel,
+      prerequisites: prereqMap.get(id) ?? []
+    }));
+    const missingSkills = sortSkillsByDependency(rawMissing, prereqMap);
 
     const mass = val(s, 4, 1_500_000);
     const agility = val(s, 70, 3.0);
@@ -1649,12 +1685,31 @@ export class FittingService {
     });
   }
 
-  listFittings(characterId: number | null): SavedFittingRow[] {
-    const where = characterId !== null ? 'WHERE f.character_id = ? OR f.character_id IS NULL' : '';
+  listFittings(characterId: number | null, scope: FittingScopeFilter = 'all'): SavedFittingRow[] {
+    let where = '';
+    let params: number[] | undefined;
+    if (scope === 'corporation') {
+      where = "WHERE f.scope = 'corporation'";
+    } else if (scope === 'alliance') {
+      where = "WHERE f.scope = 'alliance'";
+    } else if (scope === 'character') {
+      if (characterId !== null) {
+        where = "WHERE f.scope = 'character' AND (f.character_id = ? OR f.character_id IS NULL)";
+        params = [characterId];
+      } else {
+        where = "WHERE f.scope = 'character'";
+      }
+    } else if (characterId !== null) {
+      where = "WHERE f.scope IN ('corporation', 'alliance') OR f.character_id = ? OR f.character_id IS NULL";
+      params = [characterId];
+    }
+
     const rows = this.db.all<{
       id: number;
       character_id: number | null;
       esi_fitting_id: number | null;
+      scope: string | null;
+      owner_label: string | null;
       name: string;
       ship_type_id: number;
       ship_name: string | null;
@@ -1668,13 +1723,15 @@ export class FittingService {
        LEFT JOIN sde_inv_types t ON t.type_id = f.ship_type_id
        ${where}
        ORDER BY f.updated_at DESC`,
-      characterId !== null ? [characterId] : undefined
+      params
     );
 
     return rows.map((r) => ({
       id: r.id,
       characterId: r.character_id,
       esiFittingId: r.esi_fitting_id,
+      scope: (r.scope === 'corporation' || r.scope === 'alliance' ? r.scope : 'character') as FittingScope,
+      ownerLabel: r.owner_label ?? '',
       name: r.name,
       shipTypeId: r.ship_type_id,
       shipName: r.ship_name ?? `Ship #${r.ship_type_id}`,
@@ -1687,18 +1744,25 @@ export class FittingService {
 
   saveFitting(input: {
     characterId: number | null;
+    scope?: FittingScope;
+    ownerLabel?: string;
     name: string;
     shipTypeId: number;
     description?: string;
     eftText: string;
     items: FittingSlotItem[];
   }): SavedFittingRow[] {
+    const scope: FittingScope = input.scope ?? 'character';
+    const ownerLabel = (input.ownerLabel ?? '').trim();
+    const storedCharId = scope === 'character' ? input.characterId : null;
     this.db.run(
       `INSERT INTO character_fittings (
-         character_id, name, ship_type_id, description, eft_text, items_json, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         character_id, scope, owner_label, name, ship_type_id, description, eft_text, items_json, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        input.characterId,
+        storedCharId,
+        scope,
+        ownerLabel,
         input.name,
         input.shipTypeId,
         input.description ?? '',
@@ -1707,7 +1771,216 @@ export class FittingService {
         Date.now()
       ]
     );
-    return this.listFittings(input.characterId);
+    return this.listFittings(input.characterId, 'all');
+  }
+
+  deleteFitting(id: number, characterId: number | null, scope: FittingScopeFilter = 'all'): SavedFittingRow[] {
+    this.db.run('DELETE FROM character_fittings WHERE id = ?', [id]);
+    return this.listFittings(characterId, scope);
+  }
+
+  resolveImplants(typeIds: number[]): FittingImplantInfoDto[] {
+    return this.resolveImplantList(typeIds);
+  }
+
+  private resolveImplantList(implantIds: number[]): FittingImplantInfoDto[] {
+    const CORE_ATTR_NAMES: Record<number, string> = {
+      175: 'Charisma',
+      176: 'Intelligence',
+      177: 'Memory',
+      178: 'Perception',
+      179: 'Willpower'
+    };
+    const SKIP_ATTRS = new Set<number>([
+      331, 182, 183, 184, 277, 278, 279, 422, 633, 1285, 1289, 1290, 1367, 1547, 1549, 1692, 1768
+    ]);
+    const humanizeName = (raw: string): string =>
+      raw
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replace(/_/g, ' ')
+        .replace(/^./, (ch) => ch.toUpperCase());
+
+    const out = implantIds.map((typeId) => {
+      const typeRow = this.db.get<{ type_name: string; description: string | null }>(
+        'SELECT type_name, description FROM sde_inv_types WHERE type_id = ?',
+        [typeId]
+      );
+      const attrs = this.db.all<{
+        attribute_id: number;
+        value: number;
+        attribute_name: string | null;
+        display_name: string | null;
+        unit_id: number | null;
+      }>(
+        `SELECT a.attribute_id, a.value, d.attribute_name, d.display_name, d.unit_id
+         FROM sde_type_dogma_attributes a
+         LEFT JOIN sde_dogma_attributes d ON d.attribute_id = a.attribute_id
+         WHERE a.type_id = ?`,
+        [typeId]
+      );
+
+      let slot: number | null = null;
+      const effects: string[] = [];
+      for (const a of attrs) {
+        if (a.attribute_id === 331) {
+          slot = Math.round(a.value);
+          continue;
+        }
+        if (SKIP_ATTRS.has(a.attribute_id) || !Number.isFinite(a.value) || a.value === 0) {
+          continue;
+        }
+        if (CORE_ATTR_NAMES[a.attribute_id]) {
+          const val = Number(a.value.toFixed(2));
+          effects.push(`${val > 0 ? '+' : ''}${val} ${CORE_ATTR_NAMES[a.attribute_id]}`);
+          continue;
+        }
+        const label = a.display_name?.trim() || (a.attribute_name ? humanizeName(a.attribute_name) : '');
+        if (!label) continue;
+        if (a.unit_id === 105 || a.unit_id === 121 || a.unit_id === 124 || a.unit_id === 127) {
+          const val = Number(a.value.toFixed(2));
+          effects.push(`${val > 0 ? '+' : ''}${val}% ${label}`);
+        } else if (a.unit_id === 108 || a.unit_id === 109) {
+          const pct = Number(((a.value - 1) * 100).toFixed(2));
+          if (pct !== 0) {
+            effects.push(`${pct > 0 ? '+' : ''}${pct}% ${label}`);
+          }
+        } else if (a.unit_id === 104) {
+          effects.push(`${Number(a.value.toFixed(2))}x ${label}`);
+        } else if (a.unit_id === 101) {
+          const val = Number(a.value.toFixed(2));
+          effects.push(`${val > 0 ? '+' : ''}${val} ms ${label}`);
+        } else {
+          const val = Number(a.value.toFixed(2));
+          effects.push(`${val > 0 ? '+' : ''}${val} ${label}`);
+        }
+      }
+
+      const cleanDescription = (typeRow?.description ?? '')
+        .replace(/<br\s*\/?>/gi, ' ')
+        .replace(/<[^>]+>/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 240);
+
+      return {
+        typeId,
+        name: typeRow?.type_name ?? `Implant #${typeId}`,
+        slot,
+        effects,
+        description: cleanDescription || undefined
+      };
+    });
+    out.sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99));
+    return out;
+  }
+
+  private resolveCloneLocationName(locationId: number): string | undefined {
+    const station = this.db.get<{ station_name: string }>(
+      'SELECT station_name FROM sde_sta_stations WHERE station_id = ?',
+      [locationId]
+    );
+    if (station?.station_name) return station.station_name;
+    const cached = this.db.get<{ name: string }>(
+      'SELECT name FROM location_names_cache WHERE location_id = ?',
+      [locationId]
+    );
+    return cached?.name;
+  }
+
+  async getPilotClones(characterId: number, forceRefresh = false): Promise<PilotClonesForFittingDto> {
+    let row = this.db.get<{
+      home_location_id: number | null;
+      last_clone_jump_date: number | null;
+      active_implants_json: string;
+      jump_clones_json: string;
+      updated_at: number;
+    }>('SELECT * FROM character_clones WHERE character_id = ?', [characterId]);
+
+    const stale = !row || Date.now() - row.updated_at > 10 * 60_000;
+    if (forceRefresh || stale) {
+      const [implantsRes, clonesRes] = await Promise.all([
+        this.esiClient
+          .request<number[]>(`/characters/${characterId}/implants/`, { characterId })
+          .catch(() => null),
+        this.esiClient
+          .request<{
+            home_location?: { location_id: number };
+            last_clone_jump_date?: string;
+            jump_clones?: Array<{
+              jump_clone_id: number;
+              location_id: number;
+              name?: string;
+              implants: number[];
+            }>;
+          }>(`/characters/${characterId}/clones/`, { characterId })
+          .catch(() => null)
+      ]);
+
+      const activeImplantsJson = Array.isArray(implantsRes)
+        ? JSON.stringify(implantsRes)
+        : row?.active_implants_json ?? '[]';
+      const jumpClonesJson = clonesRes
+        ? JSON.stringify(clonesRes.jump_clones ?? [])
+        : row?.jump_clones_json ?? '[]';
+      const homeLocationId = clonesRes?.home_location?.location_id ?? row?.home_location_id ?? null;
+      const lastJumpDate = clonesRes?.last_clone_jump_date
+        ? Date.parse(clonesRes.last_clone_jump_date)
+        : row?.last_clone_jump_date ?? null;
+      const updatedAt = Date.now();
+
+      if (Array.isArray(implantsRes) || clonesRes) {
+        this.db.run(
+          `INSERT INTO character_clones (
+             character_id, home_location_id, last_clone_jump_date, active_implants_json, jump_clones_json, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(character_id) DO UPDATE SET
+             home_location_id = excluded.home_location_id,
+             last_clone_jump_date = excluded.last_clone_jump_date,
+             active_implants_json = excluded.active_implants_json,
+             jump_clones_json = excluded.jump_clones_json,
+             updated_at = excluded.updated_at`,
+          [characterId, homeLocationId, lastJumpDate, activeImplantsJson, jumpClonesJson, updatedAt]
+        );
+        row = {
+          home_location_id: homeLocationId,
+          last_clone_jump_date: lastJumpDate,
+          active_implants_json: activeImplantsJson,
+          jump_clones_json: jumpClonesJson,
+          updated_at: updatedAt
+        };
+      }
+    }
+
+    let rawActiveIds: number[] = [];
+    let rawJumpClones: Array<{
+      jump_clone_id: number;
+      location_id: number;
+      name?: string;
+      implants: number[];
+    }> = [];
+    try {
+      rawActiveIds = row ? (JSON.parse(row.active_implants_json || '[]') as number[]) : [];
+    } catch {
+      rawActiveIds = [];
+    }
+    try {
+      rawJumpClones = row ? (JSON.parse(row.jump_clones_json || '[]') as typeof rawJumpClones) : [];
+    } catch {
+      rawJumpClones = [];
+    }
+
+    return {
+      characterId,
+      activeImplants: this.resolveImplantList(rawActiveIds),
+      jumpClones: rawJumpClones.map((jc) => ({
+        jumpCloneId: jc.jump_clone_id,
+        name: jc.name?.trim() || `Clone #${jc.jump_clone_id}`,
+        locationId: jc.location_id,
+        locationName: this.resolveCloneLocationName(jc.location_id),
+        implants: this.resolveImplantList(jc.implants ?? [])
+      })),
+      updatedAt: row?.updated_at ?? null
+    };
   }
 
   async syncFromEsi(characterId: number): Promise<SavedFittingRow[]> {

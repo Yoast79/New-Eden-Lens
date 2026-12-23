@@ -12,6 +12,8 @@ import {
 import {
   Activity,
   Building2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Coins,
   Cpu,
@@ -27,12 +29,13 @@ import {
   X
 } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
-import type { CorpAllianceDetailDto, PilotAnalyticsDto } from '@shared/types/modules-data';
+import type { CorpAllianceDetailDto, ImplantDetailDto, PilotAnalyticsDto } from '@shared/types/modules-data';
 import { AllPilotsOverviewTab } from './AllPilotsOverviewTab';
 import { EveIcon } from '@/core/components/EveIcon';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import { SafeResponsiveContainer } from '@/core/components/SafeResponsiveContainer';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatIsk } from '@/core/utils/format';
@@ -56,9 +59,7 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
   const { settings } = useTheme();
 
   const [activeTab, setActiveTab] = useState<CharInfoTab>('character');
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(
-    activeCharacterId ?? characters[0]?.characterId ?? null
-  );
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   const [corpScope, setCorpScope] = useState<'active' | 'all'>('active');
 
   const [data, setData] = useState<PilotAnalyticsDto | null>(null);
@@ -72,6 +73,20 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
 
   const [selectedMetric, setSelectedMetric] = useState<MetricSpec | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>('30d');
+  const [expandedCloneIds, setExpandedCloneIds] = useState<Set<number>>(() => new Set());
+
+  useEffect(() => {
+    setExpandedCloneIds(new Set());
+  }, [selectedCharId]);
+
+  const toggleCloneExpanded = (jumpCloneId: number) => {
+    setExpandedCloneIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(jumpCloneId)) next.delete(jumpCloneId);
+      else next.add(jumpCloneId);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (activeCharacterId && !selectedCharId) {
@@ -716,15 +731,91 @@ export function PilotAnalyticsModule({ activeCharacterId }: ModuleProps) {
                   <div className="mb-1 text-[11px] font-semibold uppercase text-eve-muted">
                     Jump Clones ({data?.clones.jumpClones.length ?? 0})
                   </div>
-                  <div className="max-h-28 space-y-1 overflow-y-auto text-xs">
-                    {(data?.clones.jumpClones ?? []).map((jc) => (
-                      <div key={jc.jumpCloneId} className="flex items-center justify-between gap-2 text-eve-text">
-                        <span className="truncate">{jc.name}</span>
-                        <span className="num-mono shrink-0 text-eve-muted">
-                          {(jc as { locationName?: string }).locationName ?? `Loc ${jc.locationId}`} ({jc.implants.length} imp)
-                        </span>
-                      </div>
-                    ))}
+                  <div className="max-h-64 space-y-1 overflow-y-auto text-xs">
+                    {(data?.clones.jumpClones ?? []).length === 0 ? (
+                      <div className="text-eve-muted">No jump clones found.</div>
+                    ) : (
+                      (data?.clones.jumpClones ?? []).map((jc) => {
+                        const isExpanded = expandedCloneIds.has(jc.jumpCloneId);
+                        const resolvedImplants: ImplantDetailDto[] =
+                          jc.implantDetails ??
+                          jc.implants.map((typeId) => ({
+                            typeId,
+                            name: `Implant #${typeId}`,
+                            slot: null,
+                            bonuses: {
+                              charisma: 0,
+                              intelligence: 0,
+                              memory: 0,
+                              perception: 0,
+                              willpower: 0
+                            }
+                          }));
+                        return (
+                          <div key={jc.jumpCloneId} className="border border-eve-border/70 bg-eve-bg/40">
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              onClick={() => toggleCloneExpanded(jc.jumpCloneId)}
+                              className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-eve-text hover:bg-eve-elevated/60"
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                {isExpanded ? (
+                                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-eve-accent" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-eve-muted" />
+                                )}
+                                <span className="truncate font-medium">
+                                  {jc.name || `Clone #${jc.jumpCloneId}`}
+                                </span>
+                              </span>
+                              <span className="num-mono shrink-0 text-eve-muted">
+                                {jc.locationName ?? `Loc ${jc.locationId}`} ({jc.implants.length} imp)
+                              </span>
+                            </button>
+                            {isExpanded && (
+                              <div className="space-y-1 border-t border-eve-border/60 bg-eve-panel/50 px-3 py-2">
+                                {resolvedImplants.length === 0 ? (
+                                  <div className="text-[11px] text-eve-muted">
+                                    No implants installed in this clone.
+                                  </div>
+                                ) : (
+                                  resolvedImplants.map((imp, idx) => {
+                                    const bonusParts: string[] = [];
+                                    if (imp.bonuses.charisma) bonusParts.push(`+${imp.bonuses.charisma} CHA`);
+                                    if (imp.bonuses.intelligence) bonusParts.push(`+${imp.bonuses.intelligence} INT`);
+                                    if (imp.bonuses.memory) bonusParts.push(`+${imp.bonuses.memory} MEM`);
+                                    if (imp.bonuses.perception) bonusParts.push(`+${imp.bonuses.perception} PER`);
+                                    if (imp.bonuses.willpower) bonusParts.push(`+${imp.bonuses.willpower} WIL`);
+                                    return (
+                                      <div
+                                        key={`${jc.jumpCloneId}-${imp.typeId}-${idx}`}
+                                        className="flex items-center justify-between gap-2 text-[11px]"
+                                      >
+                                        <span className="flex min-w-0 items-center gap-1.5 text-eve-text">
+                                          <Cpu className="h-3 w-3 shrink-0 text-eve-accent" />
+                                          {imp.slot !== null && (
+                                            <span className="num-mono shrink-0 border border-eve-border bg-eve-bg px-1 py-0.5 text-[10px] text-eve-muted">
+                                              S{imp.slot}
+                                            </span>
+                                          )}
+                                          <span className="truncate">{imp.name}</span>
+                                        </span>
+                                        {bonusParts.length > 0 && (
+                                          <span className="num-mono shrink-0 text-[10px] text-eve-accent">
+                                            {bonusParts.join(', ')}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               </div>

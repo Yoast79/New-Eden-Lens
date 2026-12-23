@@ -8,6 +8,7 @@ import { PilotSelector } from '@/core/components/PilotSelector';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { formatIsk } from '@/core/utils/format';
 
 const LP_FACTIONS: Array<{ faction: string; corps: Array<{ id: number; name: string }> }> = [
@@ -182,7 +183,7 @@ function LpItemSearchInput({
 
 export function LpConversionModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && (activeCharacterId !== null || characters.length > 0)) {
       setSelectedCharId(activeCharacterId ?? characters[0]?.characterId ?? null);
@@ -650,6 +651,9 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
           ))}
         </select>
 
+        <span className="num-mono text-[11px] text-eve-muted">
+          {rows.length.toLocaleString()} offers
+        </span>
         <div className="flex items-center divide-x divide-eve-border border border-eve-border overflow-hidden">
           <button
             type="button"
@@ -671,14 +675,18 @@ export function LpConversionModule({ activeCharacterId }: ModuleProps) {
           </button>
         </div>
 
-        <input
-          type="number"
-          value={minIskPerLp}
-          onChange={(e) => setMinIskPerLp(e.target.value)}
-          placeholder="Min ISK/LP"
-          className="w-24 border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
-          title="Minimum ISK per LP"
-        />
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-eve-muted">
+          <span className="whitespace-nowrap">Min ISK/LP</span>
+          <input
+            type="number"
+            value={minIskPerLp}
+            onChange={(e) => setMinIskPerLp(e.target.value)}
+            placeholder="0"
+            aria-label="Minimum ISK per LP"
+            className="w-24 border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text placeholder:text-eve-muted outline-none focus:border-eve-accent"
+            title="Minimum ISK per LP"
+          />
+        </label>
 
         <LpItemSearchInput
           onSelectItem={(item) => void selectSearchedItem(item)}

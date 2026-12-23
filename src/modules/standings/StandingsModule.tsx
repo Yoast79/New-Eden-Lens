@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import npcHierarchy from './npc_hierarchy.json';
 import {
+  Bookmark,
   Building2,
   Globe,
+  Landmark,
   Pencil,
   Plus,
   RefreshCw,
@@ -20,6 +22,8 @@ import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { EveIcon } from '@/core/components/EveIcon';
 import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
+import { sortCharactersByName, useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { ModalShell } from '@/core/components/ModalShell';
 
 type ScopeTab = 'character' | 'corporation' | 'alliance' | 'npc' | 'manual';
@@ -142,6 +146,8 @@ interface NpcMetaCache {
   names: Record<string, string>;
   corpFaction: Record<string, number>;
   agentCorp: Record<string, number>;
+  failedCorpIds?: number[];
+  failedAgentIds?: number[];
 }
 
 function inferFactionIdFromCorpName(name: string): number | undefined {
@@ -193,13 +199,15 @@ function loadNpcMetaCache(): NpcMetaCache {
       return {
         names: parsed.names ?? {},
         corpFaction: parsed.corpFaction ?? {},
-        agentCorp: parsed.agentCorp ?? {}
+        agentCorp: parsed.agentCorp ?? {},
+        failedCorpIds: parsed.failedCorpIds ?? [],
+        failedAgentIds: parsed.failedAgentIds ?? []
       };
     }
   } catch {
     // ignore
   }
-  return { names: {}, corpFaction: {}, agentCorp: {} };
+  return { names: {}, corpFaction: {}, agentCorp: {}, failedCorpIds: [], failedAgentIds: [] };
 }
 
 function saveNpcMetaCache(cache: NpcMetaCache) {
@@ -228,8 +236,21 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
     }
     return 'character';
   });
-  const [selectedOwnerId, setSelectedOwnerId] = useState<number | 'all'>('all');
+  const [syncedOwnerId, setSyncedOwnerId] = useSyncedPilot({ defaultToAll: true });
+  const selectedOwnerId: number | 'all' = syncedOwnerId === null ? 'all' : syncedOwnerId;
+  const setSelectedOwnerId = (next: number | 'all') => {
+    setSyncedOwnerId(next === 'all' ? null : next);
+  };
   const [tierFilter, setTierFilter] = useState<StandingTier>('all');
+  const [sortBy, setSortBy] = useState<'targetName' | 'standing' | 'ownerName' | 'source'>('standing');
+  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const handleSort = (field: 'targetName' | 'standing' | 'ownerName' | 'source') => {
+    if (sortBy === field) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortBy(field);
+      setSortDir(field === 'standing' ? 'desc' : 'asc');
+    }
+  };
   const [npcTypeFilter, setNpcTypeFilter] = useState<'all' | 'faction' | 'npc_corp' | 'agent'>(() => {
     try {
       const saved = localStorage.getItem('eveLens:standingsNpcType');
@@ -262,14 +283,16 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
   // Add / Write Standing modal
   const [addOpen, setAddOpen] = useState(false);
   const [targetName, setTargetName] = useState('');
+  const [selectedTargetId, setSelectedTargetId] = useState<number | null>(null);
   const [standingVal, setStandingVal] = useState('-10');
   const [writeToGame, setWriteToGame] = useState(false);
   const [writeCharId, setWriteCharId] = useState<number>(
-    activeCharacterId ?? characters[0]?.characterId ?? 0
+    activeCharacterId ?? sortCharactersByName(characters)[0]?.characterId ?? 0
   );
   const [sourceLabel, setSourceLabel] = useState('Personal');
   const [notesInput, setNotesInput] = useState('');
   const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   // Edit Note / Standing modal
   const [editingEntry, setEditingEntry] = useState<StandingEntryDto | null>(null);
@@ -310,12 +333,14 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
   // NPC standings state
   const [npcEntries, setNpcEntries] = useState<StandingEntryDto[]>([]);
   const [npcLoading, setNpcLoading] = useState(false);
+  const npcCacheRef = useRef<Map<string, StandingEntryDto[]>>(new Map());
 
   useEffect(() => {
-    if (activeCharacterId && !writeCharId) {
-      setWriteCharId(activeCharacterId);
+    if (!writeCharId || !characters.some((c) => c.characterId === writeCharId)) {
+      const fallback = activeCharacterId ?? sortCharactersByName(characters)[0]?.characterId ?? 0;
+      if (fallback) setWriteCharId(fallback);
     }
-  }, [activeCharacterId, writeCharId]);
+  }, [activeCharacterId, characters, writeCharId]);
 
   const loadStandings = useCallback(async (forceRefresh = false) => {
     setLoading(true);
@@ -334,14 +359,23 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
     void loadStandings(false);
   }, [loadStandings]);
 
-  const loadNpcStandings = useCallback(async () => {
-    const targets =
+  const loadNpcStandings = useCallback(async (forceRefresh = false) => {
+    const scopeTargets =
       selectedOwnerId === 'all'
         ? characters
         : characters.filter((c) => c.characterId === selectedOwnerId);
+    const targets = scopeTargets.filter((c) => c.scopes.includes('esi-characters.read_standings.v1'));
     if (targets.length === 0) {
       setNpcEntries([]);
       return;
+    }
+    const cacheKey = String(selectedOwnerId);
+    if (!forceRefresh) {
+      const cachedEntries = npcCacheRef.current.get(cacheKey);
+      if (cachedEntries) {
+        setNpcEntries(cachedEntries);
+        return;
+      }
     }
     setNpcLoading(true);
     try {
@@ -358,29 +392,31 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
       }> = [];
       const unresolvedIds = new Set<number>();
 
-      await Promise.all(
-        targets.map(async (c) => {
-          try {
-            const rows = await window.eveLens.esi.request<
-              Array<{ from_id: number; from_type: 'agent' | 'npc_corp' | 'faction'; standing: number }>
-            >(`/characters/${c.characterId}/standings/`, { characterId: c.characterId });
-            if (Array.isArray(rows)) {
-              for (const r of rows) {
-                rawRows.push({
-                  charId: c.characterId,
-                  charName: c.characterName,
-                  fromId: r.from_id,
-                  fromType: r.from_type,
-                  standing: r.standing
-                });
-                if (!corpMap.has(r.from_id)) unresolvedIds.add(r.from_id);
+      for (let i = 0; i < targets.length; i += 2) {
+        await Promise.all(
+          targets.slice(i, i + 2).map(async (c) => {
+            try {
+              const rows = await window.eveLens.esi.request<
+                Array<{ from_id: number; from_type: 'agent' | 'npc_corp' | 'faction'; standing: number }>
+              >(`/characters/${c.characterId}/standings/`, { characterId: c.characterId });
+              if (Array.isArray(rows)) {
+                for (const r of rows) {
+                  rawRows.push({
+                    charId: c.characterId,
+                    charName: c.characterName,
+                    fromId: r.from_id,
+                    fromType: r.from_type,
+                    standing: r.standing
+                  });
+                  if (!corpMap.has(r.from_id)) unresolvedIds.add(r.from_id);
+                }
               }
+            } catch {
+              // ignore missing scope or transient error
             }
-          } catch {
-            // ignore missing scope or transient error
-          }
-        })
-      );
+          })
+        );
+      }
 
       const cache = loadNpcMetaCache();
       for (const [k, v] of Object.entries(EVE_FACTION_NAMES)) corpMap.set(Number(k), v);
@@ -397,19 +433,35 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
       const agentCorpMap = new Map<number, number>(
         Object.entries(cache.agentCorp).map(([k, v]) => [Number(k), v])
       );
+      const failedCorpIds = new Set<number>(cache.failedCorpIds ?? []);
+      const failedAgentIds = new Set<number>(cache.failedAgentIds ?? []);
 
-      const corpIds = Array.from(new Set(rawRows.filter((r) => r.fromType === 'npc_corp' && !corpFactionMap.has(r.fromId)).map((r) => r.fromId)));
-      const agentIds = Array.from(new Set(rawRows.filter((r) => r.fromType === 'agent' && !agentCorpMap.has(r.fromId)).map((r) => r.fromId)));
-      // Also resolve faction for any cached agent corp that doesn't have its faction cached yet
+      const corpIds = Array.from(
+        new Set(
+          rawRows
+            .filter((r) => r.fromType === 'npc_corp' && !corpFactionMap.has(r.fromId) && !failedCorpIds.has(r.fromId))
+            .map((r) => r.fromId)
+        )
+      );
+      const agentIds = Array.from(
+        new Set(
+          rawRows
+            .filter((r) => r.fromType === 'agent' && !agentCorpMap.has(r.fromId) && !failedAgentIds.has(r.fromId))
+            .map((r) => r.fromId)
+        )
+      );
       for (const cid of agentCorpMap.values()) {
-        if (!corpFactionMap.has(cid) && !corpIds.includes(cid)) {
+        if (!corpFactionMap.has(cid) && !failedCorpIds.has(cid) && !corpIds.includes(cid)) {
           corpIds.push(cid);
         }
       }
 
-      for (let i = 0; i < corpIds.length; i += 10) {
+      const seenCorpFetches = new Set<number>();
+      for (let i = 0; i < corpIds.length; i += 3) {
         await Promise.all(
-          corpIds.slice(i, i + 10).map(async (cid) => {
+          corpIds.slice(i, i + 3).map(async (cid) => {
+            if (seenCorpFetches.has(cid)) return;
+            seenCorpFetches.add(cid);
             try {
               const info = await window.eveLens.esi.request<{ faction_id?: number }>(`/corporations/${cid}/`);
               if (info?.faction_id) {
@@ -418,85 +470,102 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                 if (!corpMap.has(info.faction_id)) unresolvedIds.add(info.faction_id);
               }
             } catch {
-              // ignore
+              failedCorpIds.add(cid);
             }
           })
         );
       }
 
-      for (let i = 0; i < agentIds.length; i += 10) {
+      for (let i = 0; i < agentIds.length; i += 3) {
         await Promise.all(
-          agentIds.slice(i, i + 10).map(async (aid) => {
+          agentIds.slice(i, i + 3).map(async (aid) => {
             try {
               const info = await window.eveLens.esi.request<{ corporation_id?: number }>(`/characters/${aid}/`);
               if (info?.corporation_id) {
                 agentCorpMap.set(aid, info.corporation_id);
                 cache.agentCorp[String(aid)] = info.corporation_id;
                 if (!corpMap.has(info.corporation_id)) unresolvedIds.add(info.corporation_id);
-                if (!corpFactionMap.has(info.corporation_id)) {
-                  const corpInfo = await window.eveLens.esi.request<{ faction_id?: number }>(`/corporations/${info.corporation_id}/`);
-                  if (corpInfo?.faction_id) {
-                    corpFactionMap.set(info.corporation_id, corpInfo.faction_id);
-                    cache.corpFaction[String(info.corporation_id)] = corpInfo.faction_id;
-                    if (!corpMap.has(corpInfo.faction_id)) unresolvedIds.add(corpInfo.faction_id);
+                if (
+                  !corpFactionMap.has(info.corporation_id) &&
+                  !failedCorpIds.has(info.corporation_id) &&
+                  !seenCorpFetches.has(info.corporation_id)
+                ) {
+                  seenCorpFetches.add(info.corporation_id);
+                  try {
+                    const corpInfo = await window.eveLens.esi.request<{ faction_id?: number }>(
+                      `/corporations/${info.corporation_id}/`
+                    );
+                    if (corpInfo?.faction_id) {
+                      corpFactionMap.set(info.corporation_id, corpInfo.faction_id);
+                      cache.corpFaction[String(info.corporation_id)] = corpInfo.faction_id;
+                      if (!corpMap.has(corpInfo.faction_id)) unresolvedIds.add(corpInfo.faction_id);
+                    }
+                  } catch {
+                    failedCorpIds.add(info.corporation_id);
                   }
                 }
               }
             } catch {
-              // ignore
+              failedAgentIds.add(aid);
             }
           })
         );
       }
 
-      saveNpcMetaCache(cache);
-
-      if (unresolvedIds.size > 0) {
-        const idsArr = Array.from(unresolvedIds).slice(0, 500);
+      const toResolve = Array.from(unresolvedIds).filter((id) => id > 0 && !corpMap.has(id));
+      for (let i = 0; i < toResolve.length; i += 250) {
+        const chunk = toResolve.slice(i, i + 250);
         try {
           const resolved = await window.eveLens.esi.request<Array<{ id: number; name: string }>>(
             '/universe/names/',
-            { method: 'POST', body: idsArr }
+            { method: 'POST', body: chunk }
           );
           if (Array.isArray(resolved)) {
-            for (const item of resolved) corpMap.set(item.id, item.name);
+            for (const item of resolved) {
+              corpMap.set(item.id, item.name);
+              cache.names[String(item.id)] = item.name;
+            }
           }
         } catch {
           // ignore
         }
       }
 
-      setNpcEntries(
-        rawRows.map((r) => {
-          const agentCorpId = r.fromType === 'agent' ? agentCorpMap.get(r.fromId) : undefined;
-          const agentCorpName = agentCorpId ? corpMap.get(agentCorpId) : undefined;
-          const targetCorpName = r.fromType === 'npc_corp' ? corpMap.get(r.fromId) : agentCorpName;
-          const factionId =
-            (r.fromType === 'npc_corp'
-              ? corpFactionMap.get(r.fromId)
-              : agentCorpId
-                ? corpFactionMap.get(agentCorpId)
-                : undefined) ?? (targetCorpName ? inferFactionIdFromCorpName(targetCorpName) : undefined);
-          const factionName = factionId ? (EVE_FACTION_NAMES[factionId] ?? corpMap.get(factionId)) : undefined;
-          const labels = [r.fromType === 'npc_corp' ? 'NPC Corp' : r.fromType === 'faction' ? 'Faction' : 'Agent'];
-          if (agentCorpName) labels.push(agentCorpName);
-          if (factionName) labels.push(factionName);
-          return {
-            id: `npc-${r.charId}-${r.fromId}`,
-            source: 'esi',
-            ownerKind: 'character',
-            ownerId: r.charId,
-            ownerName: r.charName,
-            targetId: r.fromId,
-            targetName: corpMap.get(r.fromId) ?? `${r.fromType} #${r.fromId}`,
-            targetType: r.fromType === 'npc_corp' ? 'corporation' : r.fromType === 'faction' ? 'faction' : 'character',
-            standing: r.standing,
-            labels,
-            notes: '',
-            updatedAt: Date.now()
-          };
-        })
-      );
+      cache.failedCorpIds = Array.from(failedCorpIds);
+      cache.failedAgentIds = Array.from(failedAgentIds);
+      saveNpcMetaCache(cache);
+
+      const entries: StandingEntryDto[] = rawRows.map((r) => {
+        const agentCorpId = r.fromType === 'agent' ? agentCorpMap.get(r.fromId) : undefined;
+        const agentCorpName = agentCorpId ? corpMap.get(agentCorpId) : undefined;
+        const targetCorpName = r.fromType === 'npc_corp' ? corpMap.get(r.fromId) : agentCorpName;
+        const factionId =
+          (r.fromType === 'npc_corp'
+            ? corpFactionMap.get(r.fromId)
+            : agentCorpId
+              ? corpFactionMap.get(agentCorpId)
+              : undefined) ?? (targetCorpName ? inferFactionIdFromCorpName(targetCorpName) : undefined);
+        const factionName = factionId ? (EVE_FACTION_NAMES[factionId] ?? corpMap.get(factionId)) : undefined;
+        const labels = [r.fromType === 'npc_corp' ? 'NPC Corp' : r.fromType === 'faction' ? 'Faction' : 'Agent'];
+        if (agentCorpName) labels.push(agentCorpName);
+        if (factionName) labels.push(factionName);
+        return {
+          id: `npc-${r.charId}-${r.fromId}`,
+          source: 'esi',
+          ownerKind: 'character',
+          ownerId: r.charId,
+          ownerName: r.charName,
+          targetId: r.fromId,
+          targetName: corpMap.get(r.fromId) ?? `${r.fromType} #${r.fromId}`,
+          targetType: r.fromType === 'npc_corp' ? 'corporation' : r.fromType === 'faction' ? 'faction' : 'character',
+          standing: r.standing,
+          labels,
+          notes: '',
+          updatedAt: Date.now()
+        };
+      });
+      npcCacheRef.current.set(cacheKey, entries);
+      setNpcEntries(entries);
     } finally {
       setNpcLoading(false);
     }
@@ -508,8 +577,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
     }
   }, [scopeTab, loadNpcStandings]);
 
-  const filteredEntries = useMemo(() => {
-    const q = search.trim().toLowerCase();
+  const scopeBaseEntries = useMemo(() => {
     const baseList = scopeTab === 'npc' ? npcEntries : (overview?.entries ?? []);
     return baseList.filter((e) => {
       if (scopeTab !== 'npc' && e.ownerKind !== scopeTab) return false;
@@ -522,7 +590,13 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
         }
       }
       if (selectedOwnerId !== 'all' && e.ownerId !== selectedOwnerId) return false;
+      return true;
+    });
+  }, [overview, npcEntries, scopeTab, selectedOwnerId, npcTypeFilter]);
 
+  const filteredEntries = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = scopeBaseEntries.filter((e) => {
       if (tierFilter === 'excellent' && e.standing < 5) return false;
       if (tierFilter === 'good' && (e.standing <= 0 || e.standing >= 5)) return false;
       if (tierFilter === 'neutral' && e.standing !== 0) return false;
@@ -539,26 +613,39 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
       }
       return true;
     });
-  }, [overview, npcEntries, scopeTab, selectedOwnerId, tierFilter, npcTypeFilter, search]);
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sortBy === 'targetName') return a.targetName.localeCompare(b.targetName) * dir;
+      if (sortBy === 'ownerName') return a.ownerName.localeCompare(b.ownerName) * dir;
+      if (sortBy === 'source') return a.source.localeCompare(b.source) * dir;
+      return (a.standing - b.standing) * dir;
+    });
+  }, [scopeBaseEntries, tierFilter, search, sortBy, sortDir]);
 
   const handleSaveStanding = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetName.trim()) return;
     setSaving(true);
     setError(null);
+    const effectiveWriteCharId = writeCharId || sortCharactersByName(characters)[0]?.characterId || null;
     try {
       const res = await window.eveLens.standings.writeStanding({
         writeToGame,
-        characterId: writeToGame ? writeCharId : null,
+        characterId: writeToGame ? effectiveWriteCharId : null,
         targetName: targetName.trim(),
+        targetId: writeToGame ? selectedTargetId : null,
         standing: Number(standingVal),
         sourceLabel: sourceLabel.trim() || 'In-App',
         notes: notesInput.trim()
       });
       setOverview(res);
+      setScopeTab(writeToGame ? 'character' : 'manual');
       setAddOpen(false);
       setTargetName('');
+      setSelectedTargetId(null);
       setNotesInput('');
+      setStatusMsg(writeToGame ? 'Standing saved and pushed to EVE Online.' : 'In-App standing saved.');
+      window.setTimeout(() => setStatusMsg(null), 3000);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save standing');
     } finally {
@@ -630,8 +717,8 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                 { id: 'character', label: 'Players', icon: User },
                 { id: 'corporation', label: 'Corporations', icon: Building2 },
                 { id: 'alliance', label: 'Alliances', icon: Globe },
-                { id: 'npc', label: 'NPC', icon: Shield },
-                { id: 'manual', label: 'In-App', icon: Shield }
+                { id: 'npc', label: 'NPC', icon: Landmark },
+                { id: 'manual', label: 'In-App', icon: Bookmark }
               ] as const
             ).map((t) => {
               const Icon = t.icon;
@@ -661,7 +748,8 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
           <button
             type="button"
             onClick={() => {
-              setWriteCharId(activeCharacterId ?? characters[0]?.characterId ?? 0);
+              setWriteCharId(activeCharacterId ?? sortCharactersByName(characters)[0]?.characterId ?? 0);
+              setSelectedTargetId(null);
               setAddOpen(true);
             }}
             className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2.5 py-1 text-xs font-medium text-eve-text hover:border-eve-accent hover:text-eve-accent"
@@ -683,7 +771,8 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
             disabled={loading || npcLoading}
             onClick={() => {
               if (scopeTab === 'npc') {
-                void loadNpcStandings();
+                npcCacheRef.current.clear();
+                void loadNpcStandings(true);
               } else {
                 void loadStandings(true);
               }
@@ -699,6 +788,11 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
       {error && (
         <div className="border border-eve-danger/60 bg-eve-danger/10 px-3 py-2 text-xs text-eve-danger">
           {error}
+        </div>
+      )}
+      {statusMsg && (
+        <div className="border border-eve-accent/60 bg-eve-accent-muted px-3 py-2 text-xs text-eve-accent">
+          {statusMsg}
         </div>
       )}
 
@@ -764,7 +858,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                 : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
             }`}
           >
-            All ({scopeTab === 'npc' ? npcEntries.length : (overview?.entries.length ?? 0)})
+            All ({scopeBaseEntries.length})
           </button>
           {EVE_STANDING_BUTTONS.map((b) => (
             <button
@@ -831,10 +925,10 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 bg-eve-panel text-[10px] uppercase text-eve-muted">
               <tr className="border-b border-eve-border">
-                <th className="px-3 py-2">Target</th>
-                <th className="px-3 py-2">Standing</th>
-                <th className="px-3 py-2">Set By</th>
-                <th className="px-3 py-2">Game Labels &amp; Notes</th>
+                <SortableHeader label="Target" field="targetName" activeField={sortBy} direction={sortDir} onSort={handleSort} />
+                <SortableHeader label="Standing" field="standing" activeField={sortBy} direction={sortDir} onSort={handleSort} />
+                <SortableHeader label="Set By" field="ownerName" activeField={sortBy} direction={sortDir} onSort={handleSort} />
+                <SortableHeader label="Game Labels & Notes" field="source" activeField={sortBy} direction={sortDir} onSort={handleSort} />
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
@@ -976,6 +1070,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                   onChange={(e) => {
                     const v = e.target.value;
                     setTargetName(v);
+                    setSelectedTargetId(null);
                     void runEntityFuzzySearch(v, 'add');
                   }}
                   placeholder="Exact character, corporation, or alliance name..."
@@ -989,6 +1084,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                         type="button"
                         onClick={() => {
                           setTargetName(cand.name);
+                          setSelectedTargetId(cand.id);
                           setSearchOpenFor(null);
                         }}
                         className="flex w-full items-center justify-between px-2.5 py-1 text-left text-xs hover:bg-eve-elevated"
@@ -1038,7 +1134,7 @@ export function StandingsModule({ activeCharacterId }: ModuleProps) {
                     onChange={(e) => setWriteCharId(Number(e.target.value))}
                     className="w-full border border-eve-border bg-eve-bg px-2 py-1.5 text-xs text-eve-text"
                   >
-                    {characters.map((c) => (
+                    {sortCharactersByName(characters).map((c) => (
                       <option key={c.characterId} value={c.characterId}>
                         {c.characterName}
                       </option>

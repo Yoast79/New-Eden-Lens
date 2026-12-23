@@ -19,6 +19,8 @@ import {
   type OwnerScopeValue
 } from '@/core/components/OwnerScopeSelector';
 import { usePlayerCorporations } from '@/core/hooks/usePlayerCorporations';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
+import { useSyncedOwnerScope } from '@/core/hooks/useSyncedPilot';
 import { ALERT_SOUND_OPTIONS, playAlertSound } from '@/core/utils/alertSounds';
 import type { AlertSoundId } from '@shared/types/modules-data';
 import type { ModuleProps } from '@shared/types/module';
@@ -318,21 +320,26 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const [copiedMultibuy, setCopiedMultibuy] = useState(false);
 
   // Blueprint Browser state
-  const [bpScope, setBpScope] = useState<OwnerScopeValue>(initialScope);
   const [blueprints, setBlueprints] = useState<OwnedBlueprintDto[]>([]);
   const [bpLoading, setBpLoading] = useState(false);
   const [bpFilterText, setBpFilterText] = useState('');
   const [bpTypeFilter, setBpTypeFilter] = useState<'all' | 'bpo' | 'bpc'>('all');
   const [bpSortBy, setBpSortBy] = useState<'name' | 'me' | 'te' | 'runs'>('name');
-  const [bpSortDir, setBpSortDir] = useState<'asc' | 'desc'>('asc');
-  const [calcScope, setCalcScope] = useState<OwnerScopeValue>(
+  const [bpSortDir, setBpSortDir] = useState<SortDirection>('asc');
+  const handleBpSort = (field: 'name' | 'me' | 'te' | 'runs') => {
+    if (bpSortBy === field) setBpSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setBpSortBy(field);
+      setBpSortDir(field === 'name' ? 'asc' : 'desc');
+    }
+  };
+  const [industryScope, setIndustryScope] = useSyncedOwnerScope(
     () => savedInit.calcScope ?? initialScope()
   );
   const [expandedTreeNodes, setExpandedTreeNodes] = useState<Set<string>>(() => new Set());
   const [completedCraftSteps, setCompletedCraftSteps] = useState<Set<number>>(() => new Set());
 
   // Jobs state
-  const [jobsScope, setJobsScope] = useState<OwnerScopeValue>(initialScope);
   const [jobStatusFilter, setJobStatusFilter] = useState<IndustryJobStatusFilter>('all');
   const [jobReadyAlert, setJobReadyAlert] = useState<boolean>(
     () => localStorage.getItem('eveLens:industryReadyAlert') === 'true'
@@ -374,7 +381,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
           mineOverrides,
           mfgImplantOverride,
           useOwnedMaterials,
-          calcScope,
+          calcScope: industryScope,
           listTab
         };
         window.localStorage.setItem(INDUSTRY_CALC_STORAGE_KEY, JSON.stringify(payload));
@@ -399,7 +406,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     mineOverrides,
     mfgImplantOverride,
     useOwnedMaterials,
-    calcScope,
+    industryScope,
     listTab
   ]);
 
@@ -427,8 +434,8 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   }, [rigPreset]);
 
   const calcQueryParams = useMemo(
-    () => ownerScopeToQueryParams(calcScope, activeCharacterId, characters),
-    [calcScope, activeCharacterId, characters]
+    () => ownerScopeToQueryParams(industryScope, activeCharacterId, characters),
+    [industryScope, activeCharacterId, characters]
   );
 
   const runCalculation = useCallback(
@@ -549,7 +556,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
   const loadBlueprints = useCallback(async () => {
     setBpLoading(true);
     try {
-      const p = ownerScopeToQueryParams(bpScope, activeCharacterId, characters);
+      const p = ownerScopeToQueryParams(industryScope, activeCharacterId, characters);
       const list = await window.eveLens.industry.listOwnedBlueprints(p.characterId, p.includeCorp, {
         corporationId: p.corporationId,
         corpOnly: p.corpOnly
@@ -558,12 +565,12 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     } finally {
       setBpLoading(false);
     }
-  }, [bpScope, activeCharacterId, characters]);
+  }, [industryScope, activeCharacterId, characters]);
 
   const loadJobs = useCallback(async () => {
     setJobsLoading(true);
     try {
-      const p = ownerScopeToQueryParams(jobsScope, activeCharacterId, characters);
+      const p = ownerScopeToQueryParams(industryScope, activeCharacterId, characters);
       const list = await window.eveLens.industry.listCharacterJobs(p.characterId, p.includeCorp, {
         corporationId: p.corporationId,
         corpOnly: p.corpOnly
@@ -572,7 +579,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
     } finally {
       setJobsLoading(false);
     }
-  }, [jobsScope, activeCharacterId, characters]);
+  }, [industryScope, activeCharacterId, characters]);
 
   useEffect(() => {
     if (!jobReadyAlert || jobs.length === 0) return;
@@ -955,8 +962,8 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                 <OwnerScopeSelector
                   characters={characters}
                   corporations={playerCorps}
-                  value={calcScope}
-                  onChange={setCalcScope}
+                  value={industryScope}
+                  onChange={setIndustryScope}
                   label="Assets"
                 />
                 <label
@@ -1418,36 +1425,9 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                   {f === 'all' ? 'All' : f.toUpperCase()}
                 </button>
               ))}
-              <div className="ml-2 flex items-center gap-1">
-                <span className="text-[10px] text-eve-muted">Sort:</span>
-                {(
-                  [
-                    ['name', 'Name'],
-                    ['me', 'ME'],
-                    ['te', 'TE'],
-                    ['runs', 'Runs']
-                  ] as const
-                ).map(([k, label]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => {
-                      if (bpSortBy === k) setBpSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-                      else {
-                        setBpSortBy(k);
-                        setBpSortDir(k === 'name' ? 'asc' : 'desc');
-                      }
-                    }}
-                    className={`border px-1.5 py-0.5 text-[10px] ${
-                      bpSortBy === k
-                        ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
-                        : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
-                    }`}
-                  >
-                    {label} {bpSortBy === k ? (bpSortDir === 'asc' ? '▲' : '▼') : ''}
-                  </button>
-                ))}
-              </div>
+              <span className="num-mono ml-2 text-[11px] text-eve-muted">
+                Showing {filteredBlueprints.length.toLocaleString()} of {blueprints.length.toLocaleString()} blueprints
+              </span>
             </div>
             <div className="flex items-center gap-2">
               {destMsg && (
@@ -1458,8 +1438,8 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
               <OwnerScopeSelector
                 characters={characters}
                 corporations={playerCorps}
-                value={bpScope}
-                onChange={setBpScope}
+                value={industryScope}
+                onChange={setIndustryScope}
                 label="Owner"
               />
               <button
@@ -1483,13 +1463,40 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase text-eve-muted">
                   <tr className="border-b border-eve-border">
-                    <th className="px-3 py-2">Blueprint</th>
+                    <SortableHeader
+                      label="Blueprint"
+                      field="name"
+                      activeField={bpSortBy}
+                      direction={bpSortDir}
+                      onSort={handleBpSort}
+                    />
                     <th className="px-3 py-2">Owner</th>
                     <th className="px-3 py-2">Type</th>
-                    <th className="px-3 py-2 text-right">ME</th>
-                    <th className="px-3 py-2 text-right">TE</th>
+                    <SortableHeader
+                      label="ME"
+                      field="me"
+                      activeField={bpSortBy}
+                      direction={bpSortDir}
+                      onSort={handleBpSort}
+                      align="right"
+                    />
+                    <SortableHeader
+                      label="TE"
+                      field="te"
+                      activeField={bpSortBy}
+                      direction={bpSortDir}
+                      onSort={handleBpSort}
+                      align="right"
+                    />
                     <th className="px-3 py-2">Potential</th>
-                    <th className="px-3 py-2 text-right">Runs</th>
+                    <SortableHeader
+                      label="Runs"
+                      field="runs"
+                      activeField={bpSortBy}
+                      direction={bpSortDir}
+                      onSort={handleBpSort}
+                      align="right"
+                    />
                     <th className="px-3 py-2 text-right">Qty</th>
                     <th className="px-3 py-2">Location</th>
                     <th className="px-3 py-2 text-right">Actions</th>
@@ -1554,7 +1561,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                       <td className="px-3 py-2 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           {b.destinationId && (() => {
-                            const bpTargetCharId = bpScope.kind === 'char' ? bpScope.characterId : null;
+                            const bpTargetCharId = industryScope.kind === 'char' ? industryScope.characterId : null;
                             const bpPilotName = getPilotName(
                               resolveTargetPilotId(
                                 bpTargetCharId ?? b.characterId,
@@ -1676,8 +1683,8 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
               <OwnerScopeSelector
                 characters={characters}
                 corporations={playerCorps}
-                value={jobsScope}
-                onChange={setJobsScope}
+                value={industryScope}
+                onChange={setIndustryScope}
                 label="Owner"
               />
               <button
@@ -1755,7 +1762,7 @@ export function IndustryCalculatorModule({ activeCharacterId }: ModuleProps) {
                       </td>
                       <td className="px-3 py-2 text-right">
                         {(() => {
-                          const jobTargetCharId = jobsScope.kind === 'char' ? jobsScope.characterId : null;
+                          const jobTargetCharId = industryScope.kind === 'char' ? industryScope.characterId : null;
                           const jobPilotName = getPilotName(
                             resolveTargetPilotId(
                               jobTargetCharId ?? j.characterId,

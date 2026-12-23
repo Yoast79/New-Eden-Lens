@@ -20,6 +20,7 @@ import type {
   IntelTrackerSetupDto
 } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { sortCharactersByName, useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { ALERT_SOUND_OPTIONS, playAlertSound, shouldPlayDeduplicatedAlert } from '@/core/utils/alertSounds';
@@ -70,7 +71,7 @@ const COMMON_TRIGGER_WORDS = [
 
 export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && activeCharacterId !== null) {
       setSelectedCharId(activeCharacterId);
@@ -327,13 +328,13 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
         : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3';
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5">
+    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
       {/* Header Controls */}
-      <div className="photon-panel flex shrink-0 flex-wrap items-center justify-between gap-3 p-3">
+      <div className="photon-panel flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div className="flex items-center gap-3">
-          <BellRing className="h-4 w-4 text-eve-success" />
+          <BellRing className="h-4 w-4 text-eve-accent" />
           <div>
-            <div className="flex items-center gap-2 text-sm font-semibold">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
               <span>Live Chatlog Intel</span>
             </div>
             <div className="mt-1 flex items-center gap-2 text-xs text-eve-muted">
@@ -815,7 +816,7 @@ export function IntelTrackerModule({ activeCharacterId }: ModuleProps) {
                       className="border border-eve-border bg-eve-bg px-2 py-0.5 text-xs text-eve-text outline-none focus:border-eve-accent"
                     >
                       <option value="">Select character...</option>
-                      {characters.map((c) => (
+                      {sortCharactersByName(characters).map((c) => (
                         <option key={c.characterId} value={c.characterId}>
                           {c.characterName}
                         </option>

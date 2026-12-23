@@ -24,7 +24,9 @@ import { formatIsk } from '@/core/utils/format';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { MultiboxGridBar } from '@/core/components/MultiboxGridBar';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 
 type MiningTab = 'ledger' | 'rates' | 'fleet';
 
@@ -110,7 +112,7 @@ interface PayoutSession {
 
 export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && activeCharacterId !== null) {
       setSelectedCharId(activeCharacterId);
@@ -214,6 +216,28 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
     return () => window.clearTimeout(t);
   }, [activeTab, hubRegionId, dateFilter, yieldPct, selectedHullId, customM3PerMin, boostPct, selectedOreTypeId, corpTaxPct, customPoolIsk]);
   const [fleetMembers, setFleetMembers] = useState<FleetMemberSplit[]>([]);
+  type LedgerSortField = 'date' | 'solarSystemName' | 'typeName' | 'quantity' | 'volumeM3' | 'compressedTotalIsk' | 'reprocessedTotalIsk';
+  const [ledgerSortField, setLedgerSortField] = useState<LedgerSortField>('date');
+  const [ledgerSortDir, setLedgerSortDir] = useState<SortDirection>('desc');
+  const handleLedgerSort = (field: LedgerSortField) => {
+    if (ledgerSortField === field) {
+      setLedgerSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setLedgerSortField(field);
+      setLedgerSortDir(field === 'solarSystemName' || field === 'typeName' ? 'asc' : 'desc');
+    }
+  };
+  type SessionSortField = 'name' | 'mode' | 'durationSec' | 'totalVolumeM3' | 'unprocessedIsk' | 'processedIsk';
+  const [sessionSortField, setSessionSortField] = useState<SessionSortField>('name');
+  const [sessionSortDir, setSessionSortDir] = useState<SortDirection>('asc');
+  const handleSessionSort = (field: SessionSortField) => {
+    if (sessionSortField === field) {
+      setSessionSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSessionSortField(field);
+      setSessionSortDir(field === 'name' || field === 'mode' ? 'asc' : 'desc');
+    }
+  };
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberRole, setNewMemberRole] = useState('Miner');
   const [newMemberWeight, setNewMemberWeight] = useState(1.0);
@@ -530,7 +554,7 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
           <div className="flex items-center gap-1">
             {[
               { id: 'ledger', label: 'Ledger & Reprocessing' },
-              { id: 'rates', label: 'Mining Tracker' },
+              { id: 'rates', label: 'Live Session & Rates' },
               { id: 'fleet', label: 'Fleet Payout Splits' }
             ].map((t) => (
               <button
@@ -682,18 +706,37 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                   <tr className="border-b border-eve-border">
-                    <th className="px-3 py-2">Date</th>
-                    <th className="px-3 py-2">System</th>
-                    <th className="px-3 py-2">Ore / Ice</th>
-                    <th className="px-3 py-2 text-right">Qty</th>
-                    <th className="px-3 py-2 text-right">Volume</th>
-                    <th className="px-3 py-2 text-right">Compressed ISK</th>
-                    <th className="px-3 py-2 text-right">Reprocessed ISK</th>
+                    <SortableHeader label="Date" field="date" activeField={ledgerSortField} direction={ledgerSortDir} onSort={handleLedgerSort} />
+                    <SortableHeader label="System" field="solarSystemName" activeField={ledgerSortField} direction={ledgerSortDir} onSort={handleLedgerSort} />
+                    <SortableHeader label="Ore / Ice" field="typeName" activeField={ledgerSortField} direction={ledgerSortDir} onSort={handleLedgerSort} />
+                    <SortableHeader label="Qty" field="quantity" activeField={ledgerSortField} direction={ledgerSortDir} onSort={handleLedgerSort} align="right" />
+                    <SortableHeader label="Volume" field="volumeM3" activeField={ledgerSortField} direction={ledgerSortDir} onSort={handleLedgerSort} align="right" />
+                    <SortableHeader label="Compressed ISK" field="compressedTotalIsk" activeField={ledgerSortField} direction={ledgerSortDir} onSort={handleLedgerSort} align="right" />
+                    <SortableHeader label="Reprocessed ISK" field="reprocessedTotalIsk" activeField={ledgerSortField} direction={ledgerSortDir} onSort={handleLedgerSort} align="right" />
                     <th className="px-3 py-2 text-right">Better Option</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/40">
-                  {filteredEntries.map((e, idx) => {
+                  {[...filteredEntries].sort((a, b) => {
+                    const dir = ledgerSortDir === 'asc' ? 1 : -1;
+                    switch (ledgerSortField) {
+                      case 'solarSystemName':
+                        return a.solarSystemName.localeCompare(b.solarSystemName) * dir;
+                      case 'typeName':
+                        return a.typeName.localeCompare(b.typeName) * dir;
+                      case 'quantity':
+                        return (a.quantity - b.quantity) * dir;
+                      case 'volumeM3':
+                        return (a.volumeM3 - b.volumeM3) * dir;
+                      case 'compressedTotalIsk':
+                        return (a.compressedTotalIsk - b.compressedTotalIsk) * dir;
+                      case 'reprocessedTotalIsk':
+                        return ((a.reprocessedBaseTotalIsk * (yieldPct / 100)) - (b.reprocessedBaseTotalIsk * (yieldPct / 100))) * dir;
+                      case 'date':
+                      default:
+                        return a.date.localeCompare(b.date) * dir;
+                    }
+                  }).map((e, idx) => {
                     const reproc = e.reprocessedBaseTotalIsk * (yieldPct / 100);
                     const compBetter = e.compressedTotalIsk >= reproc;
                     return (
@@ -1039,19 +1082,38 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[11px]">
-                <thead className="border-b border-eve-border text-[10px] uppercase text-eve-muted">
+                <thead className="border-b border-eve-border text-[10px] uppercase tracking-wider text-eve-muted">
                   <tr>
-                    <th className="px-2 py-1.5 font-medium">Save name</th>
-                    <th className="px-2 py-1.5 font-medium">Mode</th>
-                    <th className="px-2 py-1.5 font-medium">Duration</th>
-                    <th className="px-2 py-1.5 font-medium">M3 mined (m3/h)</th>
-                    <th className="px-2 py-1.5 font-medium">est ISK unprocessed</th>
-                    <th className="px-2 py-1.5 font-medium">est ISK processed</th>
+                    <SortableHeader label="Save Name" field="name" activeField={sessionSortField} direction={sessionSortDir} onSort={handleSessionSort} className="px-2 py-1.5" />
+                    <SortableHeader label="Mode" field="mode" activeField={sessionSortField} direction={sessionSortDir} onSort={handleSessionSort} className="px-2 py-1.5" />
+                    <SortableHeader label="Duration" field="durationSec" activeField={sessionSortField} direction={sessionSortDir} onSort={handleSessionSort} className="px-2 py-1.5" />
+                    <SortableHeader label="m³ Mined (m³/h)" field="totalVolumeM3" activeField={sessionSortField} direction={sessionSortDir} onSort={handleSessionSort} className="px-2 py-1.5" />
+                    <SortableHeader label="Est. ISK Unprocessed" field="unprocessedIsk" activeField={sessionSortField} direction={sessionSortDir} onSort={handleSessionSort} className="px-2 py-1.5" />
+                    <SortableHeader label="Est. ISK Processed" field="processedIsk" activeField={sessionSortField} direction={sessionSortDir} onSort={handleSessionSort} className="px-2 py-1.5" />
                     <th className="px-2 py-1.5 text-right font-medium">Edit / Delete</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/40">
-                  {miningSessions.map((s) => {
+                  {[...miningSessions].sort((a, b) => {
+                    const dir = sessionSortDir === 'asc' ? 1 : -1;
+                    switch (sessionSortField) {
+                      case 'mode':
+                        return ((a.multiboxPilots?.length ? 'Multibox' : 'Single').localeCompare(
+                          b.multiboxPilots?.length ? 'Multibox' : 'Single'
+                        )) * dir;
+                      case 'durationSec':
+                        return (a.durationSec - b.durationSec) * dir;
+                      case 'totalVolumeM3':
+                        return (a.totalVolumeM3 - b.totalVolumeM3) * dir;
+                      case 'unprocessedIsk':
+                        return ((a.totalRawIsk ?? 0) - (b.totalRawIsk ?? 0)) * dir;
+                      case 'processedIsk':
+                        return ((a.totalCompressedIsk ?? 0) - (b.totalCompressedIsk ?? 0)) * dir;
+                      case 'name':
+                      default:
+                        return a.name.localeCompare(b.name) * dir;
+                    }
+                  }).map((s) => {
                     const m3PerHr = s.durationSec > 0 ? Math.round((s.totalVolumeM3 / s.durationSec) * 3600) : 0;
                     const isMb = Boolean(s.multiboxPilots && s.multiboxPilots.length > 0);
                     return (
@@ -1308,7 +1370,11 @@ export function MiningTrackerModule({ activeCharacterId }: ModuleProps) {
             </div>
 
             <div className="space-y-1.5">
-              {fleetMembers.map((m) => {
+              {fleetMembers.length === 0 ? (
+                <div className="py-4 text-center text-xs text-eve-muted">
+                  No fleet members added yet.
+                </div>
+              ) : fleetMembers.map((m) => {
                 const payout = totalWeight > 0 ? (netPoolIsk * m.weight) / totalWeight : 0;
                 const pct = totalWeight > 0 ? (m.weight / totalWeight) * 100 : 0;
                 return (

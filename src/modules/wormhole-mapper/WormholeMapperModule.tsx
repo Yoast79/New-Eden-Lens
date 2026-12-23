@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import {
   clearWhChain,
   getWhClassLabel,
@@ -33,7 +34,7 @@ function classColor(whClass: string): string {
 
 export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId: number | null }) {
   const [characters, setCharacters] = useState<Array<{ characterId: number; characterName: string }>>([]);
-  const [trackedCharId, setTrackedCharId] = useState<number | null>(activeCharacterId);
+  const [trackedCharId, setTrackedCharId] = useSyncedPilot();
   const [chain, setChain] = useState<WhChainState>(() => loadWhChain());
   const chainRef = useRef(chain);
   chainRef.current = chain;
@@ -216,7 +217,7 @@ export function WormholeMapperModule({ activeCharacterId }: { activeCharacterId:
         : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3">
+    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
       {/* Toolbar */}
       <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2 text-xs">

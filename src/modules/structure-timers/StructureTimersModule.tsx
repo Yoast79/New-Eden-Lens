@@ -16,7 +16,9 @@ import type { ModuleProps } from '@shared/types/module';
 import type { StructureTimerRow } from '@shared/types/modules-data';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import {
   formatAutopilotStatus,
   getPilotName,
@@ -67,13 +69,33 @@ function formatCountdown(targetMs: number | null, nowMs: number): string {
 
 export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
-  const [destCharId, setDestCharId] = useState<number | null>(null);
+  const [destCharId, setDestCharId] = useSyncedPilot();
   const [activeTab, setActiveTab] = useState<StructuresTab>('my-structures');
   const [structures, setStructures] = useState<StructureTimerRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [structSortBy, setStructSortBy] = useState<'name' | 'typeName' | 'systemName' | 'state' | 'fuelExpires'>('name');
+  const [structSortDir, setStructSortDir] = useState<SortDirection>('asc');
+  const [customSortBy, setCustomSortBy] = useState<'structureName' | 'systemName' | 'timerType' | 'targetTime'>('targetTime');
+  const [customSortDir, setCustomSortDir] = useState<SortDirection>('asc');
+
+  const handleStructSort = (field: 'name' | 'typeName' | 'systemName' | 'state' | 'fuelExpires') => {
+    if (structSortBy === field) setStructSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setStructSortBy(field);
+      setStructSortDir('asc');
+    }
+  };
+
+  const handleCustomSort = (field: 'structureName' | 'systemName' | 'timerType' | 'targetTime') => {
+    if (customSortBy === field) setCustomSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setCustomSortBy(field);
+      setCustomSortDir('asc');
+    }
+  };
   const notifiedAttacksRef = useRef(new Set<string>());
   const [lpFilter, setLpFilter] = useState<{ corpIds: number[]; itemName: string } | null>(() => {
     try {
@@ -411,19 +433,26 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                   <tr className="border-b border-eve-border">
-                    <th className="px-3 py-2">Structure</th>
+                    <SortableHeader label="Structure" field="name" activeField={structSortBy} direction={structSortDir} onSort={handleStructSort} />
                     <th className="px-3 py-2">Owner</th>
-                    <th className="px-3 py-2">Type</th>
-                    <th className="px-3 py-2">System</th>
-                    <th className="px-3 py-2">State &amp; Reinforce</th>
+                    <SortableHeader label="Type" field="typeName" activeField={structSortBy} direction={structSortDir} onSort={handleStructSort} />
+                    <SortableHeader label="System" field="systemName" activeField={structSortBy} direction={structSortDir} onSort={handleStructSort} />
+                    <SortableHeader label="State & Reinforce" field="state" activeField={structSortBy} direction={structSortDir} onSort={handleStructSort} />
                     <th className="px-3 py-2">Timer</th>
-                    <th className="px-3 py-2">Fuel Monitor</th>
+                    <SortableHeader label="Fuel Monitor" field="fuelExpires" activeField={structSortBy} direction={structSortDir} onSort={handleStructSort} />
                     <th className="px-3 py-2">Services</th>
                     <th className="px-3 py-2 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/50">
-                  {myStructures.map((s) => (
+                  {[...myStructures].sort((a, b) => {
+                    const dir = structSortDir === 'asc' ? 1 : -1;
+                    if (structSortBy === 'typeName') return a.structureType.localeCompare(b.structureType) * dir;
+                    if (structSortBy === 'systemName') return a.solarSystemName.localeCompare(b.solarSystemName) * dir;
+                    if (structSortBy === 'state') return a.state.localeCompare(b.state) * dir;
+                    if (structSortBy === 'fuelExpires') return ((a.fuelExpiresAt ?? Number.MAX_SAFE_INTEGER) - (b.fuelExpiresAt ?? Number.MAX_SAFE_INTEGER)) * dir;
+                    return a.name.localeCompare(b.name) * dir;
+                  }).map((s) => (
                     <tr
                       key={s.id}
                       className={`hover:bg-eve-elevated/50 ${s.isUnderAttack ? 'bg-eve-danger/5' : ''}`}
@@ -623,16 +652,22 @@ export function StructureTimersModule({ activeCharacterId }: ModuleProps) {
                 <table className="w-full border-collapse text-left text-xs">
                   <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                     <tr className="border-b border-eve-border">
-                      <th className="px-3 py-2">Target</th>
+                      <SortableHeader label="Target" field="structureName" activeField={customSortBy} direction={customSortDir} onSort={handleCustomSort} />
                       <th className="px-3 py-2">Type</th>
-                      <th className="px-3 py-2">Location</th>
-                      <th className="px-3 py-2">Timer Type</th>
-                      <th className="px-3 py-2">Countdown</th>
+                      <SortableHeader label="Location" field="systemName" activeField={customSortBy} direction={customSortDir} onSort={handleCustomSort} />
+                      <SortableHeader label="Timer Type" field="timerType" activeField={customSortBy} direction={customSortDir} onSort={handleCustomSort} />
+                      <SortableHeader label="Countdown" field="targetTime" activeField={customSortBy} direction={customSortDir} onSort={handleCustomSort} />
                       <th className="px-3 py-2 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-eve-border/50">
-                    {customTimers.map((s) => (
+                    {[...customTimers].sort((a, b) => {
+                      const dir = customSortDir === 'asc' ? 1 : -1;
+                      if (customSortBy === 'systemName') return a.solarSystemName.localeCompare(b.solarSystemName) * dir;
+                      if (customSortBy === 'timerType') return a.timerKind.localeCompare(b.timerKind) * dir;
+                      if (customSortBy === 'targetTime') return ((a.expiresAt ?? Number.MAX_SAFE_INTEGER) - (b.expiresAt ?? Number.MAX_SAFE_INTEGER)) * dir;
+                      return a.name.localeCompare(b.name) * dir;
+                    }).map((s) => (
                       <tr key={s.id} className="hover:bg-eve-elevated/50">
                         <td className="px-3 py-2 font-semibold text-eve-text">{s.name}</td>
                         <td className="px-3 py-2 text-eve-muted">{s.structureType}</td>

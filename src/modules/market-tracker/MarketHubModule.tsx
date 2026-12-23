@@ -9,7 +9,33 @@ import { HaulingCalculatorTab } from './PlexAndHaulingTabs';
 type MarketHubTab = 'appraisal' | 'market' | 'orders' | 'wallet' | 'contracts' | 'lp' | 'hauling';
 
 export function MarketHubModule(props: ModuleProps) {
-  const [tab, setTab] = useState<MarketHubTab>('appraisal');
+  const [tab, setTab] = useState<MarketHubTab>(() => {
+    try {
+      const saved = localStorage.getItem('eveLens:marketHubTab');
+      if (
+        saved === 'appraisal' ||
+        saved === 'market' ||
+        saved === 'orders' ||
+        saved === 'wallet' ||
+        saved === 'contracts' ||
+        saved === 'lp' ||
+        saved === 'hauling'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'appraisal';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('eveLens:marketHubTab', tab);
+    } catch {
+      // ignore
+    }
+  }, [tab]);
 
   useEffect(() => {
     if (props.incomingClipboard?.format === 'hangar') {

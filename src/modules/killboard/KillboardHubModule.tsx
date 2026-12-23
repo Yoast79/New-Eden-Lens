@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Crosshair, History } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import type { HistoricalKillEntityKind } from '@shared/types/modules-data';
@@ -13,7 +13,23 @@ export interface LookupTarget {
 }
 
 export function KillboardHubModule(props: ModuleProps) {
-  const [tab, setTab] = useState<'live' | 'lookup'>('live');
+  const [tab, setTab] = useState<'live' | 'lookup'>(() => {
+    try {
+      const saved = localStorage.getItem('eveLens:killboardHubTab');
+      if (saved === 'live' || saved === 'lookup') return saved;
+    } catch {
+      // ignore
+    }
+    return 'live';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('eveLens:killboardHubTab', tab);
+    } catch {
+      // ignore
+    }
+  }, [tab]);
   const [lookupTarget, setLookupTarget] = useState<LookupTarget | null>(null);
 
   const handleJumpToLookup = (target: { kind: HistoricalKillEntityKind; id: number; name?: string }) => {
@@ -23,7 +39,7 @@ export function KillboardHubModule(props: ModuleProps) {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex items-center gap-1.5 border-b border-eve-border bg-eve-panel/60 px-4 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-eve-border bg-eve-panel/60 px-4 py-2">
         <button
           type="button"
           onClick={() => setTab('live')}

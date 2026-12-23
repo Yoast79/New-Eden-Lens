@@ -13,6 +13,7 @@ import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
 import { usePlayerCorporations } from '@/core/hooks/usePlayerCorporations';
+import { useSyncedOwnerScope, useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import {
   ASSET_ITEM_TAGS,
   ASSET_LOCATION_TAGS,
@@ -30,8 +31,8 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const playerCorps = usePlayerCorporations(characters);
   const [assets, setAssets] = useState<AssetItemDto[]>([]);
-  const [ownerScope, setOwnerScope] = useState<OwnerScopeValue>({ kind: 'all_chars' });
-  const [destCharId, setDestCharId] = useState<number | null>(null);
+  const [ownerScope, setOwnerScope] = useSyncedOwnerScope({ kind: 'all_chars' });
+  const [destCharId, setDestCharId] = useSyncedPilot({ syncGlobal: false });
   const [search, setSearch] = useState('');
   const [activeTags, setActiveTags] = useState<Set<AssetFilterTag>>(() => new Set());
   const [loading, setLoading] = useState(false);
@@ -479,34 +480,36 @@ export function AssetsBrowserModule({ activeCharacterId }: ModuleProps) {
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-eve-text">{getOwnerLabel(a)}</td>
                       <td className="px-3 py-2 text-eve-muted">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                           <span>{a.locationName}</span>
-                          <span className="text-[10px] text-eve-text/70">[{a.locationFlag}]</span>
-                          {(() => {
-                            const locCat = getAssetLocationCategory(a);
-                            if (locCat === 'player_structure') {
-                              return (
-                                <span className="border border-eve-warning/50 bg-eve-warning/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-warning">
-                                  PLAYER
-                                </span>
-                              );
-                            }
-                            if (locCat === 'npc_station') {
-                              return (
-                                <span className="border border-eve-success/40 bg-eve-success/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-success">
-                                  NPC
-                                </span>
-                              );
-                            }
-                            if (locCat === 'asset_safety') {
-                              return (
-                                <span className="border border-eve-danger/50 bg-eve-danger/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-danger">
-                                  SAFETY
-                                </span>
-                              );
-                            }
-                            return null;
-                          })()}
+                          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap align-middle">
+                            <span className="text-[10px] text-eve-text/70">[{a.locationFlag}]</span>
+                            {(() => {
+                              const locCat = getAssetLocationCategory(a);
+                              if (locCat === 'player_structure') {
+                                return (
+                                  <span className="border border-eve-warning/50 bg-eve-warning/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-warning">
+                                    PLAYER
+                                  </span>
+                                );
+                              }
+                              if (locCat === 'npc_station') {
+                                return (
+                                  <span className="border border-eve-success/40 bg-eve-success/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-success">
+                                    NPC
+                                  </span>
+                                );
+                              }
+                              if (locCat === 'asset_safety') {
+                                return (
+                                  <span className="border border-eve-danger/50 bg-eve-danger/10 px-1 py-0.5 text-[9px] font-semibold uppercase text-eve-danger">
+                                    SAFETY
+                                  </span>
+                                );
+                              }
+                              return null;
+                            })()}
+                          </span>
                         </div>
                       </td>
                       <td className="num-mono px-3 py-2 text-right">{a.quantity.toLocaleString()}</td>

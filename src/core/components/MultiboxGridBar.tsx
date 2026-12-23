@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, RefreshCw, Users, X } from 'lucide-react';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { sortCharactersByName } from '@/core/hooks/useSyncedPilot';
 
 interface MultiboxGridBarProps {
   storageKey: string;
@@ -226,7 +227,7 @@ export function MultiboxGridBar({ storageKey, activeCharacterId, modeLabel, hide
                     className="min-w-0 flex-1 border border-eve-border bg-eve-panel px-2 py-1 text-xs text-eve-text disabled:opacity-60"
                   >
                     <option value="">Select character...</option>
-                    {characters.map((c) => (
+                    {sortCharactersByName(characters).map((c) => (
                       <option key={c.characterId} value={c.characterId}>
                         {c.characterName}
                       </option>

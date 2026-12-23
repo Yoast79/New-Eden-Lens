@@ -5,6 +5,7 @@ import type {
   CorpWalletJournalEntryDto
 } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate } from '@/core/utils/format';
 
@@ -39,6 +40,16 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
   const [search, setSearch] = useState('');
   const [corpsLoading, setCorpsLoading] = useState(false);
   const [corpsRefreshNonce, setCorpsRefreshNonce] = useState(0);
+  const [journalSortBy, setJournalSortBy] = useState<'date' | 'ref_type' | 'amount' | 'balance'>('date');
+  const [journalSortDir, setJournalSortDir] = useState<SortDirection>('desc');
+
+  const handleJournalSort = (field: 'date' | 'ref_type' | 'amount' | 'balance') => {
+    if (journalSortBy === field) setJournalSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setJournalSortBy(field);
+      setJournalSortDir(field === 'ref_type' ? 'asc' : 'desc');
+    }
+  };
 
   const handleRefreshBalances = useCallback(() => {
     cachedAccessibleCorps = null;
@@ -146,14 +157,22 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
 
   const filteredJournal = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return journal;
-    return journal.filter(
-      (j) =>
-        j.ref_type.toLowerCase().includes(q) ||
-        (j.description ?? '').toLowerCase().includes(q) ||
-        (j.reason ?? '').toLowerCase().includes(q)
-    );
-  }, [journal, search]);
+    const list = !q
+      ? journal
+      : journal.filter(
+          (j) =>
+            j.ref_type.toLowerCase().includes(q) ||
+            (j.description ?? '').toLowerCase().includes(q) ||
+            (j.reason ?? '').toLowerCase().includes(q)
+        );
+    const dir = journalSortDir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (journalSortBy === 'ref_type') return a.ref_type.localeCompare(b.ref_type) * dir;
+      if (journalSortBy === 'amount') return ((a.amount ?? 0) - (b.amount ?? 0)) * dir;
+      if (journalSortBy === 'balance') return ((a.balance ?? 0) - (b.balance ?? 0)) * dir;
+      return (Date.parse(a.date) - Date.parse(b.date)) * dir;
+    });
+  }, [journal, search, journalSortBy, journalSortDir]);
 
   const activeDivBalance = balances.find((b) => b.division === division)?.balance ?? 0;
   const totalCorpBalance = balances.reduce((s, b) => s + (b.balance || 0), 0);
@@ -306,11 +325,11 @@ export function CorpWalletTab({ mode = 'history' }: { mode?: 'balances' | 'histo
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
               <tr className="border-b border-eve-border">
-                <th className="px-3 py-1.5">Date</th>
-                <th className="px-3 py-1.5">Type</th>
+                <SortableHeader label="Date" field="date" activeField={journalSortBy} direction={journalSortDir} onSort={handleJournalSort} />
+                <SortableHeader label="Type" field="ref_type" activeField={journalSortBy} direction={journalSortDir} onSort={handleJournalSort} />
                 <th className="px-3 py-1.5">Description</th>
-                <th className="px-3 py-1.5 text-right">Amount</th>
-                <th className="px-3 py-1.5 text-right">Balance</th>
+                <SortableHeader label="Amount" field="amount" activeField={journalSortBy} direction={journalSortDir} onSort={handleJournalSort} align="right" />
+                <SortableHeader label="Balance" field="balance" activeField={journalSortBy} direction={journalSortDir} onSort={handleJournalSort} align="right" />
               </tr>
             </thead>
             <tbody className="divide-y divide-eve-border/40">

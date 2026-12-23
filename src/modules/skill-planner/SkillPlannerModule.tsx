@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClipboardCopy, ClipboardPaste, Clock, Cpu, GraduationCap, Search, Syringe } from 'lucide-react';
 import type { InvTypeRow } from '@shared/types/esi';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import type { ModuleProps } from '@shared/types/module';
 import type {
   CharacterAttributesDto,
   ImplantDetailDto,
   SkillRequirementNode
 } from '@shared/types/modules-data';
+import { formatSkillLevelRoman } from '@shared/utils/skillDependencies';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { EveIcon } from '@/core/components/EveIcon';
 import { PilotSelector } from '@/core/components/PilotSelector';
@@ -22,7 +24,7 @@ import {
 
 export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && activeCharacterId !== null) setSelectedCharId(activeCharacterId);
   }, [activeCharacterId, selectedCharId]);
@@ -52,20 +54,35 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
       return null;
     }
   });
-  const [sortBy, setSortBy] = useState<'skillName' | 'rank' | 'currentSp' | 'missingSp'>('missingSp');
-  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [sortBy, setSortBy] = useState<'trainingOrder' | 'skillName' | 'rank' | 'currentSp' | 'missingSp'>('trainingOrder');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
   const [confirmClearTreeOpen, setConfirmClearTreeOpen] = useState(false);
 
-  const handleSort = (field: 'skillName' | 'rank' | 'currentSp' | 'missingSp') => {
+  const handleSort = (field: 'trainingOrder' | 'skillName' | 'rank' | 'currentSp' | 'missingSp') => {
     if (sortBy === field) setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
     else {
       setSortBy(field);
-      setSortDir(field === 'skillName' ? 'asc' : 'desc');
+      setSortDir(field === 'trainingOrder' || field === 'skillName' ? 'asc' : 'desc');
     }
   };
 
+  const trainingOrderMap = useMemo(() => {
+    const m = new Map<number, number>();
+    nodes.forEach((n, idx) => m.set(n.skillId, idx + 1));
+    return m;
+  }, [nodes]);
+
+  const trainedLevelMap = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const n of nodes) m.set(n.skillId, n.trainedLevel);
+    return m;
+  }, [nodes]);
+
   const sortedNodes = useMemo(() => {
     const copy = [...nodes];
+    if (sortBy === 'trainingOrder') {
+      return sortDir === 'asc' ? copy : copy.reverse();
+    }
     const mult = sortDir === 'asc' ? 1 : -1;
     copy.sort((a, b) => {
       if (sortBy === 'skillName') return a.skillName.localeCompare(b.skillName) * mult;
@@ -445,6 +462,7 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                 <tr className="border-b border-eve-border">
+                  <SortableHeader label="#" field="trainingOrder" activeField={sortBy} direction={sortDir} onSort={handleSort} align="right" />
                   <SortableHeader label="Skill" field="skillName" activeField={sortBy} direction={sortDir} onSort={handleSort} />
                   <SortableHeader label="Rank" field="rank" activeField={sortBy} direction={sortDir} onSort={handleSort} align="right" />
                   <th className="px-3 py-2 text-center">Trained / Req</th>
@@ -455,9 +473,32 @@ export function SkillPlannerModule({ activeCharacterId, incomingClipboard }: Mod
               <tbody className="divide-y divide-eve-border/50">
                 {sortedNodes.map((node) => {
                   const satisfied = node.missingSp === 0;
+                  const orderIdx = trainingOrderMap.get(node.skillId) ?? 0;
                   return (
                     <tr key={node.skillId} className="hover:bg-eve-elevated/60">
-                      <td className="px-3 py-2 font-medium text-eve-text">{node.skillName}</td>
+                      <td className="num-mono px-3 py-2 text-right text-[11px] text-eve-muted">
+                        {orderIdx}
+                      </td>
+                      <td className="px-3 py-2 font-medium text-eve-text">
+                        <div>{node.skillName}</div>
+                        {node.prerequisites && node.prerequisites.length > 0 && (
+                          <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-[10px] font-normal">
+                            <span className="text-eve-muted">Requires:</span>
+                            {node.prerequisites.map((req, idx) => {
+                              const reqMet = (trainedLevelMap.get(req.skillId) ?? 0) >= req.requiredLevel;
+                              return (
+                                <span
+                                  key={req.skillId}
+                                  className={reqMet ? 'text-eve-muted' : 'text-eve-warning'}
+                                >
+                                  {req.skillName} {formatSkillLevelRoman(req.requiredLevel)}
+                                  {idx < node.prerequisites!.length - 1 ? ',' : ''}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </td>
                       <td className="num-mono px-3 py-2 text-right text-eve-muted">
                         {node.rank}x
                       </td>

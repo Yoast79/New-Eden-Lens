@@ -46,7 +46,7 @@ export function IntelHubModule(props: ModuleProps) {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex items-center gap-1.5 border-b border-eve-border bg-eve-panel/60 px-4 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-eve-border bg-eve-panel/60 px-4 py-2">
         <button type="button" onClick={() => setTab('local')} className={tabClass(tab === 'local')}>
           <Radar className="h-3.5 w-3.5" />
           Local &amp; D-scan

@@ -23,6 +23,7 @@ import { ModalShell } from '@/core/components/ModalShell';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 
 const THREAT_BADGE_STYLES: Record<DScanGroupSummary['threatTag'], string> = {
@@ -50,7 +51,7 @@ type LocalSortField = 'default' | 'name' | 'corporationName' | 'allianceName' | 
 
 export function LocalIntelModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && activeCharacterId !== null) {
       setSelectedCharId(activeCharacterId);

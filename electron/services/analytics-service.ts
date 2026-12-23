@@ -5,6 +5,7 @@ import type {
   CorpAllianceDetailDto,
   CorpWalletDivisionJournalDto,
   CorpWalletJournalEntryDto,
+  ImplantDetailDto,
   OrgSummaryDto,
   PilotAnalyticsDto
 } from '@shared/types/modules-data';
@@ -531,6 +532,7 @@ export class AnalyticsService {
         locationName?: string;
         name: string;
         implants: number[];
+        implantDetails?: ImplantDetailDto[];
       }> = cloneRow ? JSON.parse(cloneRow.jump_clones_json) : [];
 
       await this.resolveCloneLocationNames(
@@ -545,6 +547,9 @@ export class AnalyticsService {
           [jc.locationId]
         );
         jc.locationName = cachedLoc?.name ?? `Location #${jc.locationId}`;
+        jc.implantDetails = this.skillPlanner.resolveImplantDetails(
+          Array.isArray(jc.implants) ? jc.implants : []
+        );
       }
 
       clones = {

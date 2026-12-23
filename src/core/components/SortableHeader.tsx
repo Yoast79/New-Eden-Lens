@@ -5,10 +5,11 @@ export type SortDirection = 'asc' | 'desc';
 interface SortableHeaderProps<K extends string> {
   label: string;
   field: K;
-  activeField: K;
+  activeField: K | null;
   direction: SortDirection;
   onSort: (field: K) => void;
   align?: 'left' | 'right' | 'center';
+  className?: string;
 }
 
 export function SortableHeader<K extends string>({
@@ -17,14 +18,15 @@ export function SortableHeader<K extends string>({
   activeField,
   direction,
   onSort,
-  align = 'left'
+  align = 'left',
+  className = 'px-3 py-2'
 }: SortableHeaderProps<K>) {
   const active = activeField === field;
   const Icon = !active ? ArrowUpDown : direction === 'asc' ? ArrowUp : ArrowDown;
 
   return (
     <th
-      className={`px-3 py-2 ${
+      className={`${className} ${
         align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left'
       }`}
     >

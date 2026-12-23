@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowUpDown, Check, ClipboardPaste, Copy, Link2, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { Check, ClipboardPaste, Copy, Link2, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import type { FleetCompositionDto, FleetMemberDto, SavedFittingRow } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 
 const FLEET_ROLES = [
   'FC',
@@ -60,7 +62,7 @@ function getFleetLabelClass(label: string): string {
 
 export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && activeCharacterId !== null) {
       setSelectedCharId(activeCharacterId);
@@ -86,8 +88,15 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
   const [eftText, setEftText] = useState('');
   const [selectedRoles, setSelectedRoles] = useState<string[]>(['DPS']);
   const [customRole, setCustomRole] = useState('');
-  const [sortBy, setSortBy] = useState<'shipName' | 'roleLabel' | null>(null);
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [sortBy, setSortBy] = useState<'shipName' | 'roleLabel'>('shipName');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
+  const handleSort = (field: 'shipName' | 'roleLabel') => {
+    if (sortBy === field) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortBy(field);
+      setSortDir('asc');
+    }
+  };
   const [labelFilter, setLabelFilter] = useState<string>('all');
   const [quantity, setQuantity] = useState('5');
   const [notes, setNotes] = useState('');
@@ -558,40 +567,20 @@ export function FleetPlannerModule({ activeCharacterId }: ModuleProps) {
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                   <tr className="border-b border-eve-border">
-                    <th className="px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (sortBy === 'shipName') setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-                          else {
-                            setSortBy('shipName');
-                            setSortDir('asc');
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 hover:text-eve-accent"
-                      >
-                        Ship / Fit
-                        <ArrowUpDown className="h-3 w-3" />
-                        {sortBy === 'shipName' && (sortDir === 'asc' ? '↑' : '↓')}
-                      </button>
-                    </th>
-                    <th className="px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (sortBy === 'roleLabel') setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-                          else {
-                            setSortBy('roleLabel');
-                            setSortDir('asc');
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 hover:text-eve-accent"
-                      >
-                        Label
-                        <ArrowUpDown className="h-3 w-3" />
-                        {sortBy === 'roleLabel' && (sortDir === 'asc' ? '↑' : '↓')}
-                      </button>
-                    </th>
+                    <SortableHeader
+                      label="Ship / Fit"
+                      field="shipName"
+                      activeField={sortBy}
+                      direction={sortDir}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label="Label"
+                      field="roleLabel"
+                      activeField={sortBy}
+                      direction={sortDir}
+                      onSort={handleSort}
+                    />
                     <th className="px-3 py-2 text-right">Count</th>
                     <th className="px-3 py-2">Notes</th>
                     <th className="px-3 py-2 text-right">Remove</th>

@@ -24,6 +24,7 @@ import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { TacticalMap3D } from './TacticalMap3D';
 import { TacticalMapEve2D, type Eve2DStatToggles } from './TacticalMapEve2D';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { sortCharactersByName, useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { getSecurityColorClass } from '@/core/utils/format';
 import { computeSystemJumps, sortStationsByJumps } from './mapJumpUtils';
 import {
@@ -152,7 +153,7 @@ function clampViewOffsets(
 
 export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
-  const [mapCharId, setMapCharId] = useState<number | null>(() => activeCharacterId ?? null);
+  const [mapCharId, setMapCharId] = useSyncedPilot();
   useEffect(() => {
     if (mapCharId === null && characters.length > 0) {
       setMapCharId(activeCharacterId ?? characters[0].characterId);
@@ -2057,7 +2058,7 @@ export function TacticalMapModule({ activeCharacterId }: ModuleProps) {
               {characters.length === 0 ? (
                 <option value="">No Characters</option>
               ) : (
-                characters.map((c) => (
+                sortCharactersByName(characters).map((c) => (
                   <option key={c.characterId} value={String(c.characterId)}>
                     {c.characterName}
                   </option>

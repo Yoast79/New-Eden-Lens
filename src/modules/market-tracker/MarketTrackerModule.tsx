@@ -28,6 +28,7 @@ import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatIsk, formatVolume } from '@/core/utils/format';
 import { WalletTab } from './WalletTab';
@@ -42,24 +43,54 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   const [internalTab, setInternalTab] = useState<'market' | 'wallet' | 'corpWallet' | 'orders' | 'contracts' | 'journal'>('market');
   const activeTab = forcedTab ?? internalTab;
   const setActiveTab = setInternalTab;
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId ?? null);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot({ defaultToAll: true });
   const [walletRefreshNonce, setWalletRefreshNonce] = useState(0);
 
   const [orders, setOrders] = useState<CharacterMarketOrderDto[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [orderSideFilter, setOrderSideFilter] = useState<'all' | 'buy' | 'sell'>('all');
   const [onlyOutbid, setOnlyOutbid] = useState(false);
+  const [ordersSortBy, setOrdersSortBy] = useState<'typeName' | 'price' | 'volumeRemain' | 'locationName' | 'issued'>('typeName');
+  const [ordersSortDir, setOrdersSortDir] = useState<SortDirection>('asc');
 
   const [contracts, setContracts] = useState<CharacterContractDto[]>([]);
   const [contractsLoading, setContractsLoading] = useState(false);
   const [contractTypeFilter, setContractTypeFilter] = useState<string>('all');
   const [contractStatusFilter, setContractStatusFilter] = useState<'active' | 'history' | 'all'>('active');
+  const [contractsSortBy, setContractsSortBy] = useState<'type' | 'title' | 'price' | 'dateIssued' | 'status'>('dateIssued');
+  const [contractsSortDir, setContractsSortDir] = useState<SortDirection>('desc');
   const [expandedContractId, setExpandedContractId] = useState<number | null>(null);
   const [contractDetails, setContractDetails] = useState<Record<number, ContractDetailDto>>({});
 
   const [journal, setJournal] = useState<PilotAnalyticsDto['journalTicks']>([]);
   const [journalLoading, setJournalLoading] = useState(false);
   const [journalFilter, setJournalFilter] = useState('');
+  const [journalSortBy, setJournalSortBy] = useState<'date' | 'refType' | 'amount' | 'balance'>('date');
+  const [journalSortDir, setJournalSortDir] = useState<SortDirection>('desc');
+
+  const handleOrdersSort = (field: 'typeName' | 'price' | 'volumeRemain' | 'locationName' | 'issued') => {
+    if (ordersSortBy === field) setOrdersSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setOrdersSortBy(field);
+      setOrdersSortDir(field === 'typeName' || field === 'locationName' ? 'asc' : 'desc');
+    }
+  };
+
+  const handleContractsSort = (field: 'type' | 'title' | 'price' | 'dateIssued' | 'status') => {
+    if (contractsSortBy === field) setContractsSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setContractsSortBy(field);
+      setContractsSortDir(field === 'price' || field === 'dateIssued' ? 'desc' : 'asc');
+    }
+  };
+
+  const handleJournalSort = (field: 'date' | 'refType' | 'amount' | 'balance') => {
+    if (journalSortBy === field) setJournalSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setJournalSortBy(field);
+      setJournalSortDir(field === 'refType' ? 'asc' : 'desc');
+    }
+  };
 
   const [regionId, setRegionId] = useState<number>(TRADE_HUBS[0].regionId);
   const [searchQuery, setSearchQuery] = useState('');
@@ -212,23 +243,58 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
   };
 
   const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
+    const list = orders.filter((o) => {
       if (orderSideFilter === 'buy' && !o.isBuyOrder) return false;
       if (orderSideFilter === 'sell' && o.isBuyOrder) return false;
       if (onlyOutbid && !o.isUndercutOrOverbid) return false;
       return true;
     });
-  }, [orders, orderSideFilter, onlyOutbid]);
+    const dir = ordersSortDir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (ordersSortBy === 'price') return (a.price - b.price) * dir;
+      if (ordersSortBy === 'volumeRemain') return (a.volumeRemain - b.volumeRemain) * dir;
+      if (ordersSortBy === 'locationName') return a.locationName.localeCompare(b.locationName) * dir;
+      if (ordersSortBy === 'issued') return (a.expiresAt - b.expiresAt) * dir;
+      return a.typeName.localeCompare(b.typeName) * dir;
+    });
+  }, [orders, orderSideFilter, onlyOutbid, ordersSortBy, ordersSortDir]);
 
   const filteredContracts = useMemo(() => {
-    return contracts.filter((c) => {
+    const list = contracts.filter((c) => {
       if (contractTypeFilter !== 'all' && c.type !== contractTypeFilter) return false;
       const isActive = c.status === 'outstanding' || c.status === 'in_progress';
       if (contractStatusFilter === 'active' && !isActive) return false;
       if (contractStatusFilter === 'history' && isActive) return false;
       return true;
     });
-  }, [contracts, contractTypeFilter, contractStatusFilter]);
+    const dir = contractsSortDir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (contractsSortBy === 'type') return a.type.localeCompare(b.type) * dir;
+      if (contractsSortBy === 'title') return (a.title || a.type).localeCompare(b.title || b.type) * dir;
+      if (contractsSortBy === 'price') return ((a.price || a.reward) - (b.price || b.reward)) * dir;
+      if (contractsSortBy === 'status') return a.status.localeCompare(b.status) * dir;
+      return (Date.parse(a.dateExpired) - Date.parse(b.dateExpired)) * dir;
+    });
+  }, [contracts, contractTypeFilter, contractStatusFilter, contractsSortBy, contractsSortDir]);
+
+  const filteredJournalRows = useMemo(() => {
+    const q = journalFilter.trim().toLowerCase();
+    const list = !q
+      ? journal
+      : journal.filter(
+          (j) =>
+            j.refType.toLowerCase().includes(q) ||
+            (j.characterName ?? '').toLowerCase().includes(q) ||
+            j.reason.toLowerCase().includes(q)
+        );
+    const dir = journalSortDir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (journalSortBy === 'refType') return a.refType.localeCompare(b.refType) * dir;
+      if (journalSortBy === 'amount') return (a.amount - b.amount) * dir;
+      if (journalSortBy === 'balance') return ((a.balance ?? 0) - (b.balance ?? 0)) * dir;
+      return (a.date - b.date) * dir;
+    });
+  }, [journal, journalFilter, journalSortBy, journalSortDir]);
 
   const activeContractCount = useMemo(
     () => contracts.filter((c) => c.status === 'outstanding' || c.status === 'in_progress').length,
@@ -385,9 +451,13 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
               ? 'Market & Investments'
               : activeTab === 'wallet'
                 ? 'Wallet'
-                : activeTab === 'orders'
-                  ? `Active Orders (${orders.length})`
-                  : `Contracts (${contracts.length})`}
+                : activeTab === 'corpWallet'
+                  ? 'Corporation Wallet'
+                  : activeTab === 'orders'
+                    ? `Active Orders (${orders.length})`
+                    : activeTab === 'journal'
+                      ? `Wallet Journal (${journal.length})`
+                      : `Contracts (${contracts.length})`}
           </div>
         )}
 
@@ -478,15 +548,15 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 border-b border-eve-border bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                   <tr>
-                    <th className="px-3 py-2">Item</th>
+                    <SortableHeader label="Item" field="typeName" activeField={ordersSortBy} direction={ordersSortDir} onSort={handleOrdersSort} />
                     <th className="px-3 py-2">Side</th>
                     <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2 text-right">My Price</th>
+                    <SortableHeader label="My Price" field="price" activeField={ordersSortBy} direction={ordersSortDir} onSort={handleOrdersSort} align="right" />
                     <th className="px-3 py-2 text-right">Hub Best</th>
-                    <th className="px-3 py-2 text-right">Volume</th>
-                    <th className="px-3 py-2">Location</th>
+                    <SortableHeader label="Volume" field="volumeRemain" activeField={ordersSortBy} direction={ordersSortDir} onSort={handleOrdersSort} align="right" />
+                    <SortableHeader label="Location" field="locationName" activeField={ordersSortBy} direction={ordersSortDir} onSort={handleOrdersSort} />
                     <th className="px-3 py-2">Owner</th>
-                    <th className="px-3 py-2 text-right">Expires</th>
+                    <SortableHeader label="Expires" field="issued" activeField={ordersSortBy} direction={ordersSortDir} onSort={handleOrdersSort} align="right" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/40">
@@ -603,15 +673,15 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 border-b border-eve-border bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
                   <tr>
-                    <th className="px-3 py-2">Type</th>
-                    <th className="px-3 py-2">Title / Owner</th>
-                    <th className="px-3 py-2">Status</th>
+                    <SortableHeader label="Type" field="type" activeField={contractsSortBy} direction={contractsSortDir} onSort={handleContractsSort} />
+                    <SortableHeader label="Title / Owner" field="title" activeField={contractsSortBy} direction={contractsSortDir} onSort={handleContractsSort} />
+                    <SortableHeader label="Status" field="status" activeField={contractsSortBy} direction={contractsSortDir} onSort={handleContractsSort} />
                     <th className="px-3 py-2">Issuer → Assignee</th>
-                    <th className="px-3 py-2 text-right">Price / Reward</th>
+                    <SortableHeader label="Price / Reward" field="price" activeField={contractsSortBy} direction={contractsSortDir} onSort={handleContractsSort} align="right" />
                     <th className="px-3 py-2 text-right">Collateral</th>
                     <th className="px-3 py-2 text-right">Volume</th>
                     <th className="px-3 py-2">Route / Location</th>
-                    <th className="px-3 py-2 text-right">Expires</th>
+                    <SortableHeader label="Expires" field="dateIssued" activeField={contractsSortBy} direction={contractsSortDir} onSort={handleContractsSort} align="right" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/50">
@@ -1198,25 +1268,22 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase text-eve-muted">
                 <tr className="border-b border-eve-border">
-                  <th className="px-3 py-2">Time</th>
+                  <SortableHeader label="Time" field="date" activeField={journalSortBy} direction={journalSortDir} onSort={handleJournalSort} />
                   <th className="px-3 py-2">Pilot</th>
-                  <th className="px-3 py-2">Type</th>
+                  <SortableHeader label="Type" field="refType" activeField={journalSortBy} direction={journalSortDir} onSort={handleJournalSort} />
                   <th className="px-3 py-2">Reason</th>
-                  <th className="px-3 py-2 text-right">Amount</th>
+                  <SortableHeader label="Amount" field="amount" activeField={journalSortBy} direction={journalSortDir} onSort={handleJournalSort} align="right" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-eve-border/50">
-                {journal
-                  .filter((j) => {
-                    const q = journalFilter.trim().toLowerCase();
-                    if (!q) return true;
-                    return (
-                      j.refType.toLowerCase().includes(q) ||
-                      (j.characterName ?? '').toLowerCase().includes(q) ||
-                      j.reason.toLowerCase().includes(q)
-                    );
-                  })
-                  .map((j) => (
+                {filteredJournalRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-8 text-center text-eve-muted">
+                      No journal entries match the current filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredJournalRows.map((j) => (
                     <tr key={`${j.characterId ?? 0}-${j.journalId}`} className="hover:bg-eve-elevated/50">
                       <td className="num-mono px-3 py-1.5 text-eve-muted">
                         {formatDate(j.date, settings?.dateFormat, true)}
@@ -1234,7 +1301,8 @@ export function MarketTrackerModule({ activeCharacterId, forcedTab }: MarketTrac
                         {formatIsk(j.amount)}
                       </td>
                     </tr>
-                  ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>

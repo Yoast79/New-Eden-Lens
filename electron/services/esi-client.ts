@@ -10,7 +10,13 @@ const EXPIRES_SAFETY_BUFFER_MS = 1_000;
 const MAX_GET_CACHE_ENTRIES = 1_500;
 const MAX_NEGATIVE_CACHE_ENTRIES = 500;
 const FORBIDDEN_NEGATIVE_CACHE_MS = 10 * 60_000;
+const TRANSIENT_5XX_NEGATIVE_CACHE_MS = 20_000;
+const DEFAULT_TRANSIENT_5XX_RETRY_DELAY_MS = 1_500;
 const REVALIDATION_STALE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function isTransientEsiStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
 
 interface CachedGetEntry {
   data: unknown;
@@ -115,7 +121,7 @@ export class EsiClient {
     }
 
     for (const [k, v] of this.getCache.entries()) {
-      if (v.expiresAt <= now && (!v.etag || now - v.storedAt > REVALIDATION_STALE_WINDOW_MS)) {
+      if (v.expiresAt <= now && now - v.storedAt > REVALIDATION_STALE_WINDOW_MS) {
         this.getCache.delete(k);
       }
     }
@@ -159,7 +165,8 @@ export class EsiClient {
 
   constructor(
     private readonly appRepo: AppRepository,
-    private readonly authService: PkceAuthService
+    private readonly authService: PkceAuthService,
+    private readonly transientRetryDelayMs = DEFAULT_TRANSIENT_5XX_RETRY_DELAY_MS
   ) {}
 
   private async acquireSlot(): Promise<void> {
@@ -266,6 +273,9 @@ export class EsiClient {
         ? normalizeEsiCacheKey(url, options.characterId)
         : null;
     let staleEntry: CachedGetEntry | undefined;
+    if (cacheKey && retryCount > 0) {
+      staleEntry = this.getCache.get(cacheKey);
+    }
     if (cacheKey && retryCount === 0) {
       const now = Date.now();
       const neg = this.negativeCache.get(cacheKey);
@@ -280,9 +290,7 @@ export class EsiClient {
         if (cached.expiresAt > now) {
           return cached.data as T;
         }
-        if (cached.etag) {
-          staleEntry = cached;
-        }
+        staleEntry = cached;
       }
       const existing = this.inFlightGets.get(cacheKey);
       if (existing) {
@@ -299,6 +307,7 @@ export class EsiClient {
       await this.acquireSlot();
       let shouldRetry429 = false;
       let shouldRetry401 = false;
+      let shouldRetry5xx = false;
       let retryWaitMs = 0;
       const startedAt = Date.now();
       try {
@@ -351,22 +360,40 @@ export class EsiClient {
           const errBody = await res.text();
           this.lastError = `ESI ${res.status} on ${normalizedPath}: ${errBody.slice(0, 200)}`;
           this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
-          if (cacheKey && res.status === 404 && normalizedPath.includes('/fleet')) {
-            const now = Date.now();
-            this.negativeCache.set(cacheKey, {
-              error: this.lastError,
-              expiresAt: now + 60_000
-            });
-            this.pruneCaches(now);
-          } else if (cacheKey && res.status === 403 && options.characterId) {
-            const now = Date.now();
-            this.negativeCache.set(cacheKey, {
-              error: this.lastError,
-              expiresAt: now + FORBIDDEN_NEGATIVE_CACHE_MS
-            });
-            this.pruneCaches(now);
+          if (isTransientEsiStatus(res.status)) {
+            if ((!options.method || options.method === 'GET') && retryCount < 1) {
+              shouldRetry5xx = true;
+            } else if (cacheKey && staleEntry) {
+              return staleEntry.data as T;
+            } else {
+              if (cacheKey) {
+                const now = Date.now();
+                this.negativeCache.set(cacheKey, {
+                  error: this.lastError,
+                  expiresAt: now + TRANSIENT_5XX_NEGATIVE_CACHE_MS
+                });
+                this.pruneCaches(now);
+              }
+              throw new Error(this.lastError);
+            }
+          } else {
+            if (cacheKey && res.status === 404 && normalizedPath.includes('/fleet')) {
+              const now = Date.now();
+              this.negativeCache.set(cacheKey, {
+                error: this.lastError,
+                expiresAt: now + 60_000
+              });
+              this.pruneCaches(now);
+            } else if (cacheKey && res.status === 403 && options.characterId) {
+              const now = Date.now();
+              this.negativeCache.set(cacheKey, {
+                error: this.lastError,
+                expiresAt: now + FORBIDDEN_NEGATIVE_CACHE_MS
+              });
+              this.pruneCaches(now);
+            }
+            throw new Error(this.lastError);
           }
-          throw new Error(this.lastError);
         } else {
           this.lastError = null;
           this.rateLimitedUntil = null;
@@ -382,7 +409,8 @@ export class EsiClient {
               now
             );
             const etag = res.headers.get('ETag');
-            if (expiresAt > now || etag) {
+            const cacheControl = res.headers.get('Cache-Control') ?? '';
+            if (!/\bno-store\b/i.test(cacheControl)) {
               this.getCache.set(cacheKey, { data: json, expiresAt, etag, storedAt: now });
               this.pruneCaches(now);
             }
@@ -393,6 +421,9 @@ export class EsiClient {
         if (err instanceof Error && !this.endpointHealth.has(normalizedPath.replace(/\/\d+(?=\/|$)/g, '/{id}'))) {
           this.recordEndpoint(normalizedPath, null, Date.now() - startedAt, err.message);
         }
+        if (cacheKey && staleEntry) {
+          return staleEntry.data as T;
+        }
         throw err;
       } finally {
         this.releaseSlot();
@@ -400,6 +431,10 @@ export class EsiClient {
 
       if (shouldRetry429) {
         await sleep(retryWaitMs);
+        return this.request<T>(path, options, retryCount + 1);
+      }
+      if (shouldRetry5xx) {
+        await sleep(this.transientRetryDelayMs);
         return this.request<T>(path, options, retryCount + 1);
       }
       if (shouldRetry401 && options.characterId) {
@@ -445,6 +480,9 @@ export class EsiClient {
     }
 
     let staleEntry: CachedGetEntry | undefined;
+    if (retryCount > 0) {
+      staleEntry = this.getCache.get(allPagesKey);
+    }
     if (retryCount === 0) {
       const now = Date.now();
       const neg = this.negativeCache.get(allPagesKey);
@@ -459,9 +497,7 @@ export class EsiClient {
         if (cached.expiresAt > now) {
           return cached.data as T[];
         }
-        if (cached.etag) {
-          staleEntry = cached;
-        }
+        staleEntry = cached;
       }
       const existing = this.inFlightGets.get(allPagesKey);
       if (existing) {
@@ -490,8 +526,10 @@ export class EsiClient {
       let totalPages = 1;
       let page1ExpiresAt = Date.now() + 60_000;
       let page1Etag: string | null = null;
+      let page1CacheControl = '';
       let shouldRetry429 = false;
       let shouldRetry401 = false;
+      let shouldRetry5xx = false;
       let retryWaitMs = 0;
       const startedAt = Date.now();
       try {
@@ -539,15 +577,31 @@ export class EsiClient {
           const errBody = await res.text();
           this.lastError = `ESI ${res.status} on ${normalizedPath}: ${errBody.slice(0, 200)}`;
           this.recordEndpoint(normalizedPath, res.status, latencyMs, this.lastError);
-          if (res.status === 403 && options.characterId) {
-            const now = Date.now();
-            this.negativeCache.set(allPagesKey, {
-              error: this.lastError,
-              expiresAt: now + FORBIDDEN_NEGATIVE_CACHE_MS
-            });
-            this.pruneCaches(now);
+          if (isTransientEsiStatus(res.status)) {
+            if (attemptRetry < 1) {
+              shouldRetry5xx = true;
+            } else if (staleEntry) {
+              return staleEntry.data as T[];
+            } else {
+              const now = Date.now();
+              this.negativeCache.set(allPagesKey, {
+                error: this.lastError,
+                expiresAt: now + TRANSIENT_5XX_NEGATIVE_CACHE_MS
+              });
+              this.pruneCaches(now);
+              throw new Error(this.lastError);
+            }
+          } else {
+            if (res.status === 403 && options.characterId) {
+              const now = Date.now();
+              this.negativeCache.set(allPagesKey, {
+                error: this.lastError,
+                expiresAt: now + FORBIDDEN_NEGATIVE_CACHE_MS
+              });
+              this.pruneCaches(now);
+            }
+            throw new Error(this.lastError);
           }
-          throw new Error(this.lastError);
         } else {
           const now = Date.now();
           totalPages = Math.max(1, Number(res.headers.get('X-Pages') ?? '1') || 1);
@@ -557,18 +611,31 @@ export class EsiClient {
             now
           );
           page1Etag = res.headers.get('ETag');
+          page1CacheControl = res.headers.get('Cache-Control') ?? '';
           firstPageItems = (await res.json()) as T[];
           this.lastError = null;
           this.rateLimitedUntil = null;
           this.lastSyncedAt = now;
           this.recordEndpoint(normalizedPath, res.status, latencyMs, null);
         }
+      } catch (err) {
+        if (err instanceof Error && !this.endpointHealth.has(normalizedPath.replace(/\/\d+(?=\/|$)/g, '/{id}'))) {
+          this.recordEndpoint(normalizedPath, null, Date.now() - startedAt, err.message);
+        }
+        if (staleEntry) {
+          return staleEntry.data as T[];
+        }
+        throw err;
       } finally {
         this.releaseSlot();
       }
 
       if (shouldRetry429) {
         await sleep(retryWaitMs);
+        return runAllPages(attemptRetry + 1);
+      }
+      if (shouldRetry5xx) {
+        await sleep(this.transientRetryDelayMs);
         return runAllPages(attemptRetry + 1);
       }
       if (shouldRetry401 && options.characterId) {
@@ -579,7 +646,7 @@ export class EsiClient {
 
       if (totalPages <= 1) {
         const now = Date.now();
-        if (page1ExpiresAt > now || page1Etag) {
+        if (!/\bno-store\b/i.test(page1CacheControl)) {
           this.getCache.set(allPagesKey, {
             data: firstPageItems,
             expiresAt: page1ExpiresAt,
@@ -611,7 +678,7 @@ export class EsiClient {
       }
 
       const now = Date.now();
-      if (minExpiresAt > now) {
+      if (!/\bno-store\b/i.test(page1CacheControl)) {
         this.getCache.set(allPagesKey, {
           data: all,
           expiresAt: minExpiresAt,

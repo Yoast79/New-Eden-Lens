@@ -3,7 +3,9 @@ import { Crosshair, Fuel, LocateFixed, Map as MapIcon, RefreshCw } from 'lucide-
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { getSecurityColorClass } from '@/core/utils/format';
 
@@ -61,7 +63,7 @@ const JUMP_SHIPS: JumpShipSpec[] = [
 export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
   const { navigateToMapSystem, setCynoRangeOverlay, cynoRangeOverlay } = useNavigationState();
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
 
   useEffect(() => {
     setSelectedCharId((prev) => prev ?? activeCharacterId ?? characters[0]?.characterId ?? null);
@@ -87,6 +89,8 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
     }>
   >([]);
   const [loading, setLoading] = useState(false);
+  const [sortField, setSortField] = useState<'solarSystemName' | 'security' | 'regionName' | 'distanceLy' | 'fuel'>('distanceLy');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [destQuery, setDestQuery] = useState<string>('');
   const [destSystem, setDestSystem] = useState<SolarSystemRow | null>(null);
@@ -293,7 +297,7 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {/* Origin System */}
           <div className="relative space-y-1">
             <span className="text-[10px] uppercase tracking-wider text-eve-muted">Starting System</span>
@@ -514,15 +518,28 @@ export function CynoJumpPlannerTab({ activeCharacterId }: ModuleProps) {
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
               <tr className="border-b border-eve-border">
-                <th className="px-3 py-1.5">System</th>
-                <th className="px-3 py-1.5">Sec</th>
-                <th className="px-3 py-1.5">Region</th>
-                <th className="px-3 py-1.5 text-right">Distance (LY)</th>
-                <th className="px-3 py-1.5 text-right">Fuel Required ({ship.fuelType})</th>
+                <SortableHeader label="System" field="solarSystemName" activeField={sortField} direction={sortDir} onSort={(f) => { if (sortField === f) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSortField(f); setSortDir('asc'); } }} className="px-3 py-1.5" />
+                <SortableHeader label="Sec" field="security" activeField={sortField} direction={sortDir} onSort={(f) => { if (sortField === f) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSortField(f); setSortDir('desc'); } }} className="px-3 py-1.5" />
+                <SortableHeader label="Region" field="regionName" activeField={sortField} direction={sortDir} onSort={(f) => { if (sortField === f) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSortField(f); setSortDir('asc'); } }} className="px-3 py-1.5" />
+                <SortableHeader label="Distance (LY)" field="distanceLy" activeField={sortField} direction={sortDir} onSort={(f) => { if (sortField === f) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSortField(f); setSortDir('asc'); } }} align="right" className="px-3 py-1.5" />
+                <SortableHeader label={`Fuel Required (${ship.fuelType})`} field="fuel" activeField={sortField} direction={sortDir} onSort={(f) => { if (sortField === f) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSortField(f); setSortDir('asc'); } }} align="right" className="px-3 py-1.5" />
               </tr>
             </thead>
             <tbody className="divide-y divide-eve-border/50">
-              {inRangeSystems.map((s) => (
+              {inRangeSystems.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-3 py-8 text-center text-eve-muted">
+                    No systems in jump range match the current filter.
+                  </td>
+                </tr>
+              ) : [...inRangeSystems].sort((a, b) => {
+                const dir = sortDir === 'asc' ? 1 : -1;
+                if (sortField === 'solarSystemName') return a.solarSystemName.localeCompare(b.solarSystemName) * dir;
+                if (sortField === 'regionName') return a.regionName.localeCompare(b.regionName) * dir;
+                if (sortField === 'security') return (a.security - b.security) * dir;
+                if (sortField === 'fuel') return (Math.ceil(a.distanceLy * fuelPerLy) - Math.ceil(b.distanceLy * fuelPerLy)) * dir;
+                return (a.distanceLy - b.distanceLy) * dir;
+              }).map((s) => (
                 <tr key={s.solarSystemId} className="hover:bg-eve-elevated/60">
                   <td className="px-3 py-1.5 font-medium text-eve-text">
                     <button

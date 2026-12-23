@@ -49,8 +49,14 @@ const bridgeApi: ElectronBridgeApi = {
     clearSsoSession: () => ipcRenderer.invoke('auth:clearSsoSession')
   },
   esi: {
-    request: (path: string, options?: EsiRequestOptions) =>
-      ipcRenderer.invoke('esi:request', path, options),
+    request: async (path: string, options?: EsiRequestOptions) => {
+      const res = await ipcRenderer.invoke('esi:request', path, options);
+      if (res && typeof res === 'object' && '__esiEnvelope' in res) {
+        if (res.ok) return res.data;
+        throw new Error(res.error || 'ESI request failed');
+      }
+      return res;
+    },
     getStatus: () => ipcRenderer.invoke('esi:getStatus'),
     syncCharacterSnapshot: (characterId: number) =>
       ipcRenderer.invoke('esi:syncCharacterSnapshot', characterId)
@@ -153,8 +159,12 @@ const bridgeApi: ElectronBridgeApi = {
     browseModules: (tab, query, shipTypeId, hullRestricted, fittedTypeIds) =>
       ipcRenderer.invoke('fitting:browseModules', tab, query, shipTypeId, hullRestricted, fittedTypeIds),
     parseEft: (rawText) => ipcRenderer.invoke('fitting:parseEft', rawText),
-    list: (characterId) => ipcRenderer.invoke('fitting:list', characterId),
+    list: (characterId, scope) => ipcRenderer.invoke('fitting:list', characterId, scope),
     save: (input) => ipcRenderer.invoke('fitting:save', input),
+    delete: (id, characterId, scope) => ipcRenderer.invoke('fitting:delete', id, characterId, scope),
+    getPilotClones: (characterId, forceRefresh) =>
+      ipcRenderer.invoke('fitting:getPilotClones', characterId, forceRefresh),
+    resolveImplants: (typeIds) => ipcRenderer.invoke('fitting:resolveImplants', typeIds),
     syncFromEsi: (characterId) => ipcRenderer.invoke('fitting:syncFromEsi', characterId),
     pushToEsi: (characterId, fit) => ipcRenderer.invoke('fitting:pushToEsi', characterId, fit)
   },
