@@ -5,7 +5,9 @@ import type { ModuleProps } from '@shared/types/module';
 import type { StationServiceInfoDto } from '@shared/types/modules-data';
 import { getSecurityColorClass } from '@/core/utils/format';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import {
   formatAutopilotStatus,
   getPilotName,
@@ -41,7 +43,7 @@ const SERVICE_BADGE_LABELS: Record<string, string> = {
 
 export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && activeCharacterId !== null) {
       setSelectedCharId(activeCharacterId);
@@ -56,19 +58,16 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
   const [sysHits, setSysHits] = useState<SolarSystemRow[]>([]);
   const [stations, setStations] = useState<StationServiceInfoDto[]>([]);
   const [loading, setLoading] = useState(false);
-  const [sortCol, setSortCol] = useState<'name' | 'system' | 'jumps' | null>(null);
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [sortCol, setSortCol] = useState<'name' | 'system' | 'jumps'>('jumps');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
   const toggleSort = (col: 'name' | 'system' | 'jumps') => {
     if (sortCol === col) {
-      if (sortDir === 'asc') setSortDir('desc');
-      else setSortCol(null);
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortCol(col);
       setSortDir('asc');
     }
   };
-  const sortArrow = (col: 'name' | 'system' | 'jumps') =>
-    sortCol === col ? (sortDir === 'asc' ? '▲' : '▼') : '⇅';
   const [jumpsBySystem, setJumpsBySystem] = useState<Record<number, number>>({});
   const [originSystemId, setOriginSystemId] = useState<number | null>(null);
 
@@ -364,6 +363,9 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
             </button>
           )}
         </div>
+        <span className="num-mono ml-auto text-[11px] text-eve-muted">
+          {filtered.length.toLocaleString()} structures
+        </span>
       </div>
 
       {destMsg && (
@@ -384,36 +386,28 @@ export function StructureBrowserTab({ activeCharacterId }: ModuleProps) {
         <table className="w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 border-b border-eve-border bg-eve-panel text-[10px] uppercase text-eve-muted">
             <tr>
-              <th className="px-3 py-2">
-                <button
-                  type="button"
-                  onClick={() => toggleSort('name')}
-                  className="inline-flex items-center gap-1 uppercase hover:text-eve-text"
-                >
-                  <span>Station / Structure</span>
-                  <span className="text-[9px]">{sortArrow('name')}</span>
-                </button>
-              </th>
-              <th className="px-3 py-2">
-                <button
-                  type="button"
-                  onClick={() => toggleSort('system')}
-                  className="inline-flex items-center gap-1 uppercase hover:text-eve-text"
-                >
-                  <span>System</span>
-                  <span className="text-[9px]">{sortArrow('system')}</span>
-                </button>
-              </th>
-              <th className="px-3 py-2 text-right">
-                <button
-                  type="button"
-                  onClick={() => toggleSort('jumps')}
-                  className="inline-flex items-center gap-1 uppercase hover:text-eve-text"
-                >
-                  <span>Jumps</span>
-                  <span className="text-[9px]">{sortArrow('jumps')}</span>
-                </button>
-              </th>
+              <SortableHeader
+                label="Station / Structure"
+                field="name"
+                activeField={sortCol}
+                direction={sortDir}
+                onSort={toggleSort}
+              />
+              <SortableHeader
+                label="System"
+                field="system"
+                activeField={sortCol}
+                direction={sortDir}
+                onSort={toggleSort}
+              />
+              <SortableHeader
+                label="Jumps"
+                field="jumps"
+                activeField={sortCol}
+                direction={sortDir}
+                onSort={toggleSort}
+                align="right"
+              />
               <th className="px-3 py-2">Services</th>
               <th className="px-3 py-2 text-right">Action</th>
             </tr>

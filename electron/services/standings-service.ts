@@ -126,7 +126,7 @@ export class StandingsService {
       if (corpId) {
         seenCorpIds.add(corpId);
         orgIdsToResolve.push(corpId);
-        if (c.scopes.includes('esi-corporations.read_contacts.v1')) {
+        if (corpId >= 2_000_000 && c.scopes.includes('esi-corporations.read_contacts.v1')) {
           const list = corpCandidates.get(corpId) ?? [];
           list.push(c.characterId);
           corpCandidates.set(corpId, list);
@@ -183,11 +183,11 @@ export class StandingsService {
     // Resolve org names first
     await this.ensureNames(orgIdsToResolve);
 
-    // Corporation contacts (deduplicated per corp, trying scoped candidates)
+    // Corporation contacts (deduplicated per corp, trying up to 2 scoped candidates)
     for (const [corpId, candidateIds] of corpCandidates.entries()) {
       let contacts: EsiContactRow[] = [];
       let labels: EsiContactLabel[] = [];
-      for (const charId of candidateIds) {
+      for (const charId of candidateIds.slice(0, 2)) {
         const res = await this.esiClient
           .request<EsiContactRow[]>(`/corporations/${corpId}/contacts/`, {
             characterId: charId
@@ -218,11 +218,11 @@ export class StandingsService {
       }
     }
 
-    // Alliance contacts (deduplicated per alliance, trying scoped candidates)
+    // Alliance contacts (deduplicated per alliance, trying up to 2 scoped candidates)
     for (const [allianceId, candidateIds] of allianceCandidates.entries()) {
       let contacts: EsiContactRow[] = [];
       let labels: EsiContactLabel[] = [];
-      for (const charId of candidateIds) {
+      for (const charId of candidateIds.slice(0, 2)) {
         const res = await this.esiClient
           .request<EsiContactRow[]>(`/alliances/${allianceId}/contacts/`, {
             characterId: charId
@@ -333,7 +333,7 @@ export class StandingsService {
           characters?: Array<{ id: number; name: string }>;
           corporations?: Array<{ id: number; name: string }>;
           alliances?: Array<{ id: number; name: string }>;
-        }>('/universe/ids', {
+        }>('/universe/ids/', {
           method: 'POST',
           body: [cleanName]
         });
@@ -376,11 +376,12 @@ export class StandingsService {
       sourceLabel: input.sourceLabel?.trim() || 'In-App',
       notes: input.notes ?? ''
     });
+    this.intelService.invalidateStandingsCache();
     if (this.overviewCache) {
       const manual = this.intelService.listManualStandings();
       const nonManual = this.overviewCache.data.entries.filter((e) => e.source !== 'manual');
       const manualEntries: StandingEntryDto[] = manual.map((m) => ({
-        id: `manual-${m.id}`,
+        id: `manual:${m.id}`,
         source: 'manual',
         manualId: m.id,
         ownerKind: 'manual',
@@ -390,7 +391,7 @@ export class StandingsService {
         targetName: m.targetName,
         targetType: 'unknown',
         standing: m.standing,
-        labels: [m.sourceLabel || 'In-App'],
+        labels: [],
         notes: m.notes ?? '',
         updatedAt: m.updatedAt
       }));
@@ -417,12 +418,37 @@ export class StandingsService {
   }
 
   saveNote(targetId: number, notes: string): void {
+    const trimmed = notes.trim();
     this.db.run(
       `INSERT INTO standing_notes (target_id, notes, updated_at)
        VALUES (?, ?, ?)
        ON CONFLICT(target_id) DO UPDATE SET notes = excluded.notes, updated_at = excluded.updated_at`,
-      [targetId, notes.trim(), Date.now()]
+      [targetId, trimmed, Date.now()]
     );
-    this.invalidateCache();
+    if (this.overviewCache) {
+      this.overviewCache = {
+        fetchedAt: this.overviewCache.fetchedAt,
+        data: {
+          ...this.overviewCache.data,
+          entries: this.overviewCache.data.entries.map((entry) =>
+            entry.targetId === targetId ? { ...entry, notes: trimmed } : entry
+          )
+        }
+      };
+    }
+    this.intelService.invalidateStandingsCache();
+  }
+
+  removeManualStandingFromCache(manualId: number): void {
+    if (this.overviewCache) {
+      this.overviewCache = {
+        fetchedAt: this.overviewCache.fetchedAt,
+        data: {
+          ...this.overviewCache.data,
+          entries: this.overviewCache.data.entries.filter((entry) => entry.manualId !== manualId)
+        }
+      };
+    }
+    this.intelService.invalidateStandingsCache();
   }
 }

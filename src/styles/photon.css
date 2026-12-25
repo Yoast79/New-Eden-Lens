@@ -252,3 +252,17 @@ textarea::selection {
   color: #0b0e14;
 }
 
+img,
+svg,
+button,
+[role='button'],
+summary,
+label {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+img {
+  -webkit-user-drag: none;
+}
+

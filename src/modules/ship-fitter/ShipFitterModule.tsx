@@ -13,6 +13,7 @@ import {
   Info,
   Plus,
   Power,
+  RefreshCw,
   Save,
   Search,
   Shield,
@@ -22,18 +23,110 @@ import {
   X
 } from 'lucide-react';
 import type { InvTypeRow } from '@shared/types/esi';
+import { formatSkillLevelRoman } from '@shared/utils/skillDependencies';
 import type { ModuleProps } from '@shared/types/module';
 import type {
+  FittingImplantInfoDto,
   FittingModuleDetail,
+  FittingScope,
+  FittingScopeFilter,
   FittingSlotItem,
   FittingStatsDto,
+  PilotClonesForFittingDto,
   SavedFittingRow
 } from '@shared/types/modules-data';
+
+export interface CloneStatDelta {
+  label: string;
+  formatted: string;
+  positive: boolean;
+}
+
+/**
+ * Computes non-zero stat deltas between an implanted simulation and a no-implant baseline.
+ */
+export function computeCloneStatDeltas(
+  current: FittingStatsDto,
+  baseline: FittingStatsDto
+): CloneStatDelta[] {
+  const deltas: CloneStatDelta[] = [];
+  const pushDelta = (
+    label: string,
+    diff: number,
+    unit: string,
+    higherBetter: boolean,
+    decimals = 1
+  ) => {
+    if (Math.abs(diff) < 0.01) return;
+    const sign = diff > 0 ? '+' : '';
+    const formattedNum =
+      label === 'EHP' && Math.abs(diff) >= 1000
+        ? `${sign}${(diff / 1000).toFixed(2)}k`
+        : Number.isInteger(diff) || decimals === 0
+          ? `${sign}${Math.round(diff).toLocaleString()}`
+          : `${sign}${diff.toFixed(decimals)}`;
+    deltas.push({
+      label,
+      formatted: `${formattedNum}${unit ? ` ${unit}` : ''}`,
+      positive: higherBetter ? diff > 0 : diff < 0
+    });
+  };
+
+  pushDelta('DPS', current.dps - baseline.dps, 'dps', true, 1);
+  pushDelta('EHP', current.ehp - baseline.ehp, 'ehp', true, 0);
+  pushDelta('Cap', (current.capCapacity ?? 0) - (baseline.capCapacity ?? 0), 'GJ', true, 0);
+  pushDelta('CPU', current.cpuMax - baseline.cpuMax, 'tf', true, 1);
+  pushDelta('PG', current.pgMax - baseline.pgMax, 'MW', true, 1);
+  pushDelta('Vel', current.maxVelocity - baseline.maxVelocity, 'm/s', true, 0);
+  pushDelta('Align', current.alignTimeSec - baseline.alignTimeSec, 's', false, 2);
+
+  return deltas;
+}
+
+function applyT3dMode(
+  raw: FittingStatsDto | null,
+  isT3D: boolean,
+  t3dMode: 'defense' | 'travel' | 'sniper'
+): FittingStatsDto | null {
+  if (!raw || !isT3D) return raw;
+  if (t3dMode === 'defense') {
+    const boostResist = (arr: [number, number, number, number]): [number, number, number, number] =>
+      arr.map((r) => Math.min(99.9, +(100 - (100 - r) * 0.667).toFixed(1))) as [
+        number,
+        number,
+        number,
+        number
+      ];
+    return {
+      ...raw,
+      ehp: Math.round(raw.ehp * 1.333),
+      shieldHp: Math.round(raw.shieldHp * 1.333),
+      armorHp: Math.round(raw.armorHp * 1.333),
+      resists: {
+        shield: boostResist(raw.resists.shield),
+        armor: boostResist(raw.resists.armor),
+        hull: raw.resists.hull
+      }
+    };
+  }
+  if (t3dMode === 'travel') {
+    return {
+      ...raw,
+      maxVelocity: Math.round(raw.maxVelocity * 1.667),
+      alignTimeSec: +(raw.alignTimeSec * 0.5).toFixed(2)
+    };
+  }
+  return {
+    ...raw,
+    targetingRangeKm: +(raw.targetingRangeKm * 1.333).toFixed(1)
+  };
+}
 import { EveIcon } from '@/core/components/EveIcon';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { ModalShell } from '@/core/components/ModalShell';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { parseEveClipboard } from '@/core/parsers/eveClipboard';
 import { formatIsk } from '@/core/utils/format';
 
@@ -122,6 +215,15 @@ function formatDurationSec(sec: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+function summarizeCloneImplants(implants: Array<{ name: string; slot: number | null }>): string {
+  if (implants.length === 0) return '';
+  const preview = implants
+    .slice(0, 2)
+    .map((imp) => `${imp.slot !== null ? `S${imp.slot} ` : ''}${imp.name}`)
+    .join(', ');
+  return implants.length > 2 ? `${preview} +${implants.length - 2} more` : preview;
+}
+
 const ACTIVE_FIT_STORAGE_KEY = 'new-eden-lens:active-fit:v1';
 const FIT_TABS_STORAGE_KEY = 'new-eden-lens:fit-tabs:v1';
 const MAX_FIT_TABS = 3;
@@ -172,7 +274,7 @@ function loadInitialTabs(): { tabs: FitTabState[]; activeId: string } {
 
 export function ShipFitterModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && activeCharacterId !== null) {
       setSelectedCharId(activeCharacterId);
@@ -199,44 +301,21 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const [shipTypeId, setShipTypeId] = useState<number>(activeTab.shipTypeId);
   const [items, setItems] = useState<FittingSlotItem[]>(activeTab.items);
   const [rawStats, setRawStats] = useState<FittingStatsDto | null>(null);
+  const [rawBaselineStats, setRawBaselineStats] = useState<FittingStatsDto | null>(null);
+  const [pushingFitId, setPushingFitId] = useState<number | string | null>(null);
   const [t3dMode, setT3dMode] = useState<'defense' | 'travel' | 'sniper'>('defense');
   const T3D_TYPE_IDS = useMemo(() => new Set([34317, 34562, 34828, 35683]), []);
   const isT3D = T3D_TYPE_IDS.has(shipTypeId);
 
-  const stats = useMemo<FittingStatsDto | null>(() => {
-    if (!rawStats || !isT3D) return rawStats;
-    if (t3dMode === 'defense') {
-      const boostResist = (arr: [number, number, number, number]): [number, number, number, number] =>
-        arr.map((r) => Math.min(99.9, +(100 - (100 - r) * 0.667).toFixed(1))) as [
-          number,
-          number,
-          number,
-          number
-        ];
-      return {
-        ...rawStats,
-        ehp: Math.round(rawStats.ehp * 1.333),
-        shieldHp: Math.round(rawStats.shieldHp * 1.333),
-        armorHp: Math.round(rawStats.armorHp * 1.333),
-        resists: {
-          shield: boostResist(rawStats.resists.shield),
-          armor: boostResist(rawStats.resists.armor),
-          hull: rawStats.resists.hull
-        }
-      };
-    }
-    if (t3dMode === 'travel') {
-      return {
-        ...rawStats,
-        maxVelocity: Math.round(rawStats.maxVelocity * 1.667),
-        alignTimeSec: +(rawStats.alignTimeSec * 0.5).toFixed(2)
-      };
-    }
-    return {
-      ...rawStats,
-      targetingRangeKm: +(rawStats.targetingRangeKm * 1.333).toFixed(1)
-    };
-  }, [rawStats, isT3D, t3dMode]);
+  const stats = useMemo<FittingStatsDto | null>(
+    () => applyT3dMode(rawStats, isT3D, t3dMode),
+    [rawStats, isT3D, t3dMode]
+  );
+  const baselineStats = useMemo<FittingStatsDto | null>(
+    () => applyT3dMode(rawBaselineStats, isT3D, t3dMode),
+    [rawBaselineStats, isT3D, t3dMode]
+  );
+  const isSimLoading = stats === null;
   const [savedFits, setSavedFits] = useState<SavedFittingRow[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -244,7 +323,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     activeTab.skillMode
   );
   const [priceRegionId, setPriceRegionId] = useState<number>(activeTab.priceRegionId);
-  const [simImplants, setSimImplants] = useState<InvTypeRow[]>([]);
+  const [simImplants, setSimImplants] = useState<FittingImplantInfoDto[]>([]);
   const [implantModalOpen, setImplantModalOpen] = useState(false);
   const [implantQuery, setImplantQuery] = useState('');
   const [implantHits, setImplantHits] = useState<InvTypeRow[]>([]);
@@ -252,8 +331,15 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const [skillsModalOpen, setSkillsModalOpen] = useState(false);
   const [buyAllOpen, setBuyAllOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [saveScope, setSaveScope] = useState<FittingScope>('character');
+  const [saveOwnerLabel, setSaveOwnerLabel] = useState('');
   const [saveLabel, setSaveLabel] = useState<string>('DPS');
   const [saveDescription, setSaveDescription] = useState('');
+  const [fitScopeFilter, setFitScopeFilter] = useState<FittingScopeFilter>('all');
+  const [pendingDeleteFit, setPendingDeleteFit] = useState<SavedFittingRow | null>(null);
+  const [pilotClones, setPilotClones] = useState<PilotClonesForFittingDto | null>(null);
+  const [clonesLoading, setClonesLoading] = useState(false);
+  const [cloneMode, setCloneMode] = useState<'none' | 'active' | 'custom' | `jump:${number}`>('active');
   const [pendingEftRaw, setPendingEftRaw] = useState<string | null>(null);
   const [pendingShipSelect, setPendingShipSelect] = useState<{
     shipTypeId: number;
@@ -329,6 +415,54 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     }
   };
 
+  const loadPilotClones = useCallback(
+    async (forceRefresh = false) => {
+      if (!effectiveCharId) {
+        setPilotClones(null);
+        return;
+      }
+      setClonesLoading(true);
+      try {
+        const res = await window.eveLens.fitting.getPilotClones(effectiveCharId, forceRefresh);
+        setPilotClones(res);
+        setCloneMode((prev) => {
+          if (!prev.startsWith('jump:')) return prev;
+          const jcId = Number(prev.slice(5));
+          return res.jumpClones.some((jc) => jc.jumpCloneId === jcId) ? prev : 'active';
+        });
+      } catch {
+        // leave prior clone state if offline
+      } finally {
+        setClonesLoading(false);
+      }
+    },
+    [effectiveCharId]
+  );
+
+  useEffect(() => {
+    void loadPilotClones(false);
+  }, [loadPilotClones]);
+
+  const effectiveImplantDetails = useMemo<FittingImplantInfoDto[]>(() => {
+    if (cloneMode === 'none') return [];
+    if (cloneMode === 'custom') {
+      return simImplants;
+    }
+    if (cloneMode === 'active') {
+      return pilotClones?.activeImplants ?? [];
+    }
+    if (cloneMode.startsWith('jump:')) {
+      const jcId = Number(cloneMode.slice(5));
+      return pilotClones?.jumpClones.find((jc) => jc.jumpCloneId === jcId)?.implants ?? [];
+    }
+    return [];
+  }, [cloneMode, pilotClones, simImplants]);
+
+  const effectiveImplantTypeIds = useMemo(
+    () => effectiveImplantDetails.map((i) => i.typeId),
+    [effectiveImplantDetails]
+  );
+
   useEffect(() => {
     if (!compareOpen) {
       setCompareTabStats([]);
@@ -345,7 +479,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         const override = t.skillMode === 'character' ? null : Number(t.skillMode);
         const s = await window.eveLens.fitting.simulate(t.shipTypeId, t.items, effectiveCharId, {
           skillOverrideLevel: override,
-          implantTypeIds: simImplants.map((i) => i.typeId),
+          implantTypeIds: effectiveImplantTypeIds,
           priceRegionId: t.priceRegionId
         });
         return { tabId: t.id, fitName: t.fitName, stats: s };
@@ -356,7 +490,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     return () => {
       cancelled = true;
     };
-  }, [compareOpen, fitTabs, effectiveCharId, simImplants]);
+  }, [compareOpen, fitTabs, effectiveCharId, effectiveImplantTypeIds]);
   const [chargePickerTarget, setChargePickerTarget] = useState<{
     slot: FittingSlotItem['slot'];
     indexInSlot: number;
@@ -382,7 +516,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const [dragOverSlot, setDragOverSlot] = useState<string | null>(null);
 
   const loadSaved = useCallback(async () => {
-    const list = await window.eveLens.fitting.list(effectiveCharId);
+    const list = await window.eveLens.fitting.list(effectiveCharId, 'all');
     setSavedFits(list);
   }, [effectiveCharId]);
 
@@ -390,25 +524,44 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     void loadSaved();
   }, [loadSaved]);
 
+  const filteredSavedFits = useMemo(() => {
+    if (fitScopeFilter === 'all') return savedFits;
+    return savedFits.filter((f) => (f.scope ?? 'character') === fitScopeFilter);
+  }, [savedFits, fitScopeFilter]);
+
   const recalcSeqRef = useRef(0);
+  const hasInitialSimRef = useRef(false);
 
   const recalc = useCallback(async () => {
     const seq = ++recalcSeqRef.current;
     const override = skillMode === 'character' ? null : Number(skillMode);
-    const s = await window.eveLens.fitting.simulate(shipTypeId, items, effectiveCharId, {
-      skillOverrideLevel: override,
-      implantTypeIds: simImplants.map((i) => i.typeId),
-      priceRegionId
-    });
+    const hasImplants = effectiveImplantTypeIds.length > 0;
+    const [s, base] = await Promise.all([
+      window.eveLens.fitting.simulate(shipTypeId, items, effectiveCharId, {
+        skillOverrideLevel: override,
+        implantTypeIds: effectiveImplantTypeIds,
+        priceRegionId
+      }),
+      hasImplants
+        ? window.eveLens.fitting.simulate(shipTypeId, items, effectiveCharId, {
+            skillOverrideLevel: override,
+            implantTypeIds: [],
+            priceRegionId
+          })
+        : Promise.resolve(null)
+    ]);
     if (seq === recalcSeqRef.current) {
+      hasInitialSimRef.current = true;
       setRawStats(s);
+      setRawBaselineStats(base);
     }
-  }, [shipTypeId, items, effectiveCharId, skillMode, simImplants, priceRegionId]);
+  }, [shipTypeId, items, effectiveCharId, skillMode, effectiveImplantTypeIds, priceRegionId]);
 
   useEffect(() => {
+    const delayMs = hasInitialSimRef.current ? 150 : 0;
     const t = setTimeout(() => {
       void recalc();
-    }, 150);
+    }, delayMs);
     return () => clearTimeout(t);
   }, [recalc]);
 
@@ -738,7 +891,9 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const handleSaveLocal = async () => {
     const desc = saveDescription.trim() ? `[${saveLabel}] ${saveDescription.trim()}` : `[${saveLabel}]`;
     const list = await window.eveLens.fitting.save({
-      characterId: effectiveCharId,
+      characterId: saveScope === 'character' ? effectiveCharId : null,
+      scope: saveScope,
+      ownerLabel: saveScope === 'character' ? '' : saveOwnerLabel.trim(),
       name: fitName,
       shipTypeId,
       description: desc,
@@ -747,7 +902,8 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
     });
     setSavedFits(list);
     setSaveModalOpen(false);
-    setStatusMsg(`Saved "${fitName}" [${saveLabel}] to local SQLite.`);
+    setSaveOwnerLabel('');
+    setStatusMsg(`Saved "${fitName}" [${saveScope.toUpperCase()} · ${saveLabel}] to local SQLite.`);
   };
 
   const resolveSlotEntries = useCallback(
@@ -1176,8 +1332,12 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
   const copySkillPlan = async () => {
     if (!stats?.missingSkills.length) return;
-    const roman = ['', 'I', 'II', 'III', 'IV', 'V'];
-    const lines = stats.missingSkills.map((s) => `${s.skillName} ${roman[s.requiredLevel] ?? s.requiredLevel}`);
+    const lines: string[] = [];
+    for (const s of stats.missingSkills) {
+      for (let lvl = s.currentLevel + 1; lvl <= s.requiredLevel; lvl++) {
+        lines.push(`${s.skillName} ${formatSkillLevelRoman(lvl)}`);
+      }
+    }
     await window.eveLens.clipboard.writeText(lines.join('\n'));
     setStatusMsg('Copied Skill Plan to clipboard (ready to paste in EVE Skill Plans).');
   };
@@ -1191,7 +1351,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
   const calState = getResourceState(stats?.calibrationUsed ?? 0, stats?.calibrationMax ?? 400);
 
   return (
-    <div className="flex h-full flex-col gap-2 p-2.5 overflow-hidden">
+    <div className="flex h-full flex-col gap-3 p-4 overflow-hidden">
       {/* Multi-Fit Workspace Tabs (up to 3 simultaneous fittings) */}
       <div className="flex items-center gap-1.5 px-0.5 text-[11px]">
         {fitTabs.map((tab) => {
@@ -1268,12 +1428,62 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
             <option value="0">Skills: All Level 0</option>
           </select>
 
+          <div className="inline-flex items-center gap-1">
+            <select
+              aria-label="Simulation Clone"
+              value={cloneMode}
+              onChange={(e) => setCloneMode(e.target.value as typeof cloneMode)}
+              title={
+                effectiveImplantDetails.length > 0
+                  ? effectiveImplantDetails
+                      .map((imp) => `${imp.slot !== null ? `S${imp.slot} ` : ''}${imp.name}`)
+                      .join('\n')
+                  : 'No implants active'
+              }
+              className="max-w-[260px] border border-eve-border bg-eve-bg px-2 py-1 text-xs text-eve-text"
+            >
+              <option value="none">Clone: No Implants</option>
+              <option value="active">
+                {`Clone: Active (${pilotClones?.activeImplants.length ?? 0} imp)${
+                  pilotClones?.activeImplants.length
+                    ? ` - ${summarizeCloneImplants(pilotClones.activeImplants)}`
+                    : ''
+                }`}
+              </option>
+              {(pilotClones?.jumpClones ?? []).map((jc) => (
+                <option key={jc.jumpCloneId} value={`jump:${jc.jumpCloneId}`}>
+                  {`Jump: ${jc.name}${jc.locationName ? ` (${jc.locationName})` : ''} (${jc.implants.length} imp)${
+                    jc.implants.length ? ` - ${summarizeCloneImplants(jc.implants)}` : ''
+                  }`}
+                </option>
+              ))}
+              <option value="custom">
+                {`Clone: Custom (${simImplants.length} imp)${
+                  simImplants.length
+                    ? ` - ${summarizeCloneImplants(simImplants)}`
+                    : ''
+                }`}
+              </option>
+            </select>
+            {effectiveCharId && (
+              <button
+                type="button"
+                onClick={() => void loadPilotClones(true)}
+                disabled={clonesLoading}
+                title="Refresh pilot active implants and jump clones from ESI"
+                className="border border-eve-border bg-eve-bg p-1 text-eve-muted hover:border-eve-accent hover:text-eve-accent disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${clonesLoading ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => setImplantModalOpen(true)}
             className="inline-flex items-center gap-1 border border-eve-border bg-eve-bg px-2 py-1 text-[11px] text-eve-text hover:border-eve-accent"
           >
-            Implants ({simImplants.length})
+            Implants ({effectiveImplantTypeIds.length})
           </button>
 
           <button
@@ -1400,6 +1610,80 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         </div>
       </div>
 
+      {cloneMode !== 'none' && (
+        <div
+          aria-label="Active Clone Implants"
+          className="photon-panel relative z-20 flex flex-wrap items-center gap-1.5 px-3 py-1.5 text-[10px]"
+        >
+          <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-eve-muted">
+            <Cpu className="h-3 w-3 shrink-0 text-eve-accent" />
+            {cloneMode === 'active'
+              ? 'Active Clone'
+              : cloneMode === 'custom'
+                ? 'Custom Implants'
+                : `Jump: ${
+                    pilotClones?.jumpClones.find((jc) => `jump:${jc.jumpCloneId}` === cloneMode)?.name ?? 'Clone'
+                  }`}
+            :
+          </span>
+          {effectiveImplantDetails.length === 0 ? (
+            <span className="text-eve-muted">No implants installed</span>
+          ) : (
+            effectiveImplantDetails.map((imp) => {
+              const summaryLines = [
+                `${imp.slot !== null ? `Slot S${imp.slot} · ` : ''}${imp.name}`,
+                ...(imp.effects ?? []),
+                ...(imp.description ? [imp.description] : [])
+              ];
+              return (
+                <div key={imp.typeId} className="group relative">
+                  <span
+                    title={summaryLines.join('\n')}
+                    className="inline-flex cursor-default items-center gap-1 border border-eve-border bg-eve-bg px-1.5 py-0.5 text-eve-text group-hover:border-eve-accent"
+                  >
+                    {imp.slot !== null && (
+                      <span className="font-mono font-semibold text-eve-accent">S{imp.slot}</span>
+                    )}
+                    <span>{imp.name}</span>
+                  </span>
+                  <div className="pointer-events-none absolute left-0 top-full z-50 mt-1 hidden w-72 border border-eve-border-strong bg-eve-panel p-2.5 text-left shadow-2xl group-hover:block">
+                    <div className="flex items-center justify-between gap-2 border-b border-eve-border pb-1">
+                      <span className="text-[11px] font-semibold text-eve-text">{imp.name}</span>
+                      {imp.slot !== null && (
+                        <span className="shrink-0 font-mono text-[10px] font-semibold text-eve-accent">
+                          Slot {imp.slot}
+                        </span>
+                      )}
+                    </div>
+                    {imp.effects && imp.effects.length > 0 && (
+                      <ul className="mt-1.5 space-y-0.5 text-[11px] text-emerald-300">
+                        {imp.effects.map((eff, idx) => (
+                          <li key={idx}>• {eff}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {imp.description ? (
+                      <p className="mt-1.5 text-[10px] leading-relaxed text-eve-muted">
+                        {imp.description}
+                      </p>
+                    ) : (!imp.effects || imp.effects.length === 0) && (
+                      <p className="mt-1.5 text-[10px] text-eve-muted">Active in simulated clone</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+          <button
+            type="button"
+            onClick={() => setImplantModalOpen(true)}
+            className="ml-auto border border-eve-border bg-eve-bg px-2 py-0.5 text-[10px] text-eve-muted hover:border-eve-accent hover:text-eve-text"
+          >
+            Edit
+          </button>
+        </div>
+      )}
+
       {statusMsg && (
         <div
           role="status"
@@ -1417,7 +1701,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[290px_1fr_300px]">
         {/* LEFT PANE: Hardware & Hull Browser */}
         <div className="photon-panel flex min-h-0 flex-col">
-          <div className="grid grid-cols-3 border-b border-eve-border bg-eve-panel text-[11px] font-semibold">
+          <div className="grid grid-cols-4 border-b border-eve-border bg-eve-panel text-[11px] font-semibold">
             {(
               [
                 ['hulls', 'Hulls & Fits'],
@@ -1584,43 +1868,146 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   </div>
                 </>
               ) : (
-                <div className="flex-1 space-y-1 overflow-y-auto">
-                  {savedFits.length === 0 ? (
-                    <div className="p-4 text-center text-[11px] text-eve-muted">
-                      No saved fittings yet. Click Save to store a fit.
-                    </div>
-                  ) : (
-                    savedFits.map((sf) => (
+                <div className="flex flex-1 flex-col gap-1.5 overflow-hidden">
+                  <div className="grid grid-cols-4 gap-1 text-[10px] font-semibold uppercase">
+                    {(
+                      [
+                        ['all', `All (${savedFits.length})`],
+                        [
+                          'character',
+                          `Char (${savedFits.filter((f) => (f.scope ?? 'character') === 'character').length})`
+                        ],
+                        [
+                          'corporation',
+                          `Corp (${savedFits.filter((f) => f.scope === 'corporation').length})`
+                        ],
+                        [
+                          'alliance',
+                          `Ally (${savedFits.filter((f) => f.scope === 'alliance').length})`
+                        ]
+                      ] as Array<[FittingScopeFilter, string]>
+                    ).map(([scopeId, lbl]) => (
                       <button
-                        key={sf.id}
+                        key={scopeId}
                         type="button"
-                        onClick={() => {
-                          if (items.length > 0) {
-                            setPendingShipSelect({
-                              shipTypeId: sf.shipTypeId,
-                              fitName: sf.name,
-                              items: sf.items,
-                              label: `${sf.name} (${sf.shipName})`
-                            });
-                          } else {
-                            setFitName(sf.name);
-                            setShipTypeId(sf.shipTypeId);
-                            setItems(sf.items);
-                          }
-                        }}
-                        className="flex w-full items-center gap-2 border border-eve-border bg-eve-bg/60 px-2 py-1.5 text-left hover:border-eve-accent"
+                        onClick={() => setFitScopeFilter(scopeId)}
+                        className={`border py-1 transition-colors ${
+                          fitScopeFilter === scopeId
+                            ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                            : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                        }`}
                       >
-                        <EveIcon path={`types/${sf.shipTypeId}/render?size=64`} size={26} alt={sf.shipName} />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-semibold text-eve-text">{sf.name}</div>
-                          <div className="truncate text-[10px] text-eve-muted">
-                            {sf.shipName}
-                            {sf.description ? ` · ${sf.description}` : ''}
-                          </div>
-                        </div>
+                        {lbl}
                       </button>
-                    ))
-                  )}
+                    ))}
+                  </div>
+                  <div className="flex-1 space-y-1 overflow-y-auto">
+                    {filteredSavedFits.length === 0 ? (
+                      <div className="p-4 text-center text-[11px] text-eve-muted">
+                        No saved fittings in this scope yet. Click Save to store a fit.
+                      </div>
+                    ) : (
+                      filteredSavedFits.map((sf) => {
+                        const sfScope = sf.scope ?? 'character';
+                        return (
+                          <div
+                            key={sf.id}
+                            className="flex items-center gap-1 border border-eve-border bg-eve-bg/60 pr-1 hover:border-eve-accent"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (items.length > 0) {
+                                  setPendingShipSelect({
+                                    shipTypeId: sf.shipTypeId,
+                                    fitName: sf.name,
+                                    items: sf.items,
+                                    label: `${sf.name} (${sf.shipName})`
+                                  });
+                                } else {
+                                  setFitName(sf.name);
+                                  setShipTypeId(sf.shipTypeId);
+                                  setItems(sf.items);
+                                }
+                              }}
+                              className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left"
+                            >
+                              <EveIcon path={`types/${sf.shipTypeId}/render?size=64`} size={26} alt={sf.shipName} />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="truncate text-xs font-semibold text-eve-text">{sf.name}</span>
+                                  <span
+                                    className={`shrink-0 border px-1 py-0.5 text-[9px] font-bold uppercase ${
+                                      sfScope === 'corporation'
+                                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                                        : sfScope === 'alliance'
+                                          ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+                                          : 'border-eve-border bg-eve-panel text-eve-muted'
+                                    }`}
+                                  >
+                                    {sfScope === 'corporation' ? 'CORP' : sfScope === 'alliance' ? 'ALLIANCE' : 'CHAR'}
+                                  </span>
+                                  {sf.esiFittingId !== null && (
+                                    <span className="shrink-0 border border-eve-accent/40 bg-eve-accent-muted px-1 text-[9px] font-semibold text-eve-accent">
+                                      ESI
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="truncate text-[10px] text-eve-muted">
+                                  {sf.shipName}
+                                  {sf.ownerLabel ? ` · ${sf.ownerLabel}` : ''}
+                                  {sf.description ? ` · ${sf.description}` : ''}
+                                </div>
+                              </div>
+                            </button>
+                            {(sfScope === 'corporation' || sfScope === 'alliance') && effectiveCharId !== null && (
+                              <button
+                                type="button"
+                                disabled={pushingFitId === sf.id}
+                                aria-label="Push doctrine to EVE"
+                                title={`Push "${sf.name}" to ${selectedPilotName ?? 'selected pilot'}'s EVE fittings`}
+                                onClick={async () => {
+                                  setPushingFitId(sf.id);
+                                  try {
+                                    await window.eveLens.fitting.pushToEsi(effectiveCharId, {
+                                      name: sf.name,
+                                      shipTypeId: sf.shipTypeId,
+                                      description:
+                                        sf.description ||
+                                        `${sfScope === 'alliance' ? 'Alliance' : 'Corp'} Doctrine`,
+                                      items: sf.items
+                                    });
+                                    setStatusMsg(
+                                      `Pushed "${sf.name}" to ${selectedPilotName ?? 'pilot'}'s EVE fittings.`
+                                    );
+                                  } catch (err) {
+                                    setStatusMsg(
+                                      `Failed to push "${sf.name}": ${err instanceof Error ? err.message : String(err)}`
+                                    );
+                                  } finally {
+                                    setPushingFitId(null);
+                                  }
+                                }}
+                                className="p-1 text-eve-muted hover:text-eve-accent disabled:opacity-40"
+                              >
+                                <Upload className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {sf.esiFittingId === null && (
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteFit(sf)}
+                                title="Delete local fitting"
+                                className="p-1 text-eve-muted hover:text-eve-danger"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1979,10 +2366,12 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
           <div className="relative flex w-full items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <span className="font-bold uppercase tracking-wider text-eve-text">
-                {stats?.shipName ?? 'Ship Fitting'}
+                {stats?.shipName ?? (fitName.trim() || 'Simulating...')}
               </span>
               <span className="text-[10px] text-eve-muted">
-                {highCount}H · {midCount}M · {lowCount}L · {rigCount}R
+                {isSimLoading
+                  ? 'Simulating...'
+                  : `${highCount}H · ${midCount}M · ${lowCount}L · ${rigCount}R`}
               </span>
               <button
                 type="button"
@@ -2116,7 +2505,7 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
               <div className="pointer-events-none absolute left-1 top-1 text-left text-[10px] leading-tight">
                 <div className="uppercase tracking-wider text-eve-muted">Calibration</div>
                 <div className={`num-mono font-bold ${calState.textClass}`}>
-                  {stats?.calibrationUsed ?? 0} / {stats?.calibrationMax ?? 400}
+                  {isSimLoading ? '- / -' : `${stats.calibrationUsed} / ${stats.calibrationMax}`}
                 </div>
               </div>
 
@@ -2279,11 +2668,11 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
               <div className="pointer-events-none absolute bottom-1 right-1 text-right text-[11px] leading-tight">
                 <div className="text-[10px] uppercase tracking-wider text-eve-muted">CPU</div>
                 <div className={`num-mono font-bold ${cpuState.textClass}`}>
-                  {stats?.cpuUsed ?? 0} / {stats?.cpuMax ?? 0} tf
+                  {isSimLoading ? '- / - tf' : `${stats.cpuUsed} / ${stats.cpuMax} tf`}
                 </div>
                 <div className="mt-1 text-[10px] uppercase tracking-wider text-eve-muted">Power Grid</div>
                 <div className={`num-mono font-bold ${pgState.textClass}`}>
-                  {stats?.pgUsed ?? 0} / {stats?.pgMax ?? 0} MW
+                  {isSimLoading ? '- / - MW' : `${stats.pgUsed} / ${stats.pgMax} MW`}
                 </div>
               </div>
             </div>
@@ -2492,34 +2881,80 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         {/* RIGHT PANE: Ship Statistics & Estimated Value */}
         <div className="photon-panel flex min-h-0 flex-col justify-between overflow-y-auto p-3 text-xs">
           <div className="space-y-2.5">
+            {effectiveImplantTypeIds.length > 0 && stats && baselineStats && (
+              <div className="border border-eve-accent/30 bg-eve-accent-muted/10 p-2 text-[10px]">
+                <div className="mb-1 font-semibold uppercase tracking-wider text-eve-accent">
+                  Clone Impact (vs No Implants)
+                </div>
+                {(() => {
+                  const deltas = computeCloneStatDeltas(stats, baselineStats);
+                  if (deltas.length === 0) {
+                    return (
+                      <div className="text-eve-muted">
+                        Attribute/training implants only (no direct combat stat delta)
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="flex flex-wrap gap-1">
+                      {deltas.map((d) => (
+                        <span
+                          key={d.label}
+                          className={`num-mono border px-1.5 py-0.5 text-[10px] font-semibold ${
+                            d.positive
+                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                              : 'border-red-500/40 bg-red-500/15 text-red-300'
+                          }`}
+                        >
+                          {d.label} {d.formatted}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
             <StatSection title="Capacitor">
               <div className="space-y-1 text-[11px]">
                 <div
                   className={`text-center font-bold ${
-                    stats?.capDepletesSec === null ? 'text-emerald-400' : 'text-red-400'
+                    isSimLoading
+                      ? 'text-eve-muted'
+                      : stats.capDepletesSec === null
+                        ? 'text-emerald-400'
+                        : 'text-red-400'
                   }`}
                 >
-                  {stats?.capDepletesSec === null || stats?.capDepletesSec === undefined
-                    ? `STABLE AT ${stats?.capStablePct ?? 100}%`
-                    : `DEPLETES IN ${formatDurationSec(stats.capDepletesSec)}`}
+                  {isSimLoading
+                    ? 'SIMULATING...'
+                    : stats.capDepletesSec === null || stats.capDepletesSec === undefined
+                      ? `STABLE AT ${stats.capStablePct ?? 100}%`
+                      : `DEPLETES IN ${formatDurationSec(stats.capDepletesSec)}`}
                 </div>
-                <StatRow label="Capacity" value={`${(stats?.capCapacity ?? 0).toLocaleString()} GJ`} />
-                <StatRow label="Delta" value={`${stats?.capDeltaPerSec ?? 0} GJ/s`} />
+                <StatRow
+                  label="Capacity"
+                  value={isSimLoading ? '-' : `${(stats.capCapacity ?? 0).toLocaleString()} GJ`}
+                />
+                <StatRow
+                  label="Delta"
+                  value={isSimLoading ? '-' : `${stats.capDeltaPerSec ?? 0} GJ/s`}
+                />
               </div>
             </StatSection>
 
             <StatSection title="Offense">
               <div className="flex items-baseline justify-between">
                 <span className="num-mono text-xl font-bold text-eve-text">
-                  {stats?.dps ?? 0} <span className="text-[11px] font-normal text-eve-muted">dps</span>
+                  {isSimLoading ? '-' : stats.dps}{' '}
+                  <span className="text-[11px] font-normal text-eve-muted">dps</span>
                 </span>
                 <span className="num-mono text-eve-muted">
-                  Volley: <strong className="text-eve-text">{stats?.volley ?? 0}</strong>
+                  Volley: <strong className="text-eve-text">{isSimLoading ? '-' : stats.volley}</strong>
                 </span>
               </div>
               <div className="mt-1 flex justify-between text-[10px] text-eve-muted">
-                <span>Weapons: {stats?.weaponDps ?? 0} dps</span>
-                <span>Drones: {stats?.droneDps ?? 0} dps</span>
+                <span>Weapons: {isSimLoading ? '-' : `${stats.weaponDps} dps`}</span>
+                <span>Drones: {isSimLoading ? '-' : `${stats.droneDps} dps`}</span>
               </div>
             </StatSection>
 
@@ -2542,13 +2977,15 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
                 <div className="flex justify-between border-t border-eve-border pt-1 text-[11px] font-bold text-eve-accent">
                   <span>Total EHP</span>
-                  <span className="num-mono">{((stats?.ehp ?? 0) / 1000).toFixed(2)}k ehp</span>
+                  <span className="num-mono">
+                    {isSimLoading ? '-' : `${(stats.ehp / 1000).toFixed(2)}k ehp`}
+                  </span>
                 </div>
                 <div className="space-y-0.5 border-t border-eve-border/50 pt-1 text-[11px]">
-                  <StatRow label="Passive Shield" value={`${stats?.passiveShieldRep ?? 0} HP/s`} />
-                  <StatRow label="Active Shield" value={`${stats?.activeShieldRep ?? 0} HP/s`} />
-                  <StatRow label="Active Armor" value={`${stats?.activeArmorRep ?? 0} HP/s`} />
-                  <StatRow label="Active Hull" value={`${stats?.activeHullRep ?? 0} HP/s`} />
+                  <StatRow label="Passive Shield" value={isSimLoading ? '-' : `${stats.passiveShieldRep} HP/s`} />
+                  <StatRow label="Active Shield" value={isSimLoading ? '-' : `${stats.activeShieldRep} HP/s`} />
+                  <StatRow label="Active Armor" value={isSimLoading ? '-' : `${stats.activeArmorRep} HP/s`} />
+                  <StatRow label="Active Hull" value={isSimLoading ? '-' : `${stats.activeHullRep} HP/s`} />
                 </div>
               </div>
             </StatSection>
@@ -2563,13 +3000,13 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
             <StatSection title="Targeting & Navigation">
               <div className="space-y-1 text-[11px]">
-                <StatRow label="Targeting" value={`${stats?.targetingRangeKm ?? 0} km`} />
-                <StatRow label="Scan Resolution" value={`${stats?.scanResolution ?? 0} mm`} />
-                <StatRow label="Drone Range" value={`${stats?.droneControlRangeKm ?? 0} km`} />
-                <StatRow label="Max Velocity" value={`${stats?.maxVelocity ?? 0} m/s`} />
-                <StatRow label="Align Time" value={`${stats?.alignTimeSec ?? 0} s`} />
-                <StatRow label="Warp Speed" value={`${stats?.warpSpeedAu ?? 0} AU/s`} />
-                <StatRow label="Volume" value={`${(stats?.volumeM3 ?? 0).toLocaleString()} m3`} />
+                <StatRow label="Targeting" value={isSimLoading ? '-' : `${stats.targetingRangeKm} km`} />
+                <StatRow label="Scan Resolution" value={isSimLoading ? '-' : `${stats.scanResolution} mm`} />
+                <StatRow label="Drone Range" value={isSimLoading ? '-' : `${stats.droneControlRangeKm} km`} />
+                <StatRow label="Max Velocity" value={isSimLoading ? '-' : `${stats.maxVelocity} m/s`} />
+                <StatRow label="Align Time" value={isSimLoading ? '-' : `${stats.alignTimeSec} s`} />
+                <StatRow label="Warp Speed" value={isSimLoading ? '-' : `${stats.warpSpeedAu} AU/s`} />
+                <StatRow label="Volume" value={isSimLoading ? '-' : `${(stats.volumeM3 ?? 0).toLocaleString()} m3`} />
               </div>
             </StatSection>
           </div>
@@ -2736,6 +3173,28 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
         }}
       />
 
+      {/* Confirm Delete Local Fitting Modal */}
+      <ConfirmModal
+        open={pendingDeleteFit !== null}
+        title="Delete Saved Fitting?"
+        message={
+          pendingDeleteFit
+            ? `Delete local fitting "${pendingDeleteFit.name}" (${pendingDeleteFit.shipName})?`
+            : ''
+        }
+        confirmLabel="Delete Fitting"
+        variant="danger"
+        onCancel={() => setPendingDeleteFit(null)}
+        onConfirm={async () => {
+          const target = pendingDeleteFit;
+          setPendingDeleteFit(null);
+          if (!target) return;
+          const next = await window.eveLens.fitting.delete(target.id, effectiveCharId, 'all');
+          setSavedFits(next);
+          setStatusMsg(`Deleted "${target.name}".`);
+        }}
+      />
+
       {/* Save Fitting Modal */}
       {saveModalOpen && (
         <ModalShell
@@ -2775,6 +3234,47 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                   className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 pr-7 text-xs text-eve-text"
                 />
               </div>
+              <div>
+                <label className="mb-1 block text-[10px] uppercase tracking-wider text-eve-muted">
+                  Scope
+                </label>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['character', 'Character'],
+                      ['corporation', 'Corporation'],
+                      ['alliance', 'Alliance']
+                    ] as Array<[FittingScope, string]>
+                  ).map(([scopeId, lbl]) => (
+                    <button
+                      key={scopeId}
+                      type="button"
+                      onClick={() => setSaveScope(scopeId)}
+                      className={`border py-1 text-[11px] font-semibold ${
+                        saveScope === scopeId
+                          ? 'border-eve-accent bg-eve-accent-muted text-eve-accent'
+                          : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {saveScope !== 'character' && (
+                <div>
+                  <label className="mb-1 block text-[10px] uppercase tracking-wider text-eve-muted">
+                    Corp / Alliance / Doctrine Label
+                  </label>
+                  <input
+                    type="text"
+                    value={saveOwnerLabel}
+                    onChange={(e) => setSaveOwnerLabel(e.target.value)}
+                    placeholder={saveScope === 'corporation' ? 'e.g. Corp Doctrine, Home Defense' : 'e.g. Alliance Mainline'}
+                    className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text"
+                  />
+                </div>
+              )}
               <div>
                 <label className="mb-1 block text-[10px] uppercase tracking-wider text-eve-muted">
                   Label / Role
@@ -2933,9 +3433,19 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
               <>
                 <div className="max-h-64 divide-y divide-eve-border/40 overflow-y-auto border border-eve-border bg-eve-bg/50 text-xs">
                   {stats.missingSkills.map((sk) => (
-                    <div key={sk.skillId} className="flex items-center justify-between px-3 py-1.5">
-                      <span className="text-eve-text">{sk.skillName}</span>
-                      <span className="num-mono text-amber-300">
+                    <div key={sk.skillId} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <div className="min-w-0">
+                        <div className="text-eve-text">{sk.skillName}</div>
+                        {sk.prerequisites && sk.prerequisites.length > 0 && (
+                          <div className="text-[10px] text-eve-muted">
+                            Requires:{' '}
+                            {sk.prerequisites
+                              .map((p) => `${p.skillName} ${formatSkillLevelRoman(p.requiredLevel)}`)
+                              .join(', ')}
+                          </div>
+                        )}
+                      </div>
+                      <span className="num-mono shrink-0 text-amber-300">
                         Lvl {sk.currentLevel} → {sk.requiredLevel}
                       </span>
                     </div>
@@ -2957,16 +3467,12 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
 
       {/* Simulated Implants Modal */}
       {implantModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="photon-panel w-full max-w-md space-y-3 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-eve-border pb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-eve-text">
-                Simulated Implants
-              </span>
-              <button type="button" onClick={() => setImplantModalOpen(false)} className="text-eve-muted hover:text-eve-text">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+        <ModalShell
+          onClose={() => setImplantModalOpen(false)}
+          title={`Simulated Implants (${cloneMode === 'custom' ? 'Custom' : cloneMode === 'none' ? 'No Implants' : cloneMode === 'active' ? 'Active Clone' : 'Jump Clone'})`}
+          maxWidthClass="max-w-md"
+          bodyClassName="space-y-3 p-4"
+        >
             <input
               type="text"
               autoFocus
@@ -2984,10 +3490,27 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 <button
                   key={t.typeId}
                   type="button"
-                  onClick={() => {
-                    if (!simImplants.some((i) => i.typeId === t.typeId)) {
-                      setSimImplants((prev) => [...prev, t]);
+                  onClick={async () => {
+                    const base: FittingImplantInfoDto[] =
+                      cloneMode === 'custom' ? simImplants : effectiveImplantDetails;
+                    if (!base.some((i) => i.typeId === t.typeId)) {
+                      let resolved: FittingImplantInfoDto = {
+                        typeId: t.typeId,
+                        name: t.typeName,
+                        slot: null,
+                        description: t.description ?? undefined
+                      };
+                      try {
+                        const res = await window.eveLens.fitting.resolveImplants([t.typeId]);
+                        if (res[0]) resolved = res[0];
+                      } catch {
+                        // fallback to basic info
+                      }
+                      setSimImplants([...base, resolved]);
+                    } else {
+                      setSimImplants(base);
                     }
+                    setCloneMode('custom');
                     setImplantQuery('');
                     setImplantHits([]);
                   }}
@@ -2998,26 +3521,40 @@ export function ShipFitterModule({ activeCharacterId, incomingClipboard }: Modul
                 </button>
               ))}
             </div>
-            {simImplants.length > 0 && (
+            {effectiveImplantDetails.length > 0 ? (
               <div className="flex flex-wrap gap-1">
-                {simImplants.map((imp) => (
+                {effectiveImplantDetails.map((imp) => (
                   <span
                     key={imp.typeId}
+                    title={[
+                      `${imp.slot !== null ? `Slot S${imp.slot} · ` : ''}${imp.name}`,
+                      ...(imp.effects ?? []),
+                      ...(imp.description ? [imp.description] : [])
+                    ].join('\n')}
                     className="inline-flex items-center gap-1 border border-eve-border bg-eve-panel px-2 py-0.5 text-[10px]"
                   >
-                    {imp.typeName}
+                    {imp.slot !== null ? `S${imp.slot} ` : ''}
+                    {imp.name}
                     <button
                       type="button"
-                      onClick={() => setSimImplants((p) => p.filter((x) => x.typeId !== imp.typeId))}
+                      onClick={() => {
+                        const base: FittingImplantInfoDto[] =
+                          cloneMode === 'custom' ? simImplants : effectiveImplantDetails;
+                        setSimImplants(base.filter((x) => x.typeId !== imp.typeId));
+                        setCloneMode('custom');
+                      }}
                     >
                       <X className="h-2.5 w-2.5" />
                     </button>
                   </span>
                 ))}
               </div>
+            ) : (
+              <div className="text-[11px] text-eve-muted">
+                No implants active in this clone preset. Search above to add custom implants.
+              </div>
             )}
-          </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );

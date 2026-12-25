@@ -995,7 +995,7 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4">
       {/* Tab Bar */}
       <div className="flex items-center gap-1.5 border-b border-eve-border pb-2">
         {(
@@ -1459,6 +1459,13 @@ export function FarmingTrackerModule({ activeCharacterId }: { activeCharacterId:
               </tr>
             </thead>
             <tbody className="divide-y divide-eve-border/50">
+              {sessions.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="px-3 py-8 text-center text-eve-muted">
+                    No saved farming sessions yet.
+                  </td>
+                </tr>
+              )}
               {sessions.map((s) => {
                 const net = s.bountyIsk + (s.missionRewardIsk ?? 0) + s.lootIsk - s.filamentCostIsk;
                 const hr = s.durationSec > 0 ? (net / s.durationSec) * 3600 : 0;

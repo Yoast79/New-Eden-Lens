@@ -69,6 +69,16 @@ export class LocalDatabase {
     if (assetCols.length > 0 && !new Set(assetCols.map((c) => c.name)).has('is_blueprint_copy')) {
       db.run('ALTER TABLE character_assets ADD COLUMN is_blueprint_copy INTEGER NOT NULL DEFAULT 0');
     }
+    const fittingCols = this.all<{ name: string }>('PRAGMA table_info(character_fittings)');
+    if (fittingCols.length > 0) {
+      const fittingColNames = new Set(fittingCols.map((c) => c.name));
+      if (!fittingColNames.has('scope')) {
+        db.run("ALTER TABLE character_fittings ADD COLUMN scope TEXT NOT NULL DEFAULT 'character'");
+      }
+      if (!fittingColNames.has('owner_label')) {
+        db.run("ALTER TABLE character_fittings ADD COLUMN owner_label TEXT NOT NULL DEFAULT ''");
+      }
+    }
   }
 
   getSqlJs(): SqlJsStatic {

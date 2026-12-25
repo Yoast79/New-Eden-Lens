@@ -2,24 +2,91 @@ import type {
   CharacterAttributesDto,
   ImplantDetailDto,
   SkillMonitorDto,
+  SkillPrerequisiteRef,
   SkillRequirementNode
 } from '@shared/types/modules-data';
+import {
+  computeSkillDependencyDepths,
+  REQ_SKILL_DOGMA_ATTR_IDS,
+  REQ_SKILL_DOGMA_PAIRS,
+  sortSkillsByDependency
+} from '@shared/utils/skillDependencies';
 import type { LocalDatabase } from '../db/connection';
 import type { CharacterRepository } from '../db/repositories/characterRepo';
 import type { EsiClient } from './esi-client';
 
-const REQ_SKILL_ATTRS: Array<[number, number]> = [
-  [182, 277],
-  [183, 278],
-  [184, 279],
-  [1285, 1286],
-  [1289, 1287],
-  [1290, 1288]
-];
+const REQ_SKILL_ATTRS = REQ_SKILL_DOGMA_PAIRS;
 
 const ATTR_PRIMARY = 180;
 const ATTR_SECONDARY = 181;
 const ATTR_RANK = 275;
+
+/**
+ * Loads the full category-16 (Skill) prerequisite graph and name map from the local SDE tables.
+ */
+export function loadAllSkillPrerequisites(db: LocalDatabase): {
+  prereqMap: Map<number, SkillPrerequisiteRef[]>;
+  skillNameMap: Map<number, string>;
+} {
+  const attrList = REQ_SKILL_DOGMA_ATTR_IDS.join(',');
+  const rows = db.all<{
+    type_id: number;
+    type_name: string;
+    attribute_id: number | null;
+    value: number | null;
+  }>(
+    `SELECT t.type_id, t.type_name, d.attribute_id, d.value
+     FROM sde_inv_types t
+     JOIN sde_inv_groups g ON g.group_id = t.group_id
+     LEFT JOIN sde_type_dogma_attributes d
+       ON d.type_id = t.type_id AND d.attribute_id IN (${attrList})
+     WHERE g.category_id = 16`
+  );
+
+  const skillNameMap = new Map<number, string>();
+  const dogmaBySkill = new Map<number, Map<number, number>>();
+
+  for (const r of rows) {
+    skillNameMap.set(r.type_id, r.type_name);
+    if (r.attribute_id !== null && r.value !== null) {
+      let dm = dogmaBySkill.get(r.type_id);
+      if (!dm) {
+        dm = new Map<number, number>();
+        dogmaBySkill.set(r.type_id, dm);
+      }
+      dm.set(r.attribute_id, r.value);
+    }
+  }
+
+  const prereqMap = new Map<number, SkillPrerequisiteRef[]>();
+  for (const skillId of skillNameMap.keys()) {
+    const dm = dogmaBySkill.get(skillId);
+    if (!dm) {
+      prereqMap.set(skillId, []);
+      continue;
+    }
+    const byReqId = new Map<number, number>();
+    for (const [skillAttrId, levelAttrId] of REQ_SKILL_DOGMA_PAIRS) {
+      const reqId = dm.get(skillAttrId);
+      if (!reqId) continue;
+      const reqSkillId = Math.round(reqId);
+      const reqLevel = Math.min(5, Math.max(1, Math.round(dm.get(levelAttrId) ?? 1)));
+      const prev = byReqId.get(reqSkillId) ?? 0;
+      if (reqLevel > prev) byReqId.set(reqSkillId, reqLevel);
+    }
+    const list: SkillPrerequisiteRef[] = [];
+    for (const [reqSkillId, requiredLevel] of byReqId.entries()) {
+      list.push({
+        skillId: reqSkillId,
+        skillName: skillNameMap.get(reqSkillId) ?? `Skill #${reqSkillId}`,
+        requiredLevel
+      });
+    }
+    prereqMap.set(skillId, list);
+  }
+
+  return { prereqMap, skillNameMap };
+}
 
 export function skillPointsForLevel(rank: number, level: number): number {
   if (level <= 0) return 0;
@@ -33,30 +100,7 @@ export class SkillPlannerService {
     private readonly esiClient: EsiClient
   ) {}
 
-  async syncCharacterAttributesAndImplants(characterId: number): Promise<{
-    attributes: CharacterAttributesDto;
-    implants: ImplantDetailDto[];
-  }> {
-    const [attrs, implantIds] = await Promise.all([
-      this.esiClient
-        .request<CharacterAttributesDto>(`/characters/${characterId}/attributes`, { characterId })
-        .catch(() => ({
-          charisma: 20,
-          intelligence: 20,
-          memory: 20,
-          perception: 20,
-          willpower: 20
-        })),
-      this.esiClient
-        .request<number[]>(`/characters/${characterId}/implants`, { characterId })
-        .catch(() => [] as number[])
-    ]);
-
-    this.db.run('UPDATE characters SET attributes_json = ? WHERE character_id = ?', [
-      JSON.stringify(attrs),
-      characterId
-    ]);
-
+  resolveImplantDetails(implantIds: number[]): ImplantDetailDto[] {
     const implants: ImplantDetailDto[] = implantIds.map((typeId) => {
       const typeRow = this.db.get<{ type_name: string }>(
         'SELECT type_name FROM sde_inv_types WHERE type_id = ?',
@@ -78,7 +122,105 @@ export class SkillPlannerService {
     });
 
     implants.sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99));
-    return { attributes: attrs, implants };
+    return implants;
+  }
+
+  async syncCharacterAttributesAndImplants(characterId: number): Promise<{
+    attributes: CharacterAttributesDto;
+    implants: ImplantDetailDto[];
+  }> {
+    const [attrsRes, implantIdsRes] = await Promise.all([
+      this.esiClient
+        .request<CharacterAttributesDto>(`/characters/${characterId}/attributes`, { characterId })
+        .catch(() => null),
+      this.esiClient
+        .request<number[]>(`/characters/${characterId}/implants`, { characterId })
+        .catch(() => null)
+    ]);
+
+    let attributes: CharacterAttributesDto;
+    if (attrsRes && typeof attrsRes.charisma === 'number') {
+      attributes = attrsRes;
+      this.db.run('UPDATE characters SET attributes_json = ? WHERE character_id = ?', [
+        JSON.stringify(attributes),
+        characterId
+      ]);
+    } else {
+      const charRow = this.db.get<{ attributes_json: string | null }>(
+        'SELECT attributes_json FROM characters WHERE character_id = ?',
+        [characterId]
+      );
+      let parsed: Partial<CharacterAttributesDto> | null = null;
+      if (charRow?.attributes_json) {
+        try {
+          parsed = JSON.parse(charRow.attributes_json) as Partial<CharacterAttributesDto>;
+        } catch {
+          parsed = null;
+        }
+      }
+      if (
+        parsed &&
+        typeof parsed.charisma === 'number' &&
+        typeof parsed.intelligence === 'number' &&
+        typeof parsed.memory === 'number' &&
+        typeof parsed.perception === 'number' &&
+        typeof parsed.willpower === 'number'
+      ) {
+        attributes = {
+          charisma: parsed.charisma,
+          intelligence: parsed.intelligence,
+          memory: parsed.memory,
+          perception: parsed.perception,
+          willpower: parsed.willpower
+        };
+      } else {
+        attributes = {
+          charisma: 20,
+          intelligence: 20,
+          memory: 20,
+          perception: 20,
+          willpower: 20
+        };
+      }
+    }
+
+    let implantIds: number[];
+    if (Array.isArray(implantIdsRes)) {
+      implantIds = implantIdsRes;
+      const charExists = this.db.get<{ ok: number }>(
+        'SELECT 1 AS ok FROM characters WHERE character_id = ?',
+        [characterId]
+      );
+      if (charExists) {
+        this.db.run(
+          `INSERT INTO character_clones (
+             character_id, active_implants_json, jump_clones_json, updated_at
+           ) VALUES (?, ?, '[]', ?)
+           ON CONFLICT(character_id) DO UPDATE SET
+             active_implants_json = excluded.active_implants_json,
+             updated_at = excluded.updated_at`,
+          [characterId, JSON.stringify(implantIds), Date.now()]
+        );
+      }
+    } else {
+      const cloneRow = this.db.get<{ active_implants_json: string | null }>(
+        'SELECT active_implants_json FROM character_clones WHERE character_id = ?',
+        [characterId]
+      );
+      try {
+        const parsedIds = cloneRow?.active_implants_json
+          ? (JSON.parse(cloneRow.active_implants_json) as unknown)
+          : [];
+        implantIds = Array.isArray(parsedIds)
+          ? parsedIds.filter((id): id is number => typeof id === 'number')
+          : [];
+      } catch {
+        implantIds = [];
+      }
+    }
+
+    const implants = this.resolveImplantDetails(implantIds);
+    return { attributes, implants };
   }
 
   resolveSkillRequirements(
@@ -132,6 +274,7 @@ export class SkillPlannerService {
       }
     }
 
+    const { prereqMap } = loadAllSkillPrerequisites(this.db);
     const nodes: SkillRequirementNode[] = [];
     for (const [skillId, reqLevel] of requiredLevels.entries()) {
       const typeRow = this.db.get<{ type_name: string }>(
@@ -159,11 +302,12 @@ export class SkillPlannerService {
         trainedLevel,
         currentSp,
         requiredSp: reqSp,
-        missingSp
+        missingSp,
+        prerequisites: prereqMap.get(skillId) ?? []
       });
     }
 
-    return nodes.sort((a, b) => b.missingSp - a.missingSp || a.skillName.localeCompare(b.skillName));
+    return sortSkillsByDependency(nodes, prereqMap);
   }
 
   private getTypeDogmaMap(typeId: number): Map<number, number> {
@@ -196,15 +340,80 @@ export class SkillPlannerService {
       unallocated_sp?: number;
     }
 
-    const [{ attributes, implants }, rawQueue, rawSkills] = await Promise.all([
+    const [{ attributes, implants }, rawQueueRes, rawSkills] = await Promise.all([
       this.syncCharacterAttributesAndImplants(characterId),
       this.esiClient
         .request<EsiSkillQueueRow[]>(`/characters/${characterId}/skillqueue`, { characterId })
-        .catch(() => []),
+        .catch(() => null),
       this.esiClient
         .request<EsiSkillsRes>(`/characters/${characterId}/skills`, { characterId })
         .catch(() => null)
     ]);
+
+    let rawQueue: EsiSkillQueueRow[];
+    if (Array.isArray(rawQueueRes)) {
+      rawQueue = rawQueueRes;
+      const charExists = this.db.get<{ ok: number }>(
+        'SELECT 1 AS ok FROM characters WHERE character_id = ?',
+        [characterId]
+      );
+      if (charExists) {
+        this.db.transaction((raw) => {
+          raw.run('DELETE FROM skill_queue WHERE character_id = ?', [characterId]);
+          const stmt = raw.prepare(
+            `INSERT INTO skill_queue (
+               character_id, queue_position, skill_id, finished_level,
+               start_date, finish_date, training_start_sp, level_start_sp, level_end_sp
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          );
+          try {
+            for (const q of rawQueue) {
+              stmt.run([
+                characterId,
+                q.queue_position,
+                q.skill_id,
+                q.finished_level,
+                q.start_date ? Date.parse(q.start_date) || null : null,
+                q.finish_date ? Date.parse(q.finish_date) || null : null,
+                q.training_start_sp ?? null,
+                q.level_start_sp ?? null,
+                q.level_end_sp ?? null
+              ]);
+            }
+          } finally {
+            stmt.free();
+          }
+        });
+      }
+    } else {
+      const savedQueue = this.db.all<{
+        queue_position: number;
+        skill_id: number;
+        finished_level: number;
+        start_date: number | null;
+        finish_date: number | null;
+        training_start_sp: number | null;
+        level_start_sp: number | null;
+        level_end_sp: number | null;
+      }>(
+        `SELECT queue_position, skill_id, finished_level, start_date, finish_date,
+                training_start_sp, level_start_sp, level_end_sp
+         FROM skill_queue
+         WHERE character_id = ?
+         ORDER BY queue_position ASC`,
+        [characterId]
+      );
+      rawQueue = savedQueue.map((q) => ({
+        queue_position: q.queue_position,
+        skill_id: q.skill_id,
+        finished_level: q.finished_level,
+        training_start_sp: q.training_start_sp ?? undefined,
+        level_start_sp: q.level_start_sp ?? undefined,
+        level_end_sp: q.level_end_sp ?? undefined,
+        start_date: q.start_date ? new Date(q.start_date).toISOString() : undefined,
+        finish_date: q.finish_date ? new Date(q.finish_date).toISOString() : undefined
+      }));
+    }
 
     if (rawSkills && Array.isArray(rawSkills.skills)) {
       this.characterRepo.saveSkills(
@@ -223,9 +432,13 @@ export class SkillPlannerService {
       type_name: string;
       group_name: string;
       rank: number | null;
+      primary_attr_id: number | null;
+      secondary_attr_id: number | null;
     }>(
       `SELECT t.type_id, t.type_name, g.group_name,
-              (SELECT d.value FROM sde_type_dogma_attributes d WHERE d.type_id = t.type_id AND d.attribute_id = 275 LIMIT 1) AS rank
+              (SELECT d.value FROM sde_type_dogma_attributes d WHERE d.type_id = t.type_id AND d.attribute_id = 275 LIMIT 1) AS rank,
+              (SELECT d.value FROM sde_type_dogma_attributes d WHERE d.type_id = t.type_id AND d.attribute_id = 180 LIMIT 1) AS primary_attr_id,
+              (SELECT d.value FROM sde_type_dogma_attributes d WHERE d.type_id = t.type_id AND d.attribute_id = 181 LIMIT 1) AS secondary_attr_id
        FROM sde_inv_types t
        JOIN sde_inv_groups g ON g.group_id = t.group_id
        WHERE g.category_id = 16 AND t.published = 1
@@ -258,6 +471,9 @@ export class SkillPlannerService {
         };
       });
 
+    const { prereqMap } = loadAllSkillPrerequisites(this.db);
+    const depths = computeSkillDependencyDepths(prereqMap);
+
     const skills = catalogRows.map((c) => {
       const tr = trainedMap.get(c.type_id);
       return {
@@ -269,7 +485,11 @@ export class SkillPlannerService {
         activeLevel: tr?.activeSkillLevel ?? 0,
         skillpointsInSkill: tr?.skillpointsInSkill ?? 0,
         isTraining: trainingMap.has(c.type_id),
-        trainingToLevel: trainingMap.get(c.type_id) ?? null
+        trainingToLevel: trainingMap.get(c.type_id) ?? null,
+        primaryAttributeId: c.primary_attr_id != null ? Math.round(c.primary_attr_id) : null,
+        secondaryAttributeId: c.secondary_attr_id != null ? Math.round(c.secondary_attr_id) : null,
+        prerequisites: prereqMap.get(c.type_id) ?? [],
+        dependencyDepth: depths.get(c.type_id) ?? 0
       };
     });
 

@@ -6,6 +6,7 @@ import type { TheraTurnurConnectionDto } from '@shared/types/modules-data';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, getSecurityColorClass } from '@/core/utils/format';
 import {
@@ -48,7 +49,7 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const pilotSelectId = useId();
   const { settings } = useTheme();
-  const [targetCharId, setTargetCharId] = useState<number | null>(activeCharacterId);
+  const [targetCharId, setTargetCharId] = useSyncedPilot();
   const destFeedbackTimerRef = useRef<number | null>(null);
   const [connections, setConnections] = useState<TheraTurnurConnectionDto[]>([]);
   const [loading, setLoading] = useState(false);
@@ -273,7 +274,10 @@ export function TheraTurnurModule({ activeCharacterId }: ModuleProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
+          <span className="num-mono text-[11px] text-eve-muted">
+            {filtered.length.toLocaleString()} connections
+          </span>
           {QUICK_SYSTEMS.map((q) => (
             <button
               key={q.id}

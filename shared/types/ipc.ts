@@ -29,7 +29,11 @@ import type {
   MarketInvestmentRow,
   MarketQuote,
   IntelTrackerAlertEvent,
+  FittingImplantInfoDto,
+  FittingScope,
+  FittingScopeFilter,
   PilotAnalyticsDto,
+  PilotClonesForFittingDto,
   RouteFindRequest,
   RouteResultDto,
   RouteSecurityMode,
@@ -297,15 +301,20 @@ export interface ElectronBridgeApi {
       fitName: string;
       items: FittingSlotItem[];
     } | null>;
-    list: (characterId: number | null) => Promise<SavedFittingRow[]>;
+    list: (characterId: number | null, scope?: FittingScopeFilter) => Promise<SavedFittingRow[]>;
     save: (input: {
       characterId: number | null;
+      scope?: FittingScope;
+      ownerLabel?: string;
       name: string;
       shipTypeId: number;
       description?: string;
       eftText: string;
       items: FittingSlotItem[];
     }) => Promise<SavedFittingRow[]>;
+    delete: (id: number, characterId: number | null, scope?: FittingScopeFilter) => Promise<SavedFittingRow[]>;
+    getPilotClones: (characterId: number, forceRefresh?: boolean) => Promise<PilotClonesForFittingDto>;
+    resolveImplants: (typeIds: number[]) => Promise<FittingImplantInfoDto[]>;
     syncFromEsi: (characterId: number) => Promise<SavedFittingRow[]>;
     pushToEsi: (
       characterId: number,

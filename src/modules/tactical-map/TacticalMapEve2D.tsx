@@ -6,6 +6,53 @@ import coords2dRaw from '../../../resources/map-2d-coords.json';
 
 const coords2d = coords2dRaw as unknown as Record<string, [number, number]>;
 
+export interface ScreenLabelBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  priority: number;
+  tieBreaker?: number;
+  forceShow?: boolean;
+}
+
+/**
+ * Greedy screen-space bounding-box collision filter so dense regions drop overlapping low-priority labels.
+ */
+export function filterNonOverlappingLabels<T extends ScreenLabelBox>(
+  candidates: T[],
+  paddingPx = 2
+): T[] {
+  const ordered = [...candidates].sort((a, b) => {
+    if (b.priority !== a.priority) return b.priority - a.priority;
+    return (b.tieBreaker ?? 0) - (a.tieBreaker ?? 0);
+  });
+  const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+  const accepted: T[] = [];
+
+  for (const cand of ordered) {
+    const x1 = cand.x - paddingPx;
+    const y1 = cand.y - paddingPx;
+    const x2 = cand.x + cand.width + paddingPx;
+    const y2 = cand.y + cand.height + paddingPx;
+
+    if (!cand.forceShow) {
+      let overlaps = false;
+      for (const box of placed) {
+        if (x1 < box.x2 && x2 > box.x1 && y1 < box.y2 && y2 > box.y1) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) continue;
+    }
+
+    placed.push({ x1, y1, x2, y2 });
+    accepted.push(cand);
+  }
+  return accepted;
+}
+
 const EDENCOM_SYSTEM_NAMES = new Set([
   'Aikoro', 'Inaya', 'Oisio', 'Poinen', 'Torrinos', 'Efu', 'Gerek', 'Halaima',
   'Kassigainen', 'Malkalen', 'Muvolailen', 'Niyabainen', 'Oicx', 'Onnamon',
@@ -391,6 +438,18 @@ export function TacticalMapEve2D({
     const showLabels = (isSingleRegion ? effectiveZoom : zoom) >= labelZoomThreshold;
     const showSovLogo = nodeRadius >= 5.5;
     const fleetHits: FleetBoxHit[] = [];
+    const statFontPx = Math.max(7, labelFontPx - 1);
+    const labelCandidates: Array<
+      ScreenLabelBox & {
+        systemName: string;
+        secText: string;
+        secColor: string;
+        nameW: number;
+        lx: number;
+        ly: number;
+        parts: Array<{ text: string; color: string }>;
+      }
+    > = [];
 
     for (const s of normSystems) {
       const p = toScreen(s.nx, s.ny);
@@ -520,16 +579,14 @@ export function TacticalMapEve2D({
         ctx.strokeStyle = isCurrent ? '#22c55e' : isSelected ? '#38bdf8' : s.color;
         ctx.stroke();
 
-        // System Name + colored security + optional stat line
+        // Collect System Name + colored security + optional stat line for collision-free drawing
         if (showLabels || isCurrent || isSelected) {
           const lx = p.x + nodeRadius + 5;
           const ly = p.y + 3;
           ctx.font = `600 ${labelFontPx}px monospace`;
-          ctx.fillStyle = '#e2e8f0';
-          ctx.fillText(s.solarSystemName, lx, ly);
           const nameW = ctx.measureText(s.solarSystemName).width;
-          ctx.fillStyle = getEveSecColor(s.security);
-          ctx.fillText(` ${showTrueSec ? s.security.toFixed(2) : s.security.toFixed(1)}`, lx + nameW, ly);
+          const secText = ` ${showTrueSec ? s.security.toFixed(2) : s.security.toFixed(1)}`;
+          const secW = ctx.measureText(secText).width;
 
           const parts: Array<{ text: string; color: string }> = [];
           if (stats.jumps) parts.push({ text: `J:${s.shipJumps}`, color: '#38bdf8' });
@@ -537,21 +594,43 @@ export function TacticalMapEve2D({
           if (stats.podKills) parts.push({ text: `P:${s.podKills}`, color: '#f97316' });
           if (stats.npcKills) parts.push({ text: `N:${s.npcKills}`, color: '#eab308' });
 
+          let statW = 0;
           if (parts.length > 0) {
-            let sxCursor = lx;
-            const syLine = ly + labelFontPx + 1;
-            ctx.font = `600 ${Math.max(7, labelFontPx - 1)}px monospace`;
+            ctx.font = `600 ${statFontPx}px monospace`;
+            const sepW = ctx.measureText(' - ').width;
             parts.forEach((pt, idx) => {
-              if (idx > 0) {
-                ctx.fillStyle = '#64748b';
-                ctx.fillText(' - ', sxCursor, syLine);
-                sxCursor += ctx.measureText(' - ').width;
-              }
-              ctx.fillStyle = pt.color;
-              ctx.fillText(pt.text, sxCursor, syLine);
-              sxCursor += ctx.measureText(pt.text).width;
+              if (idx > 0) statW += sepW;
+              statW += ctx.measureText(pt.text).width;
             });
           }
+
+          const totalW = Math.max(nameW + secW, statW);
+          const totalH = parts.length > 0 ? labelFontPx + statFontPx + 3 : labelFontPx + 2;
+          const priority =
+            isCurrent || isSelected
+              ? 3
+              : isIntel || isIncursion || isTheraTurnur || Boolean(fleetInSys?.length) || routeSet.has(s.solarSystemId)
+                ? 2
+                : s.shipJumps > 0
+                  ? 1
+                  : 0;
+
+          labelCandidates.push({
+            x: lx,
+            y: ly - labelFontPx + 1,
+            width: totalW,
+            height: totalH,
+            priority,
+            tieBreaker: s.shipJumps,
+            forceShow: isCurrent || isSelected,
+            systemName: s.solarSystemName,
+            secText,
+            secColor: getEveSecColor(s.security),
+            nameW,
+            lx,
+            ly,
+            parts
+          });
         }
       } else {
         ctx.fillStyle = s.color;
@@ -601,6 +680,32 @@ export function TacticalMapEve2D({
     }
 
     fleetHitsRef.current = fleetHits;
+
+    // Draw surviving non-overlapping system labels
+    const visibleLabels = filterNonOverlappingLabels(labelCandidates, 2);
+    for (const lbl of visibleLabels) {
+      ctx.font = `600 ${labelFontPx}px monospace`;
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(lbl.systemName, lbl.lx, lbl.ly);
+      ctx.fillStyle = lbl.secColor;
+      ctx.fillText(lbl.secText, lbl.lx + lbl.nameW, lbl.ly);
+
+      if (lbl.parts.length > 0) {
+        let sxCursor = lbl.lx;
+        const syLine = lbl.ly + labelFontPx + 1;
+        ctx.font = `600 ${statFontPx}px monospace`;
+        lbl.parts.forEach((pt, idx) => {
+          if (idx > 0) {
+            ctx.fillStyle = '#64748b';
+            ctx.fillText(' - ', sxCursor, syLine);
+            sxCursor += ctx.measureText(' - ').width;
+          }
+          ctx.fillStyle = pt.color;
+          ctx.fillText(pt.text, sxCursor, syLine);
+          sxCursor += ctx.measureText(pt.text).width;
+        });
+      }
+    }
 
     // Region labels when zoomed out
     if (!isSingleRegion && zoom < labelZoomThreshold + 0.8) {

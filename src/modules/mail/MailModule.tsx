@@ -14,6 +14,7 @@ import {
   X
 } from 'lucide-react';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { sortCharactersByName, useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { ModalShell } from '@/core/components/ModalShell';
 import { EveIcon } from '@/core/components/EveIcon';
@@ -119,7 +120,7 @@ function stripEveHtml(html: string): string {
 
 export function MailModule({ activeCharacterId }: ModuleProps) {
   const { characters, accounts } = useAccounts();
-  const [charScope, setCharScope] = useState<number | null>(null);
+  const [charScope, setCharScope] = useSyncedPilot({ defaultToAll: true });
   const [allCharsConfirmed, setAllCharsConfirmed] = useState(false);
   const [allCharsPromptOpen, setAllCharsPromptOpen] = useState(true);
   const [showSingleCharPicker, setShowSingleCharPicker] = useState(false);
@@ -1469,7 +1470,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
                     onChange={(e) => setSendFromCharId(Number(e.target.value))}
                     className="w-full border border-eve-border bg-eve-bg px-2 py-1.5 text-xs text-eve-text"
                   >
-                    {characters.map((c) => (
+                    {sortCharactersByName(characters).map((c) => (
                       <option key={c.characterId} value={c.characterId}>
                         {c.characterName}
                       </option>
@@ -1894,7 +1895,7 @@ export function MailModule({ activeCharacterId }: ModuleProps) {
               className="w-full border border-eve-border bg-eve-bg px-2.5 py-1.5 text-xs text-eve-text outline-none focus:border-eve-accent"
             >
               <option value="">Choose a character...</option>
-              {characters.map((c) => (
+              {sortCharactersByName(characters).map((c) => (
                 <option key={c.characterId} value={c.characterId}>
                   {c.characterName}
                 </option>

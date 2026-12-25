@@ -204,6 +204,17 @@ function LensWorkspace() {
   }, [quickSetupAutoChecked, settings, sdeStatus]);
 
   const activeModuleId = activeModule?.definition.id ?? null;
+  const handleSdeUpdated = useCallback(
+    (next: SdeStatusSnapshot) => {
+      setSdeStatus(next);
+      if (next.installed) {
+        setSdeRevision((r) => r + 1);
+        setVisitedModuleIds(activeModuleId ? new Set([activeModuleId]) : new Set());
+        void refreshTelemetry();
+      }
+    },
+    [activeModuleId, refreshTelemetry]
+  );
   useEffect(() => {
     if (!activeModuleId) return;
     setVisitedModuleIds((prev) => {
@@ -364,11 +375,7 @@ function LensWorkspace() {
                   try {
                     const next = await window.eveLens.sde.importFuzzwork();
                     window.localStorage.setItem('nel:sde-last-remote-tag', sdeUpdatePrompt.remoteTag);
-                    setSdeStatus(next);
-                    if (next.installed) {
-                      setSdeRevision((r) => r + 1);
-                      setVisitedModuleIds(activeModule ? new Set([activeModule.definition.id]) : new Set());
-                    }
+                    handleSdeUpdated(next);
                     setSdeUpdatePrompt(null);
                   } catch (err) {
                     setSdeUpdatePrompt((prev) =>
@@ -409,13 +416,7 @@ function LensWorkspace() {
       {quickSetupOpen && (
         <QuickSetupModal
           sdeStatus={sdeStatus}
-          onSdeUpdated={(next) => {
-            setSdeStatus(next);
-            if (next.installed) {
-              setSdeRevision((r) => r + 1);
-              setVisitedModuleIds(activeModule ? new Set([activeModule.definition.id]) : new Set());
-            }
-          }}
+          onSdeUpdated={handleSdeUpdated}
           onClose={() => setQuickSetupOpen(false)}
         />
       )}
@@ -429,13 +430,7 @@ function LensWorkspace() {
       {sdeWizardOpen && (
         <SdeWizardModal
           sdeStatus={sdeStatus}
-          onUpdated={(next) => {
-            setSdeStatus(next);
-            if (next.installed) {
-              setSdeRevision((r) => r + 1);
-              setVisitedModuleIds(activeModule ? new Set([activeModule.definition.id]) : new Set());
-            }
-          }}
+          onUpdated={handleSdeUpdated}
           onClose={() => setSdeWizardOpen(false)}
         />
       )}

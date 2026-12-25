@@ -22,6 +22,7 @@ import {
 import type { SolarSystemRow } from '@shared/types/esi';
 import type { ModuleProps } from '@shared/types/module';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import type {
   IntelTrackerAlertEvent,
   JumpGateRow,
@@ -37,11 +38,33 @@ import { getPilotName } from '@/core/utils/targetPilot';
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
+export interface RouteSecurityBreakdown {
+  highSec: number;
+  lowSec: number;
+  nullSec: number;
+}
+
+/**
+ * Classifies jumps (excluding origin at index 0) into EVE Highsec (>=0.45), Lowsec (0.01..0.44), and Nullsec (<=0.0).
+ */
+export function computeRouteSecurityBreakdown(
+  jumps: Array<{ security: number }>
+): RouteSecurityBreakdown {
+  let highSec = 0;
+  let lowSec = 0;
+  let nullSec = 0;
+  for (let i = 1; i < jumps.length; i++) {
+    const sec = jumps[i].security;
+    if (sec >= 0.45) highSec += 1;
+    else if (sec > 0) lowSec += 1;
+    else nullSec += 1;
+  }
+  return { highSec, lowSec, nullSec };
+}
+
 export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: ModuleProps) {
   const { characters } = useAccounts();
-  const [pushTargetCharId, setPushTargetCharId] = useState<number | null>(
-    () => activeCharacterId ?? null
-  );
+  const [pushTargetCharId, setPushTargetCharId] = useSyncedPilot();
 
   useEffect(() => {
     if (pushTargetCharId === null && characters.length > 0) {
@@ -477,6 +500,84 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
       setLoading(false);
     }
   };
+
+  const autoCalcSeqRef = useRef(0);
+  const prevOriginDestKeyRef = useRef<string>('');
+  const originDestKey =
+    originSystem && destSystem
+      ? `${originSystem.solarSystemId}->${destSystem.solarSystemId}`
+      : '';
+
+  useEffect(() => {
+    const originDestChanged = originDestKey !== '' && originDestKey !== prevOriginDestKeyRef.current;
+    if (originDestKey) {
+      prevOriginDestKeyRef.current = originDestKey;
+    }
+
+    const useOriginDest =
+      Boolean(originSystem && destSystem && originSystem.solarSystemId !== destSystem.solarSystemId) &&
+      (originDestChanged ? waypoints.length <= 2 : waypoints.length < 2);
+
+    const targetWpIds = useOriginDest && originSystem && destSystem
+      ? [originSystem.solarSystemId, destSystem.solarSystemId]
+      : waypoints.length >= 2
+        ? waypoints.map((w) => w.solarSystemId)
+        : [];
+
+    if (targetWpIds.length < 2) return;
+
+    const seq = ++autoCalcSeqRef.current;
+    const timer = setTimeout(() => {
+      void (async () => {
+        setLoading(true);
+        try {
+          const res = await window.eveLens.nav.findRoute({
+            originSystemId: targetWpIds[0],
+            destinationSystemId: targetWpIds[targetWpIds.length - 1],
+            waypointSystemIds: targetWpIds,
+            securityMode,
+            avoidSystemIds: getActiveAvoidIds(),
+            useTheraTurnur,
+            useJumpGates
+          });
+          if (seq !== autoCalcSeqRef.current) return;
+          setRoute(res);
+          if (useOriginDest && originSystem && destSystem) {
+            setWaypoints([
+              {
+                solarSystemId: originSystem.solarSystemId,
+                solarSystemName: originSystem.solarSystemName,
+                security: originSystem.security
+              },
+              {
+                solarSystemId: destSystem.solarSystemId,
+                solarSystemName: destSystem.solarSystemName,
+                security: destSystem.security
+              }
+            ]);
+            setWaypointsDirty(false);
+          }
+          if (res.jumps.length === 0) {
+            setStatusMsg('No valid route found with the current security/avoid filters.');
+          } else {
+            setStatusMsg(`Calculated (${securityMode.replace('_', ' ')}): ${res.totalJumps} jumps.`);
+          }
+        } finally {
+          if (seq === autoCalcSeqRef.current) {
+            setLoading(false);
+          }
+        }
+      })();
+    }, 100);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [originDestKey, securityMode, useTheraTurnur, useJumpGates, respectAvoidList, avoidSystems]);
+
+  const secBreakdown = useMemo(
+    () => (route ? computeRouteSecurityBreakdown(route.jumps) : null),
+    [route]
+  );
 
   const handleSaveRoute = async () => {
     if (!route || route.jumps.length === 0) return;
@@ -1197,11 +1298,26 @@ export function RoutePlannerModule({ activeCharacterId, incomingClipboard }: Mod
       {/* Full Route Table (Waypoints + In-Between Systems) */}
       <div className="photon-panel flex min-h-0 flex-1 flex-col">
         <div className="photon-header flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-          <span className="text-xs font-semibold uppercase tracking-wider">
-            {route
-              ? `Route: ${route.totalJumps} Jumps (${waypoints.length || route.majorWaypoints.length} waypoints)`
-              : 'Route Waypoints & Jumps'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider">
+              {route
+                ? `Route: ${route.totalJumps} Jumps (${waypoints.length || route.majorWaypoints.length} waypoints)`
+                : 'Route Waypoints & Jumps'}
+            </span>
+            {secBreakdown && route && route.jumps.length > 1 && (
+              <div className="flex items-center gap-1 text-[10px] font-semibold">
+                <span className="num-mono border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
+                  HS: {secBreakdown.highSec}
+                </span>
+                <span className="num-mono border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-amber-300">
+                  LS: {secBreakdown.lowSec}
+                </span>
+                <span className="num-mono border border-red-500/40 bg-red-500/15 px-1.5 py-0.5 text-red-300">
+                  NS: {secBreakdown.nullSec}
+                </span>
+              </div>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {route && route.jumps.length > 0 && (
               <div className="relative">

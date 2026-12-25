@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { LoadingOverlay } from '@/core/components/LoadingOverlay';
 import { useAccounts } from '@/core/contexts/AccountContext';
 
 interface PilotOverviewRow {
@@ -31,6 +32,8 @@ export function AllPilotsOverviewTab() {
   const { characters, accounts } = useAccounts();
   const [rows, setRows] = useState<PilotOverviewRow[]>(() => cachedRows ?? []);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [loadLabel, setLoadLabel] = useState('');
   const [omegaDates, setOmegaDates] = useState<Record<string, string>>(() => {
     try {
       const raw = localStorage.getItem(OMEGA_STORAGE_KEY);
@@ -76,6 +79,10 @@ export function AllPilotsOverviewTab() {
         return;
       }
       setRefreshing(true);
+      const total = characters.length;
+      let completed = 0;
+      setLoadProgress(0);
+      setLoadLabel(`Loading pilots (0/${total})...`);
       try {
         const results = await Promise.all(
           characters.map(async (c): Promise<PilotOverviewRow> => {
@@ -142,6 +149,10 @@ export function AllPilotsOverviewTab() {
               }
             } catch {
               // ignore per-pilot errors
+            } finally {
+              completed += 1;
+              setLoadProgress(Math.round((completed / total) * 100));
+              setLoadLabel(`Synced ${completed}/${total} pilots (${c.characterName})`);
             }
 
             const acc = accounts.find((a) => a.id === (c as { accountId?: number }).accountId);
@@ -162,6 +173,7 @@ export function AllPilotsOverviewTab() {
         cachedAt = Date.now();
         setRows(results);
       } finally {
+        setLoadProgress(100);
         setRefreshing(false);
       }
     },
@@ -197,7 +209,7 @@ export function AllPilotsOverviewTab() {
   const now = Date.now();
 
   return (
-    <div className="flex flex-col gap-3 p-3">
+    <div className="flex flex-col gap-3">
       <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex items-center gap-3 text-xs">
           <span className="font-semibold uppercase tracking-wider text-eve-accent">
@@ -215,7 +227,32 @@ export function AllPilotsOverviewTab() {
         </button>
       </div>
 
+      {refreshing && rows.length > 0 && (
+        <div className="photon-panel space-y-1.5 px-3 py-2">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="truncate font-semibold text-eve-accent">
+              {loadLabel || 'Refreshing pilots...'}
+            </span>
+            <span className="num-mono shrink-0 text-eve-muted">{loadProgress}%</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden bg-eve-bg">
+            <div
+              className="h-full bg-eve-accent transition-all duration-200"
+              style={{ width: `${Math.min(100, Math.max(2, loadProgress))}%` }}
+            />
+          </div>
+        </div>
+      )}
+
       <div className="space-y-3">
+        {refreshing && rows.length === 0 && (
+          <LoadingOverlay
+            variant="panel"
+            label={loadLabel || 'Loading pilots...'}
+            progressPct={loadProgress}
+            showSpinner={false}
+          />
+        )}
         {rows.length === 0 && !refreshing && (
           <div className="photon-panel flex h-full min-h-[260px] flex-col items-center justify-center gap-3 p-6">
             <div className="text-xs text-eve-muted">

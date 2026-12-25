@@ -2,7 +2,9 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Flag, Navigation, Search, User } from 'lucide-react';
 import rawTourText from '../../../resources/New_Eden_Sightseeing_Tour.txt?raw';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import {
   formatAutopilotStatus,
   getPilotName,
@@ -65,7 +67,7 @@ function getWarpHint(p: TourPoi): string {
 export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: number | null }) {
   const { characters } = useAccounts();
   const pilotSelectId = useId();
-  const [targetCharId, setTargetCharId] = useState<number | null>(activeCharacterId);
+  const [targetCharId, setTargetCharId] = useSyncedPilot();
   const allPois = useMemo(() => parseTour(rawTourText), []);
   const categories = useMemo(
     () => ['All', ...Array.from(new Set(allPois.map((p) => p.category)))],
@@ -76,6 +78,8 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
   const [category, setCategory] = useState('All');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [orderedPois, setOrderedPois] = useState<TourPoi[]>(allPois);
+  const [sortField, setSortField] = useState<'name' | 'systemName' | null>(null);
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
 
   useEffect(() => {
     setTargetCharId(activeCharacterId);
@@ -138,6 +142,21 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
     });
   }, [orderedPois, category, query]);
 
+  const sorted = useMemo(() => {
+    if (!sortField) return filtered;
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => a[sortField].localeCompare(b[sortField]) * dir);
+  }, [filtered, sortField, sortDir]);
+
+  const handleSort = (field: 'name' | 'systemName') => {
+    if (sortField === field) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir('asc');
+    }
+  };
+
   const handleWaypoint = async (systemName: string, clearOther: boolean) => {
     if (!effectiveCharId) {
       setStatusMsg('Select a pilot first to set autopilot destination.');
@@ -160,7 +179,7 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3">
+    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
       <div className="photon-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -206,14 +225,20 @@ export function SightseeingTourTab({ activeCharacterId }: { activeCharacterId: n
         <table className="w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase tracking-wider text-eve-muted">
             <tr className="border-b border-eve-border">
-              <th className="px-3 py-2">Point of Interest</th>
-              <th className="px-3 py-2">System (Region)</th>
+              <SortableHeader label="Point of Interest" field="name" activeField={sortField} direction={sortDir} onSort={handleSort} />
+              <SortableHeader label="System (Region)" field="systemName" activeField={sortField} direction={sortDir} onSort={handleSort} />
               <th className="px-3 py-2">Description</th>
               <th className="w-40 px-3 py-2 text-right">Autopilot</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-eve-border/50">
-            {filtered.map((p) => (
+            {sorted.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="px-3 py-8 text-center text-eve-muted">
+                  No landmarks match your search.
+                </td>
+              </tr>
+            ) : sorted.map((p) => (
               <tr key={p.id} className="hover:bg-eve-elevated/60">
                 <td className="px-3 py-2 font-semibold text-eve-text">{p.name}</td>
                 <td className="px-3 py-2">

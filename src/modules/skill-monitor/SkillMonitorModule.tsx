@@ -13,8 +13,11 @@ import {
 import type { ModuleProps } from '@shared/types/module';
 import type { SkillMonitorDto } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { EveSkillPips } from '@/core/components/EveSkillPips';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatSp } from '@/core/utils/format';
 
@@ -30,33 +33,10 @@ function formatCountdown(ms: number): string {
   return `${m}m ${s}s`;
 }
 
-function LevelPips({ level, trainingTo }: { level: number; trainingTo: number | null }) {
-  return (
-    <div className="inline-flex items-center gap-0.5">
-      {[1, 2, 3, 4, 5].map((n) => {
-        const trained = n <= level;
-        const training = !trained && trainingTo !== null && n <= trainingTo;
-        return (
-          <span
-            key={n}
-            className={`h-2.5 w-2.5 border ${
-              trained
-                ? 'border-eve-accent bg-eve-accent'
-                : training
-                  ? 'border-eve-warning bg-amber-400/40 animate-pulse'
-                  : 'border-eve-border bg-eve-bg'
-            }`}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
 export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const { settings } = useTheme();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && (activeCharacterId !== null || characters.length > 0)) {
       setSelectedCharId(activeCharacterId ?? characters[0]?.characterId ?? null);
@@ -72,6 +52,18 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
   const [filterMode, setFilterMode] = useState<'all' | 'trained' | 'untrained' | 'level5' | 'training'>('trained');
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  type SkillSortField = 'skillName' | 'groupName' | 'rank' | 'trainedLevel' | 'skillpointsInSkill';
+  const [sortField, setSortField] = useState<SkillSortField>('skillName');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
+
+  const handleSort = (field: SkillSortField) => {
+    if (sortField === field) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'skillName' || field === 'groupName' ? 'asc' : 'desc');
+    }
+  };
 
   const loadMonitor = useCallback(async () => {
     if (!effectiveCharId) {
@@ -136,6 +128,25 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
       return true;
     });
   }, [data, filterMode, groupFilter, search]);
+
+  const sortedSkills = useMemo(() => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...filteredSkills].sort((a, b) => {
+      switch (sortField) {
+        case 'groupName':
+          return a.groupName.localeCompare(b.groupName) * dir;
+        case 'rank':
+          return (a.rank - b.rank) * dir;
+        case 'trainedLevel':
+          return (a.trainedLevel - b.trainedLevel) * dir;
+        case 'skillpointsInSkill':
+          return (a.skillpointsInSkill - b.skillpointsInSkill) * dir;
+        case 'skillName':
+        default:
+          return a.skillName.localeCompare(b.skillName) * dir;
+      }
+    });
+  }, [filteredSkills, sortField, sortDir]);
 
   if (!effectiveCharId) {
     return (
@@ -385,6 +396,10 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                     </button>
                   )}
                 </div>
+
+                <span className="ml-auto text-[11px] text-eve-muted">
+                  Showing {Math.min(sortedSkills.length, 500).toLocaleString()} of {sortedSkills.length.toLocaleString()} skills{sortedSkills.length > 500 ? ' (showing first 500)' : ''}
+                </span>
               </div>
             )}
           </div>
@@ -443,15 +458,21 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 border-b border-eve-border bg-eve-panel text-[10px] uppercase text-eve-muted">
                   <tr>
-                    <th className="px-3 py-2">Skill</th>
-                    <th className="px-3 py-2">Category</th>
-                    <th className="px-3 py-2 text-right">Rank</th>
-                    <th className="px-3 py-2">Level</th>
-                    <th className="px-3 py-2 text-right">Skillpoints</th>
+                    <SortableHeader label="Skill" field="skillName" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                    <SortableHeader label="Category" field="groupName" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                    <SortableHeader label="Rank" field="rank" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
+                    <SortableHeader label="Level" field="trainedLevel" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                    <SortableHeader label="Skillpoints" field="skillpointsInSkill" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border">
-                  {filteredSkills.slice(0, 500).map((s) => (
+                  {sortedSkills.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-8 text-center text-eve-muted">
+                        No skills match your search filter.
+                      </td>
+                    </tr>
+                  ) : sortedSkills.slice(0, 500).map((s) => (
                     <tr
                       key={s.skillId}
                       className={s.isTraining ? 'bg-eve-accent-muted' : 'hover:bg-eve-elevated'}
@@ -467,7 +488,13 @@ export function SkillMonitorModule({ activeCharacterId }: ModuleProps) {
                       <td className="px-3 py-1.5 text-eve-muted">{s.groupName}</td>
                       <td className="px-3 py-1.5 text-right num-mono text-eve-muted">x{s.rank}</td>
                       <td className="px-3 py-1.5">
-                        <LevelPips level={s.trainedLevel} trainingTo={s.trainingToLevel} />
+                        <EveSkillPips
+                          trainedLevel={s.trainedLevel}
+                          skillpointsInSkill={s.skillpointsInSkill}
+                          rank={s.rank}
+                          trainingToLevel={s.trainingToLevel}
+                          isTraining={s.isTraining}
+                        />
                       </td>
                       <td className="px-3 py-1.5 text-right num-mono text-eve-text">
                         {s.skillpointsInSkill.toLocaleString()}

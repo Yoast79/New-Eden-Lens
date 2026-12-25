@@ -3,6 +3,7 @@ import { ArrowUpDown, Compass, Crosshair, MapPin, Navigation, RotateCcw, Search,
 import type { ModuleProps } from '@shared/types/module';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import {
   formatAutopilotStatus,
   getPilotName,
@@ -392,7 +393,7 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
     }
   };
 
-  const [targetCharId, setTargetCharId] = useState<number | null>(null);
+  const [targetCharId, setTargetCharId] = useSyncedPilot();
   useEffect(() => {
     setDestMsg(null);
   }, [selectedId]);
@@ -572,7 +573,7 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
           </div>
         )}
         <div className="flex w-96 shrink-0 flex-col border-r border-eve-border bg-eve-panel/40">
-          <div className="border-b border-eve-border bg-eve-panel/80 p-2">
+          <div className="border-b border-eve-border bg-eve-panel/80 p-2 space-y-1">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-eve-muted" />
               <input
@@ -582,6 +583,10 @@ export function AgentFinderTab({ activeCharacterId }: ModuleProps) {
                 placeholder="Search agent, corp, faction..."
                 className="w-full border border-eve-border bg-eve-bg py-1 pl-7 pr-2 text-xs text-eve-text placeholder:text-eve-muted focus:border-eve-accent focus:outline-none"
               />
+            </div>
+            <div className="num-mono text-[10px] text-eve-muted">
+              Showing {Math.min(filtered.length, 300).toLocaleString()} of {filtered.length.toLocaleString()} agents
+              {filtered.length > 300 ? ' (capped at 300)' : ''}
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">

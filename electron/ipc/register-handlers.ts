@@ -275,9 +275,23 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   });
   ipcMain.handle('auth:clearSsoSession', () => deps.authService.clearSsoSession());
 
-  ipcMain.handle('esi:request', (_e, path: string, options?: EsiRequestOptions) =>
-    deps.esiClient.request(path, options)
-  );
+  const esiWarnLastLogged = new Map<string, number>();
+  ipcMain.handle('esi:request', async (_e, path: string, options?: EsiRequestOptions) => {
+    try {
+      const data = await deps.esiClient.request(path, options);
+      return { __esiEnvelope: true, ok: true, data };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const warnKey = msg.replace(/\/(?=:)/g, '');
+      const now = Date.now();
+      const last = esiWarnLastLogged.get(warnKey) ?? 0;
+      if (now - last > 30_000) {
+        esiWarnLastLogged.set(warnKey, now);
+        console.warn(`[ESI] ${msg}`);
+      }
+      return { __esiEnvelope: true, ok: false, error: msg };
+    }
+  });
   ipcMain.handle('esi:getStatus', () => deps.esiClient.getStatus());
   ipcMain.handle('esi:syncCharacterSnapshot', (_e, characterId: number) =>
     deps.scheduler.syncCharacterSnapshot(characterId)
@@ -286,7 +300,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('sde:getStatus', () => deps.sdeRepo.getStatus());
   ipcMain.handle('sde:importFuzzwork', async () => {
     try {
-      return await deps.sdeImporter.importFromFuzzwork(sendSdeProgress);
+      const status = await deps.sdeImporter.importFromFuzzwork(sendSdeProgress);
+      if (status.installed) {
+        deps.fittingService.invalidateSdeCaches();
+        deps.marketService.invalidateSdeCaches();
+        deps.standingsService.invalidateCache();
+      }
+      return status;
     } catch (err) {
       sendSdeProgress({
         stage: 'error',
@@ -317,7 +337,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return deps.sdeRepo.getStatus();
     }
     try {
-      return await deps.sdeImporter.importFromLocalSqlite(picker.filePaths[0], sendSdeProgress);
+      const status = await deps.sdeImporter.importFromLocalSqlite(picker.filePaths[0], sendSdeProgress);
+      if (status.installed) {
+        deps.fittingService.invalidateSdeCaches();
+        deps.marketService.invalidateSdeCaches();
+        deps.standingsService.invalidateCache();
+      }
+      return status;
     } catch (err) {
       sendSdeProgress({
         stage: 'error',
@@ -461,10 +487,21 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     ) => deps.fittingService.browseModules(tab, query, shipTypeId, hullRestricted, fittedTypeIds)
   );
   ipcMain.handle('fitting:parseEft', (_e, rawText: string) => deps.fittingService.parseEft(rawText));
-  ipcMain.handle('fitting:list', (_e, characterId: number | null) =>
-    deps.fittingService.listFittings(characterId)
+  ipcMain.handle('fitting:list', (_e, characterId: number | null, scope?: 'all' | 'character' | 'corporation' | 'alliance') =>
+    deps.fittingService.listFittings(characterId, scope)
   );
   ipcMain.handle('fitting:save', (_e, input) => deps.fittingService.saveFitting(input));
+  ipcMain.handle(
+    'fitting:delete',
+    (_e, id: number, characterId: number | null, scope?: 'all' | 'character' | 'corporation' | 'alliance') =>
+      deps.fittingService.deleteFitting(id, characterId, scope)
+  );
+  ipcMain.handle('fitting:getPilotClones', (_e, characterId: number, forceRefresh?: boolean) =>
+    deps.fittingService.getPilotClones(characterId, forceRefresh)
+  );
+  ipcMain.handle('fitting:resolveImplants', (_e, typeIds: number[]) =>
+    deps.fittingService.resolveImplants(typeIds)
+  );
   ipcMain.handle('fitting:syncFromEsi', (_e, characterId: number) =>
     deps.fittingService.syncFromEsi(characterId)
   );
@@ -1163,9 +1200,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle('intel:upsertManualStanding', (_e, input) =>
     deps.intelService.upsertManualStanding(input)
   );
-  ipcMain.handle('intel:deleteManualStanding', (_e, id: number) =>
-    deps.intelService.deleteManualStanding(id)
-  );
+  ipcMain.handle('intel:deleteManualStanding', (_e, id: number) => {
+    const res = deps.intelService.deleteManualStanding(id);
+    deps.standingsService.removeManualStandingFromCache(id);
+    return res;
+  });
 
   ipcMain.handle('structures:list', (_e, characterId: number | null) =>
     deps.structureService.listStructures(characterId)

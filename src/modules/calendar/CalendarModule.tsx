@@ -18,6 +18,7 @@ import type {
   CalendarSummaryDto
 } from '@shared/types/modules-data';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { sortCharactersByName, useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { ConfirmModal } from '@/core/components/ConfirmModal';
 import { ModalShell } from '@/core/components/ModalShell';
@@ -68,7 +69,7 @@ function stripHtml(text: string): string {
 
 export function CalendarModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
-  const [charScope, setCharScope] = useState<number | null>(null);
+  const [charScope, setCharScope] = useSyncedPilot({ defaultToAll: true });
   const [filter, setFilter] = useState<CreatorFilter>('all');
   const [summary, setSummary] = useState<CalendarSummaryDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -724,7 +725,7 @@ export function CalendarModule({ activeCharacterId }: ModuleProps) {
                     <option value="all" className="bg-eve-bg text-eve-text">
                       All Characters
                     </option>
-                    {characters.map((c) => (
+                    {sortCharactersByName(characters).map((c) => (
                       <option key={c.characterId} value={c.characterId} className="bg-eve-bg text-eve-text">
                         {c.characterName}
                       </option>

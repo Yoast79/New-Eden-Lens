@@ -120,20 +120,22 @@ function resolveSplashImagePath(): string | null {
   return null;
 }
 
-export function loadAppIcon(): Electron.NativeImage {
+export function resolveAppIconPath(): string | null {
   const candidates =
     process.platform === 'win32'
       ? [
-          path.join(process.resourcesPath ?? '', 'Logo Transparent.png'),
-          path.join(app.getAppPath(), 'resources', 'Logo Transparent.png'),
-          path.join(__dirname, '../../resources/Logo Transparent.png'),
           path.join(process.resourcesPath ?? '', 'icon.ico'),
           path.join(app.getAppPath(), 'resources', 'icon.ico'),
           path.join(__dirname, '../../resources/icon.ico'),
+          path.join(app.getAppPath(), 'build', 'icon.ico'),
+          path.join(__dirname, '../../build/icon.ico'),
           path.join(process.resourcesPath ?? '', 'icon.png'),
           path.join(app.getAppPath(), 'resources', 'icon.png'),
           path.join(__dirname, '../../resources/icon.png'),
-          path.join(app.getAppPath(), 'public', 'icon.png')
+          path.join(app.getAppPath(), 'public', 'icon.png'),
+          path.join(process.resourcesPath ?? '', 'Logo Transparent.png'),
+          path.join(app.getAppPath(), 'resources', 'Logo Transparent.png'),
+          path.join(__dirname, '../../resources/Logo Transparent.png')
         ]
       : [
           path.join(process.resourcesPath ?? '', 'icon.png'),
@@ -148,9 +150,17 @@ export function loadAppIcon(): Electron.NativeImage {
         ];
   for (const p of candidates) {
     if (p && fs.existsSync(p)) {
-      const img = nativeImage.createFromPath(p);
-      if (!img.isEmpty()) return img;
+      return p;
     }
+  }
+  return null;
+}
+
+export function loadAppIcon(): Electron.NativeImage {
+  const iconPath = resolveAppIconPath();
+  if (iconPath) {
+    const img = nativeImage.createFromPath(iconPath);
+    if (!img.isEmpty()) return img;
   }
   const pngBase64 =
     'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWklEQVQ4T2NkYGD4z0ABYBzVMGoAww9Q04CjRgMDg8P/fwz/Gf7//48s9v//fwZGBgZGBkZGJCVMDGgakA34j90AmgZiXUAzF4waMGoAyQF0H9DMBaMGUAkA5T4jAT8L8fQAAAAASUVORK5CYII=';
@@ -224,6 +234,8 @@ function createWindow(appRepo: AppRepository): void {
   const settings = appRepo.getSettings();
   const bounds = parseSavedBounds(settings.windowBounds);
   const appIcon = loadAppIcon();
+  const appIconPath = resolveAppIconPath();
+  const windowIcon = process.platform === 'win32' && appIconPath ? appIconPath : appIcon;
 
   const splashPath = resolveSplashImagePath();
   let splashWindow: BrowserWindow | null = null;
@@ -238,7 +250,7 @@ function createWindow(appRepo: AppRepository): void {
       alwaysOnTop: true,
       skipTaskbar: true,
       backgroundColor: '#0B0E14',
-      icon: appIcon,
+      icon: windowIcon,
       webPreferences: {
         sandbox: true,
         contextIsolation: true,
@@ -281,7 +293,7 @@ function createWindow(appRepo: AppRepository): void {
     show: !splashWindow,
     backgroundColor: '#0B0E14',
     title: 'New Eden Lens',
-    icon: appIcon,
+    icon: windowIcon,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -468,6 +480,8 @@ export function openPopoutWindow(appRepo: AppRepository): void {
   }
 
   const bounds = parseSavedBounds(appRepo.getSettings().popoutBounds, 440, 620, 340, 380);
+  const popoutIconPath = resolveAppIconPath();
+  const popoutIcon = process.platform === 'win32' && popoutIconPath ? popoutIconPath : loadAppIcon();
 
   popoutWindow = new BrowserWindow({
     x: bounds.x,
@@ -482,7 +496,7 @@ export function openPopoutWindow(appRepo: AppRepository): void {
     skipTaskbar: false,
     backgroundColor: '#0B0E14',
     title: 'New Eden Lens - In-Game Overlay',
-    icon: loadAppIcon(),
+    icon: popoutIcon,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,

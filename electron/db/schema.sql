@@ -134,6 +134,8 @@ CREATE TABLE IF NOT EXISTS character_fittings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   character_id INTEGER REFERENCES characters(character_id) ON DELETE CASCADE,
   esi_fitting_id INTEGER,
+  scope TEXT NOT NULL DEFAULT 'character',
+  owner_label TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL,
   ship_type_id INTEGER NOT NULL,
   description TEXT,

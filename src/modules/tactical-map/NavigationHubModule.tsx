@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Building2, Compass, Crosshair, Disc, Map as MapIcon, Waypoints } from 'lucide-react';
+import { Building2, Compass, Crosshair, Disc, Map as MapIcon, Sparkles, UserCheck, Waypoints } from 'lucide-react';
 import type { ModuleProps } from '@shared/types/module';
 import { useNavigationState } from '@/core/contexts/NavigationStateContext';
 import { RoutePlannerModule } from '@/modules/route-planner/RoutePlannerModule';
@@ -70,7 +70,7 @@ export function NavigationHubModule(props: ModuleProps) {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex items-center gap-1.5 border-b border-eve-border bg-eve-panel/60 px-4 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-eve-border bg-eve-panel/60 px-4 py-2">
         <button
           type="button"
           onClick={() => setTab('map')}
@@ -152,7 +152,7 @@ export function NavigationHubModule(props: ModuleProps) {
               : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
           }`}
         >
-          <Crosshair className="h-3.5 w-3.5" />
+          <UserCheck className="h-3.5 w-3.5" />
           Agent Finder
         </button>
         <button
@@ -164,7 +164,7 @@ export function NavigationHubModule(props: ModuleProps) {
               : 'border-eve-border bg-eve-bg text-eve-muted hover:text-eve-text'
           }`}
         >
-          <Compass className="h-3.5 w-3.5" />
+          <Sparkles className="h-3.5 w-3.5" />
           Sightseeing Tour
         </button>
       </div>

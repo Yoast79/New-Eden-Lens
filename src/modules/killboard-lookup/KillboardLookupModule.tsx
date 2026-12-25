@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -20,8 +20,10 @@ import type {
   HistoricalKillboardResultDto
 } from '@shared/types/modules-data';
 import { EveIcon } from '@/core/components/EveIcon';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import { PilotSelector } from '@/core/components/PilotSelector';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { formatDate, formatIsk, getSecurityColorClass } from '@/core/utils/format';
 
@@ -46,7 +48,7 @@ interface KillboardLookupProps extends ModuleProps {
 
 export function KillboardLookupModule({ activeCharacterId, initialTarget }: KillboardLookupProps) {
   const { characters } = useAccounts();
-  const [selectedCharId, setSelectedCharId] = useState<number | null>(activeCharacterId);
+  const [selectedCharId, setSelectedCharId] = useSyncedPilot();
   useEffect(() => {
     if (selectedCharId === null && activeCharacterId !== null) {
       setSelectedCharId(activeCharacterId);
@@ -91,6 +93,42 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<HistoricalKillboardResultDto | null>(null);
+  type LookupSortField = 'killmailTime' | 'victimShipName' | 'victim' | 'finalBlow' | 'solarSystemName' | 'totalValue';
+  const [sortField, setSortField] = useState<LookupSortField>('killmailTime');
+  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+
+  const handleSort = (field: LookupSortField) => {
+    if (sortField === field) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'killmailTime' || field === 'totalValue' ? 'desc' : 'asc');
+    }
+  };
+
+  const sortedKills = useMemo(() => {
+    const kills = result?.kills ?? [];
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...kills].sort((a, b) => {
+      switch (sortField) {
+        case 'victimShipName':
+          return a.victimShipName.localeCompare(b.victimShipName) * dir;
+        case 'victim':
+          return (a.victimCharacterName ?? a.victimCorporationName ?? '').localeCompare(
+            b.victimCharacterName ?? b.victimCorporationName ?? ''
+          ) * dir;
+        case 'finalBlow':
+          return (a.finalBlowName ?? '').localeCompare(b.finalBlowName ?? '') * dir;
+        case 'solarSystemName':
+          return a.solarSystemName.localeCompare(b.solarSystemName) * dir;
+        case 'totalValue':
+          return (a.totalValue - b.totalValue) * dir;
+        case 'killmailTime':
+        default:
+          return (a.killmailTime - b.killmailTime) * dir;
+      }
+    });
+  }, [result, sortField, sortDir]);
 
   const loadSeqRef = useRef(0);
   const searchSeqRef = useRef(0);
@@ -491,24 +529,24 @@ export function KillboardLookupModule({ activeCharacterId, initialTarget }: Kill
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 bg-eve-panel text-eve-muted uppercase text-[10px] border-b border-eve-border">
                 <tr>
-                  <th className="py-2 px-3">Time</th>
-                  <th className="py-2 px-3">Victim Ship</th>
-                  <th className="py-2 px-3">Victim</th>
-                  <th className="py-2 px-3">Final Blow</th>
-                  <th className="py-2 px-3">System</th>
-                  <th className="py-2 px-3 text-right">Value</th>
+                  <SortableHeader label="Time" field="killmailTime" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                  <SortableHeader label="Victim Ship" field="victimShipName" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                  <SortableHeader label="Victim" field="victim" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                  <SortableHeader label="Final Blow" field="finalBlow" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                  <SortableHeader label="System" field="solarSystemName" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                  <SortableHeader label="Value" field="totalValue" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
                   <th className="py-2 px-3 text-right">zKB</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-eve-border">
-                {result.kills.length === 0 ? (
+                {sortedKills.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-eve-muted">
                       No killmails returned on this page.
                     </td>
                   </tr>
                 ) : (
-                  result.kills.map((k) => {
+                  sortedKills.map((k) => {
                     const isLoss =
                       (result.entityKind === 'character' && k.victimCharacterId === result.entityId) ||
                       (result.entityKind === 'corporation' && k.victimCorporationId === result.entityId) ||

@@ -11,7 +11,9 @@ import {
 } from 'lucide-react';
 import { TRADE_HUBS } from '@shared/constants/eve';
 import { useAccounts } from '@/core/contexts/AccountContext';
+import { useSyncedPilot } from '@/core/hooks/useSyncedPilot';
 import { PilotSelector } from '@/core/components/PilotSelector';
+import { SortableHeader, type SortDirection } from '@/core/components/SortableHeader';
 import type { ModuleProps } from '@shared/types/module';
 import type {
   PlanetaryCommodityProfitDto,
@@ -41,7 +43,7 @@ function formatCountdown(targetMs: number | null, nowMs: number): string {
 export function PlanetaryInteractionModule({ activeCharacterId }: ModuleProps) {
   const { characters } = useAccounts();
   const [activeTab, setActiveTab] = useState<PiTab>('colonies');
-  const [charScope, setCharScope] = useState<number | null>(activeCharacterId);
+  const [charScope, setCharScope] = useSyncedPilot({ defaultToAll: true });
   const [regionId, setRegionId] = useState<number>(TRADE_HUBS[0].regionId);
   const [pocoTaxPct, setPocoTaxPct] = useState<number>(10);
   const [overview, setOverview] = useState<PlanetaryOverviewDto | null>(null);
@@ -54,6 +56,18 @@ export function PlanetaryInteractionModule({ activeCharacterId }: ModuleProps) {
   const [tierFilter, setTierFilter] = useState<'all' | 'P1' | 'P2' | 'P3' | 'P4'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCommodity, setSelectedCommodity] = useState<PlanetaryCommodityProfitDto | null>(null);
+  type PiSortField = 'name' | 'tier' | 'outputValue' | 'inputCost' | 'netProfit' | 'marginPct';
+  const [sortField, setSortField] = useState<PiSortField>('netProfit');
+  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+
+  const handleSort = (field: PiSortField) => {
+    if (sortField === field) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'name' || field === 'tier' || field === 'inputCost' ? 'asc' : 'desc');
+    }
+  };
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 15000);
@@ -127,6 +141,27 @@ export function PlanetaryInteractionModule({ activeCharacterId }: ModuleProps) {
       return true;
     });
   }, [overview, tierFilter, searchQuery]);
+
+  const sortedCommodities = useMemo(() => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...filteredCommodities].sort((a, b) => {
+      switch (sortField) {
+        case 'name':
+          return a.name.localeCompare(b.name) * dir;
+        case 'tier':
+          return a.tier.localeCompare(b.tier) * dir;
+        case 'outputValue':
+          return (a.outputUnitPrice - b.outputUnitPrice) * dir;
+        case 'inputCost':
+          return ((a.inputCycleCostIsk + a.customsTaxIsk) - (b.inputCycleCostIsk + b.customsTaxIsk)) * dir;
+        case 'marginPct':
+          return (a.marginPct - b.marginPct) * dir;
+        case 'netProfit':
+        default:
+          return (a.profitPerDayIsk - b.profitPerDayIsk) * dir;
+      }
+    });
+  }, [filteredCommodities, sortField, sortDir]);
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-hidden p-4">
@@ -420,16 +455,22 @@ export function PlanetaryInteractionModule({ activeCharacterId }: ModuleProps) {
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-eve-panel text-[10px] uppercase text-eve-muted">
                   <tr className="border-b border-eve-border">
-                    <th className="px-3 py-2">Commodity</th>
-                    <th className="px-2 py-2">Tier</th>
-                    <th className="px-3 py-2 text-right">Output Price</th>
-                    <th className="px-3 py-2 text-right">Input + Tax</th>
-                    <th className="px-3 py-2 text-right">Profit / Day (1 Fac)</th>
-                    <th className="px-3 py-2 text-right">Margin</th>
+                    <SortableHeader label="Commodity" field="name" activeField={sortField} direction={sortDir} onSort={handleSort} />
+                    <SortableHeader label="Tier" field="tier" activeField={sortField} direction={sortDir} onSort={handleSort} className="px-2 py-2" />
+                    <SortableHeader label="Output Price" field="outputValue" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
+                    <SortableHeader label="Input + Tax" field="inputCost" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
+                    <SortableHeader label="Profit / Day (1 Fac)" field="netProfit" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
+                    <SortableHeader label="Margin" field="marginPct" activeField={sortField} direction={sortDir} onSort={handleSort} align="right" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-eve-border/40">
-                  {filteredCommodities.map((c) => {
+                  {sortedCommodities.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-8 text-center text-eve-muted">
+                        No planetary commodities match your filter.
+                      </td>
+                    </tr>
+                  ) : sortedCommodities.map((c) => {
                     const selected = selectedCommodity?.typeId === c.typeId;
                     return (
                       <tr

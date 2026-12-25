@@ -6,7 +6,23 @@ import { SkillPlannerModule } from './SkillPlannerModule';
 import { SkillFarmingTab } from './SkillFarmingTab';
 
 export function SkillsHubModule(props: ModuleProps) {
-  const [tab, setTab] = useState<'monitor' | 'planner' | 'farming'>('monitor');
+  const [tab, setTab] = useState<'monitor' | 'planner' | 'farming'>(() => {
+    try {
+      const saved = localStorage.getItem('eveLens:skillsHubTab');
+      if (saved === 'monitor' || saved === 'planner' || saved === 'farming') return saved;
+    } catch {
+      // ignore
+    }
+    return 'monitor';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('eveLens:skillsHubTab', tab);
+    } catch {
+      // ignore
+    }
+  }, [tab]);
 
   // Auto-switch to Planner if user pastes an EFT fit
   useEffect(() => {
@@ -17,7 +33,7 @@ export function SkillsHubModule(props: ModuleProps) {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex items-center gap-1.5 border-b border-eve-border bg-eve-panel/60 px-4 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-eve-border bg-eve-panel/60 px-4 py-2">
         <button
           type="button"
           onClick={() => setTab('monitor')}
